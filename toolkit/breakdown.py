@@ -40,7 +40,7 @@ CATEGORIES = OrderedDict([
 KEYWORDS = {
     "stunts": r"fight|fights|fighting|punch\w*|kick\w*|leap\w*|jump\w*|falls? (?:down|to|off|over|from|through|into)|"
               r"tumbl\w*|crash(?:es|ed)? (?:into|through)|drags?|dragged|tackl\w*|thrown|throws (?:him|her|them)|"
-              r"struggl\w*|chase\w*|stunt\w*|collaps\w*|wrestl\w*|stab\w*|strangl\w*|smother\w*|rams|rammed|"
+              r"struggl\w*(?!\s+to\b)|chase\w*|stunt\w*|collaps\w*|wrestl\w*|stab\w*|strangl\w*|smother\w*|rams|rammed|"
               r"fishtail\w*|slams? (?:through|into)|skid\w*|flips?|hanging from|dangl\w*|knock(?:s|ed)? (?:down|out)",
     "vfx": r"vfx|cgi|green ?screen|blue ?screen|digital\w*|morph\w*|transform\w*|disintegrat\w*|hologram\w*|"
            r"pulse|pulses|pulsing|teleport\w*|levitat\w*|invisible|screen insert|monitor insert|clean[- ]?up",
@@ -72,15 +72,21 @@ EXTRAS_WORDS = re.compile(
 ROLE_WORDS = {"SECURITY", "GUARD", "WAITER", "WAITRESS", "NURSE", "DRIVER", "BARTENDER", "RECEPTIONIST", "CLERK",
               "PRIEST", "DOCTOR", "OFFICER", "POLICE", "UNIFORMED", "PARAMEDIC", "COP", "SOLDIER", "TAXI",
               "CASHIER", "PORTER", "MAID", "BUTLER", "REPORTER", "JOURNALIST", "PHOTOGRAPHER", "OLD", "YOUNG",
-              "MAN", "WOMAN", "BOY", "GIRL", "DETECTIVE", "SERGEANT", "AGENT", "VOICE", "STRANGER", "#1", "#2"}
+              "MAN", "WOMAN", "BOY", "GIRL", "DETECTIVE", "SERGEANT", "AGENT", "VOICE", "STRANGER", "#1", "#2",
+              "SOLICITOR", "LAWYER", "JUDGE", "CORONER", "INSPECTOR", "CONSTABLE", "SUPERINTENDENT", "SNIPER",
+              "PILOT", "PASSENGER", "PC", "WPC", "DC", "DS", "DI", "DCI", "PS", "CHIEF", "SUPERVISOR"}
 NUMBER_WORDS = (r"(?:two|three|four|five|six|seven|eight|nine|ten|a dozen|dozens? of|several|many|a few|"
                 r"a crowd of|crowds of|a group of|groups of|a handful of|a line of|a pair of|\d+)")
 AGE_INTRO_RE = re.compile(r"^\s*\((?:[^)]*\b\d0s\b|[^)]*\bteens?\b|\d{1,2}\b|[^)]*\b(?:early|mid|late)\s+\d0s)",
                           re.IGNORECASE)
+# "(KARIM ALI, 20s)" or "AALIYAH, Asian, 20s": a person being introduced.
+PERSON_AFTER_RE = re.compile(r"^\s*,[^.()]{0,20}?\b(?:\d0s|teens?|(?:early|mid|late)[- ]\d0s)\b")
 SOUND_CAPS = {"KNOCK", "BANG", "CRASH", "SMASH", "THUD", "CREAK", "RING", "BOOM", "SLAM", "BEEP", "CLICK", "BUZZ"}
 TRANSITION_RE = re.compile(r"^\s*(SMASH CUT|CUT|FADE|DISSOLVE|MATCH CUT|JUMP CUT)\b.*(TO|OUT|IN)\b", re.I)
 CAPS_RE = re.compile(r"(?<![\w'])([A-Z][A-Z0-9'#\-]*[A-Z0-9#](?:\s+[A-Z][A-Z0-9'#\-]*[A-Z0-9#]|\s+#\d+)*)(?![\w'])")
-NOT_ELEMENTS = {"I", "A", "OK", "TV", "V.O", "O.S", "CONT'D", "INT", "EXT", "CUT", "FADE", "SMASH CUT",
+NOT_ELEMENTS = {"UK", "US", "USA", "OMITTED", "CLOSE-UP", "CLOSE UP", "CLOSEUP", "WIDE", "INSERT", "MONTAGE",
+                "FLASHBACK", "INTERCUT", "BACK TO SCENE", "SERIES OF SHOTS", "ANGLE ON", "SUPER", "TITLE", "END",
+                "I", "A", "OK", "TV", "V.O", "O.S", "CONT'D", "INT", "EXT", "CUT", "FADE", "SMASH CUT",
                 "BLACK", "LATER", "CONTINUOUS", "THE", "VFX", "SFX", "FX", "POV", "CU", "ECU", "MCU", "WS"}
 
 
@@ -97,6 +103,11 @@ class SceneBreakdown:
     elements: dict[str, list[str]] = field(default_factory=dict)
     flags: list[str] = field(default_factory=list)  # sentences that triggered a keyword, for review
     label: str = ""  # scene number as printed in the script
+    story_day: str = ""  # e.g. "DAY 1" when the script tracks story days (continuity)
+
+    @property
+    def when(self) -> str:
+        return self.day_night + (f" ({self.story_day.title()})" if self.story_day else "")
 
     def __post_init__(self) -> None:
         self.label = self.label or str(self.number)
@@ -105,6 +116,11 @@ class SceneBreakdown:
     def length(self) -> str:
         return format_eighths(self.eighths)
 
+
+SCREEN_TEXT_RE = re.compile(
+    r"\b(?:reads?|reading|says|saying|marked|labell?ed|shows?|showing|displays?|displaying|hits|types?|presses|"
+    r"sign|signs|caption|super|title|headline|heading|stamped|printed|written|writes|wrote|scrawled|flashes|"
+    r"flashing|called|named|file|files)\b\W*(?:\w+\W+){0,4}$", re.IGNORECASE)
 
 ACRONYMS = {"SUV", "TV", "CCTV", "ATM", "ICU", "ER", "FBI", "CIA", "NYPD", "LAPD", "DNA", "GPS", "PC", "DJ", "VHS",
             "CD", "DVD", "USB", "UK", "US", "USA", "BMW", "VW", "4X4", "RV", "UFO", "MRI", "IV"}
@@ -201,6 +217,7 @@ def break_down(sp: Screenplay) -> list[SceneBreakdown]:
         for c in sc.speaking_characters:
             _add(els, "cast", c)
         action = "\n".join(x for x in sc.action_text.splitlines() if not TRANSITION_RE.search(x))
+        action = re.sub(r"\((?:CONT[’']?D|MORE|V\.O\.|O\.S\.|O\.C\.)\)", "", action, flags=re.I)
 
         # Known cast mentioned by name in action lines ("The Narrator freezes", "Maya's car").
         for c, words in known.items():
@@ -218,10 +235,25 @@ def break_down(sp: Screenplay) -> list[SceneBreakdown]:
                 continue
             before = action[max(0, m.start() - 30): m.start()]
             after = action[m.end(): m.end() + 30]
+            # "DETECTIVE CONSTABLE KATE Fleming (20s)": the surname is written in normal case.
+            sur = re.match(r"^\s*(?:[“\"][^”\"]{1,15}[”\"]\s*)?([A-Z][a-z’'\-]+)\s*\(", after)
+            if sur:
+                phrase = f"{phrase} {sur.group(1).upper()}"
+                after = after[sur.end() - 1:]
             cast = match_cast(phrase)
+            words = phrase.split()
+            if not cast and len(words) >= 4 and not EXTRAS_WORDS.search(phrase):
+                continue  # a whole sentence in capitals is a note to the reader, not a prop
+            if not cast and SCREEN_TEXT_RE.search(before):
+                # Text on a sign, screen or document ("a door that reads FLOOR 1"): art dept graphics.
+                _add(els, "props", f"Graphic / screen text: {phrase}")
+                continue
+            if not cast and len(words) == 1 and phrase not in ACRONYMS and not set(words) & ROLE_WORDS and (
+                    re.search(r"\d", phrase) or len(phrase.replace("-", "")) <= 4):
+                continue  # organisation codes and abbreviations (CID, AC-12, SCO19), not things to buy
             if cast:
                 _add(els, "cast", cast)
-            elif AGE_INTRO_RE.match(after):
+            elif AGE_INTRO_RE.match(after) or PERSON_AFTER_RE.match(after):
                 _add(els, "cast", clean_character(phrase) + " (non-speaking)")
             elif KEYWORD_RE["animals"].search(before.split(".")[-1]) and len(phrase.split()) == 1:
                 kind = KEYWORD_RE["animals"].findall(before.split(".")[-1])[-1].lower()
@@ -276,7 +308,8 @@ def break_down(sp: Screenplay) -> list[SceneBreakdown]:
         out.append(SceneBreakdown(
             number=sc.number, heading=sc.heading, int_ext=sc.int_ext, location=sc.location,
             time=sc.time, day_night=sc.day_night, eighths=sc.eighths,
-            synopsis=_synopsis(action, sc.text, els.get("cast", [])), elements=els, flags=flags, label=sc.label))
+            synopsis=_synopsis(action, sc.text, els.get("cast", [])), elements=els, flags=flags, label=sc.label,
+            story_day=sc.story_day))
     return out
 
 
@@ -285,9 +318,33 @@ WORK_PERIOD = {"DAY": "day", "DUSK": "day", "NIGHT": "night", "DAWN": "night"}
 TIME_ORDER = {"DAY": 0, "DUSK": 1, "NIGHT": 2, "DAWN": 3}
 
 
-def location_group(location: str) -> str:
-    """'HOSPITAL - ICU' and 'HOSPITAL - CORRIDOR' are the same place to shoot."""
-    return re.sub(r"\s*\(.*?\)", "", location.split(" - ")[0]).strip()
+def location_group(location: str, areas: frozenset[str] = frozenset()) -> str:
+    """'HOSPITAL - ICU' and 'HOSPITAL - CORRIDOR' are the same place to shoot.
+
+    When the first part is a town or area rather than a building (UK scripts:
+    'KINGSGATE. PUB', 'KINGSGATE. LAY-BY'), group by the second part instead.
+    """
+    parts = [re.sub(r"\s*\(.*?\)", "", p).strip() for p in location.split(" - ")]
+    if parts[0] in areas and len(parts) > 1:
+        return parts[1]
+    return parts[0]
+
+
+def find_areas(locations: list[str]) -> frozenset[str]:
+    """First parts that are areas, not buildings: one of their sub-locations is a
+    place in its own right elsewhere in the script, or they hold places of many kinds."""
+    tops = {loc.split(" - ")[0].strip() for loc in locations}
+    building = re.compile(r"\b(HOUSE|FLAT|BLOCK|STATION|HOSPITAL|HQ|OFFICE|COURT|HALL|BUILDING|HOTEL|SCHOOL|TRAIN|"
+                          r"CAR|VAN|BUS|BOAT|SHIP|PLANE|CHURCH|PRISON|BASE|SHED|FARM|PUB|BAR|CAFE|CAFÉ|SHOP|STORE)\b")
+    place = re.compile(r"\b(PUB|BAR|CAFE|CAFÉ|LAY-BY|STREET|ROAD|PARK|STATION|HOUSE|FLAT|SHOP|STORE|HOSPITAL|"
+                       r"CHURCH|SCHOOL|HOTEL|ESTATE|SQUARE|MARKET)\b")
+    areas = set()
+    for loc in locations:
+        parts = [p.strip() for p in loc.split(" - ")]
+        if len(parts) > 1 and parts[1] != parts[0] and not building.search(parts[0]) and (
+                parts[1] in tops or place.search(parts[1])):
+            areas.add(parts[0])
+    return frozenset(areas)
 
 
 def draft_schedule(scenes: list[SceneBreakdown], max_eighths_per_day: int = 40,
@@ -301,19 +358,21 @@ def draft_schedule(scenes: list[SceneBreakdown], max_eighths_per_day: int = 40,
     (default 5 pages) or visits more than 3 locations. This is a first draft for the 1st AD to adjust for
     actor availability, location access and weather cover.
     """
+    areas = find_areas([s.location for s in scenes])
+    group = lambda loc: location_group(loc, areas)  # noqa: E731
     days: list[list[SceneBreakdown]] = []
     for period in ("day", "night"):
         groups: OrderedDict[str, list[SceneBreakdown]] = OrderedDict()
         for s in scenes:
             if WORK_PERIOD.get(s.day_night, "day") == period:
-                groups.setdefault(location_group(s.location), []).append(s)
+                groups.setdefault(group(s.location), []).append(s)
         ordered: list[SceneBreakdown] = []
         for loc_scenes in sorted(groups.values(), key=lambda g: -sum(x.eighths for x in g)):
             ordered += sorted(loc_scenes, key=lambda x: (x.location, TIME_ORDER.get(x.day_night, 0), x.number))
         current: list[SceneBreakdown] = []
         total = 0
         for s in ordered:
-            locs = {location_group(x.location) for x in current} | {location_group(s.location)}
+            locs = {group(x.location) for x in current} | {group(s.location)}
             if current and (total + s.eighths > max_eighths_per_day or len(locs) > max_locations_per_day):
                 days.append(current)
                 current, total = [], 0
@@ -322,8 +381,8 @@ def draft_schedule(scenes: list[SceneBreakdown], max_eighths_per_day: int = 40,
         if current:
             days.append(current)
     for day in days:  # dawn/dusk light comes at the end of the shooting day, at the last location
-        edge = {location_group(x.location) for x in day if x.day_night in ("DAWN", "DUSK")}
-        day.sort(key=lambda s: (location_group(s.location) in edge, s.day_night in ("DAWN", "DUSK")))
+        edge = {group(x.location) for x in day if x.day_night in ("DAWN", "DUSK")}
+        day.sort(key=lambda s: (group(s.location) in edge, s.day_night in ("DAWN", "DUSK")))
     return days
 
 
@@ -367,7 +426,7 @@ def write_csv(scenes: list[SceneBreakdown], path: Path) -> None:
         w.writerow(["Scene", "INT/EXT", "Location", "Day/Night", "Pages", "Synopsis"] +
                    [CATEGORIES[c][0] for c in cats])
         for s in scenes:
-            w.writerow([s.label, s.int_ext, s.location, s.day_night, s.length, s.synopsis] +
+            w.writerow([s.label, s.int_ext, s.location, s.when, s.length, s.synopsis] +
                        ["; ".join(s.elements.get(c, [])) for c in cats])
 
 
@@ -377,7 +436,7 @@ def write_schedule_csv(days: list[list[SceneBreakdown]], path: Path) -> None:
         w.writerow(["Shoot day", "Scene", "INT/EXT", "Location", "Day/Night", "Pages", "Cast", "Synopsis"])
         for i, day in enumerate(days, 1):
             for s in day:
-                w.writerow([i, s.label, s.int_ext, s.location, s.day_night, s.length,
+                w.writerow([i, s.label, s.int_ext, s.location, s.when, s.length,
                             ", ".join(s.elements.get("cast", [])), s.synopsis])
 
 
@@ -387,7 +446,7 @@ def write_markdown(title: str, scenes: list[SceneBreakdown], days, path: Path) -
              f"{len(days)} draft shoot day(s).", ""]
     for s in scenes:
         lines += [f"## Scene {s.label}: {s.heading}", "",
-                  f"**{s.int_ext} / {s.day_night} / {s.length} pages.** {s.synopsis}", ""]
+                  f"**{' / '.join(x for x in (s.int_ext, s.when, s.length + ' pages') if x)}.** {s.synopsis}", ""]
         for c, (label, _) in CATEGORIES.items():
             if s.elements.get(c):
                 lines.append(f"- **{label}:** {'; '.join(s.elements[c])}")
@@ -399,7 +458,7 @@ def write_markdown(title: str, scenes: list[SceneBreakdown], days, path: Path) -
     for i, day in enumerate(days, 1):
         lines.append(f"**Day {i}**, {day_kind(day)} ({format_eighths(sum(s.eighths for s in day))} pages)")
         for s in day:
-            lines.append(f"- Sc {s.label}: {s.int_ext} {s.location}, {s.day_night}, {s.length}. "
+            lines.append(f"- Sc {s.label}: {s.int_ext} {s.location}, {s.when}, {s.length}. "
                          f"Cast: {', '.join(s.elements.get('cast', [])) or 'none'}")
         lines.append("")
     path.write_text("\n".join(lines), encoding="utf-8")
@@ -414,7 +473,7 @@ def write_html(title: str, scenes: list[SceneBreakdown], days, path: Path) -> No
             colour = STRIP_COLOURS.get((s.int_ext if s.int_ext in ("INT", "EXT") else "INT", s.day_night), "#fff")
             ids = ", ".join(str(n) for n in sorted(ids_by_name[c] for c in s.elements.get("cast", [])))
             strips.append(f'<tr style="background:{colour}"><td>{e(s.label)}</td><td>{e(s.int_ext)}</td>'
-                          f'<td>{e(s.location)}</td><td>{e(s.day_night)}</td><td>{s.length}</td>'
+                          f'<td>{e(s.location)}</td><td>{e(s.when)}</td><td>{s.length}</td>'
                           f'<td>{ids}</td><td>{e(s.synopsis)}</td></tr>')
         strips.append(f'<tr class="dayend"><td colspan="7">END OF DAY {i} ({day_kind(day)}) — '
                       f'{format_eighths(sum(s.eighths for s in day))} pages</td></tr>')
@@ -426,7 +485,7 @@ def write_html(title: str, scenes: list[SceneBreakdown], days, path: Path) -> No
             for c, (label, colour) in CATEGORIES.items() if s.elements.get(c))
         flags = "".join(f"<li>{e(f)}</li>" for f in s.flags)
         sheets.append(f'<section class="sheet"><h3>Scene {e(s.label)} · {e(s.heading)}</h3>'
-                      f'<p><b>{e(s.int_ext)} · {e(s.day_night)} · {s.length} pages</b> — {e(s.synopsis)}</p>'
+                      f'<p><b>{e(" · ".join(x for x in (s.int_ext, s.when, s.length + " pages") if x))}</b> — {e(s.synopsis)}</p>'
                       f'<div class="grid">{cells}</div>'
                       + (f'<details><summary>Lines to double-check</summary><ul>{flags}</ul></details>' if flags else "")
                       + '</section>')

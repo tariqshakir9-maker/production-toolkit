@@ -44,7 +44,8 @@
         ]
       },
       "flags": [],
-      "label": "1"
+      "label": "1",
+      "story_day": ""
     },
     {
       "number": 2,
@@ -80,7 +81,8 @@
         ]
       },
       "flags": [],
-      "label": "2"
+      "label": "2",
+      "story_day": ""
     },
     {
       "number": 3,
@@ -108,7 +110,8 @@
         ]
       },
       "flags": [],
-      "label": "3"
+      "label": "3",
+      "story_day": ""
     },
     {
       "number": 4,
@@ -139,7 +142,8 @@
         ]
       },
       "flags": [],
-      "label": "4"
+      "label": "4",
+      "story_day": ""
     },
     {
       "number": 5,
@@ -169,7 +173,8 @@
         ]
       },
       "flags": [],
-      "label": "5"
+      "label": "5",
+      "story_day": ""
     },
     {
       "number": 6,
@@ -193,7 +198,8 @@
         ]
       },
       "flags": [],
-      "label": "6"
+      "label": "6",
+      "story_day": ""
     },
     {
       "number": 7,
@@ -219,7 +225,8 @@
         ]
       },
       "flags": [],
-      "label": "7"
+      "label": "7",
+      "story_day": ""
     },
     {
       "number": 8,
@@ -253,7 +260,8 @@
         ]
       },
       "flags": [],
-      "label": "8"
+      "label": "8",
+      "story_day": ""
     },
     {
       "number": 9,
@@ -274,7 +282,8 @@
         ]
       },
       "flags": [],
-      "label": "9"
+      "label": "9",
+      "story_day": ""
     },
     {
       "number": 10,
@@ -305,7 +314,8 @@
         ]
       },
       "flags": [],
-      "label": "10"
+      "label": "10",
+      "story_day": ""
     },
     {
       "number": 11,
@@ -334,7 +344,8 @@
         ]
       },
       "flags": [],
-      "label": "11"
+      "label": "11",
+      "story_day": ""
     },
     {
       "number": 12,
@@ -372,7 +383,8 @@
         ]
       },
       "flags": [],
-      "label": "12"
+      "label": "12",
+      "story_day": ""
     }
   ]
 }

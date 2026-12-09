@@ -78,6 +78,7 @@ def stats(sp: Screenplay) -> dict:
         "locations": len({s.location.split(" - ")[0] for s in scenes}),
         "int_pct": round(100 * sum(s.int_ext == "INT" for s in scenes) / total),
         "ext_pct": round(100 * sum(s.int_ext == "EXT" for s in scenes) / total),
+        "both_pct": round(100 * sum(s.int_ext == "INT/EXT" for s in scenes) / total),
         "night_pct": round(100 * sum(s.day_night == "NIGHT" for s in scenes) / total),
         "speaking_roles": len(words),
         "dialogue_share": [(c, round(100 * w / total_words), lines[c]) for c, w in words.most_common()],
@@ -87,9 +88,11 @@ def stats(sp: Screenplay) -> dict:
 
 def stats_markdown(st: dict) -> str:
     md = [f"## Script by the numbers: {st['title']}", "",
-          f"- **Length:** {st['pages']} pages (about {st['runtime_minutes']} minutes on screen)",
+          f"- **Length:** {st['pages']} pages (roughly {st['runtime_minutes']} minutes on screen at the usual "
+          f"page a minute; dialogue-heavy or tightly cut drama often runs shorter)",
           f"- **Scenes:** {st['scenes']} across {st['locations']} location(s)",
-          f"- **Interior / exterior:** {st['int_pct']}% / {st['ext_pct']}% · **Night scenes:** {st['night_pct']}%",
+          f"- **Interior / exterior:** {st['int_pct']}% / {st['ext_pct']}%"
+          + (f" / both {st['both_pct']}%" if st['both_pct'] else "") + f" · **Night scenes:** {st['night_pct']}%",
           f"- **Speaking roles:** {st['speaking_roles']}"]
     if st["dialogue_share"]:
         md += ["", "| Character | Share of dialogue | Speeches |", "|---|---|---|"]

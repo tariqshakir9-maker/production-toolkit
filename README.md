@@ -6,8 +6,12 @@ the results, so nobody has to learn them by hand.
 
 **What goes in:** a script (Fountain `.fountain`, plain text, Final Draft `.fdx` or PDF),
 and/or subtitle files (`.srt`, `.vtt`, `.ass` and others). PDFs are read by their
-layout (scene numbers, side-by-side dialogue); a scanned PDF needs OCR first, and
-text extraction can very occasionally join two words, so Claude checks PDF output.
+layout: US and UK formats (scene numbers like `12A` or `1/10`, headings like
+`INT. TOWER BLOCK. STAIRWELL. DAWN. DAY 1.` with story days), side-by-side dialogue,
+running headers, and as-broadcast scripts with timecodes and music notes in the
+margins. Scene lengths are measured on the PDF's real pages. Tested on real BBC
+shooting scripts. A scanned PDF needs OCR first, and text extraction can very
+occasionally join two words, so Claude checks PDF output.
 
 **What comes out:** breakdown sheets, a stripboard, a draft shooting schedule,
 subtitle QC reports with fixed files, translations, script coverage,

@@ -122,7 +122,10 @@ def test_pdf_matches_fountain():
     assert [s.heading for s in a.scenes] == [s.heading for s in b.scenes]
     assert [s.label for s in a.scenes] == [s.label for s in b.scenes]
     assert [s.speaking_characters for s in a.scenes] == [s.speaking_characters for s in b.scenes]
-    assert [s.eighths for s in a.scenes] == [s.eighths for s in b.scenes]
+    # The PDF is measured on its real pages (4 pages); Fountain is estimated from line counts.
+    assert all(s.measured_eighths for s in a.scenes)
+    assert sum(s.eighths for s in a.scenes) == 32
+    assert abs(sum(s.eighths for s in a.scenes) - sum(s.eighths for s in b.scenes)) <= 8
 
 
 def test_fdx_dual_dialogue_and_numbers():
@@ -274,3 +277,31 @@ def test_awkward_inputs_give_plain_errors(tmp_path, capsys):
     old = tmp_path / "old.srt"  # Windows-1252 file with accents
     old.write_bytes(b"1\r\n00:00:01,000 --> 00:00:03,000\r\nCaf\xe9 cr\xe8me.\r\n")
     assert load_subs(str(old))[0].text == "Café crème."
+
+
+def test_uk_headings_story_days_and_margins():
+    from toolkit.screenplay import _clean_page, split_heading_full
+    assert split_heading_full("INT. TOWER BLOCK. STAIRWELL. DAWN. DAY 1.") == (
+        "INT", "TOWER BLOCK - STAIRWELL", "DAWN", "DAY 1")
+    assert split_heading_full("EXT/.INT. MINISTERIAL VEHICLE. NEXT DAY. DAY")[:2] == ("INT/EXT", "MINISTERIAL VEHICLE")
+    assert split_heading_full("EXT. ST. PAUL'S CATHEDRAL - DAY")[1] == "ST. PAUL'S CATHEDRAL"
+    assert split_heading_full("INT. HOLIDAY INN - LOBBY - NIGHT")[1:3] == ("HOLIDAY INN - LOBBY", "NIGHT")
+    assert split_heading_full("INT. AC-12 OFFICE. DAY 2.")[2:] == ("DAY", "DAY 2")
+    # As-broadcast scripts: timecodes on the left, music notes and revision bars on the right.
+    page = ["10:00:09    INT. TRAIN CARRIAGE 5. NIGHT",
+            "            David watches him turn to a bin, his hand being                 Music",
+            "            withdrawn.                                                     |",
+            "                                                                           |"]
+    cleaned = _clean_page(page)
+    assert cleaned[0].strip() == "INT. TRAIN CARRIAGE 5. NIGHT" and cleaned[0].startswith(" " * 12)
+    assert cleaned[1].rstrip().endswith("being") and cleaned[2].strip() == "withdrawn." and cleaned[3] == ""
+
+
+def test_town_areas_group_by_place():
+    from toolkit.breakdown import find_areas, location_group
+    locs = ["KINGSGATE - PUB", "KINGSGATE - LAY-BY", "KINGSGATE - POLICE STATION", "POLICE STATION",
+            "HOSPITAL - ICU", "HOSPITAL - CORRIDOR"]
+    areas = find_areas(locs)
+    assert areas == {"KINGSGATE"}
+    assert location_group("KINGSGATE - POLICE STATION", areas) == "POLICE STATION"
+    assert location_group("HOSPITAL - ICU", areas) == "HOSPITAL"
