@@ -9,6 +9,8 @@ from pathlib import Path
 def main(argv: list[str] | None = None) -> int:
     try:
         return _main(argv)
+    except BrokenPipeError:
+        return 0
     except (RuntimeError, ValueError, FileNotFoundError, KeyError) as e:
         # Plain message instead of a Python traceback.
         print(f"Error: {e}", file=sys.stderr)
@@ -16,7 +18,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m toolkit", description="Production paperwork toolkit")
+    ap = argparse.ArgumentParser(prog="python -m toolkit", description="Subtitle toolkit (plus older script tools)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("breakdown", help="Script -> breakdown sheets, stripboard, draft schedule")
@@ -128,7 +130,12 @@ def _main(argv: list[str] | None = None) -> int:
         print(f"{r['events']} subtitles from {r['words']} words ({r['language']}, {r['fps']:g} fps, "
               f"{r['shots']} shot changes). {r['unsure']} unsure word(s) to review"
               + (f", {r['cues']} sound cue(s) suggested" if a.sdh else "") + ".")
-        print(("PASS" if not errors else f"FAIL: {len(errors)} problem(s) to fix") + " (see qc_report.md)")
+        if not r["events"]:
+            print("WARNING: no speech was found. Check the audio track (or pass -l if the language is unusual).")
+        else:
+            print(("PASS" if not errors else f"FAIL: {len(errors)} problem(s) to fix") + " (see qc_report.md)")
+        if not r["shots"]:
+            print("Note: no shot changes found (audio-only file or a single shot); timing ignores cuts.")
         paths = {**{k: v for k, v in r["files"].items()}, **r["reports"]}
     elif a.cmd == "subs-formats":
         from . import autosub, subtitles

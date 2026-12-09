@@ -49,8 +49,16 @@ def load_audio(video: str | Path) -> np.ndarray:
            "-f", "f32le", "-"]
     out = subprocess.run(cmd, capture_output=True)
     if out.returncode != 0 or not out.stdout:
-        raise RuntimeError(f"could not read audio from {video}: {out.stderr.decode(errors='replace')[-300:]}")
+        msg = [x for x in out.stderr.decode(errors="replace").splitlines() if x.strip()]
+        raise RuntimeError(f"could not read audio from {video}" + (f" ({msg[-1].strip()})" if msg else
+                                                                   " (no audio track?)"))
     return np.frombuffer(out.stdout, dtype=np.float32)
+
+
+def has_video(video: str | Path) -> bool:
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_type",
+                          "-of", "csv=p=0", str(video)], capture_output=True, text=True)
+    return "video" in out.stdout
 
 
 def video_fps(video: str | Path) -> float:
@@ -125,7 +133,9 @@ def transcribe(audio: np.ndarray, language: str | None = None, model: str | None
 
 
 def detect_shots(video: str | Path) -> list[float]:
-    """Times (seconds) of shot changes in the picture."""
+    """Times (seconds) of shot changes in the picture ([] for an audio-only file)."""
+    if not has_video(video):
+        return []
     from scenedetect import AdaptiveDetector, detect
 
     scenes = detect(str(video), AdaptiveDetector(), show_progress=False)

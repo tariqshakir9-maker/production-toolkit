@@ -21,8 +21,8 @@
       <p begin="00:00:30.000" end="00:00:34.417">¿Por qué no admites que te asusta<br/>mi mano robótica?</p>
       <p begin="00:00:34.500" end="00:00:35.833">No me asusta.</p>
       <p begin="00:00:36.417" end="00:00:39.417">Bueno, vale. Me asusta.</p>
-      <p begin="00:00:39.500" end="00:00:42.417">Tengo pesadillas con<br/>garras robóticas gigantes.</p>
-      <p begin="00:00:42.500" end="00:00:43.417">Bah, Tom.</p>
+      <p begin="00:00:39.500" end="00:00:42.583">Tengo pesadillas con<br/>garras robóticas gigantes.</p>
+      <p begin="00:00:42.667" end="00:00:43.500">Bah, Tom.</p>
       <p begin="00:00:44.000" end="00:00:44.875">Se acabó.</p>
       <p begin="00:00:49.792" end="00:00:53.583">Memoria del robot<br/>sincronizada y bloqueada.</p>
       <p begin="00:01:00.042" end="00:01:02.208">Esto da bastante miedo.</p>
@@ -30,7 +30,7 @@
       <p begin="00:02:11.000" end="00:02:12.833">Os oí hablar anoche.</p>
       <p begin="00:02:16.125" end="00:02:17.583">No es culpa mía.</p>
       <p begin="00:02:37.667" end="00:02:39.750">Dios mío.</p>
-      <p begin="00:03:10.917" end="00:03:12.292">¿Estás lista?</p>
+      <p begin="00:03:10.917" end="00:03:12.292">¿Todo listo?</p>
       <p begin="00:03:12.375" end="00:03:14.542">Claro que sí. Eres una estrella.</p>
       <p begin="00:03:16.750" end="00:03:20.333">¿Cómo va, Barley?<br/>Tenemos unos diez minutos.</p>
       <p begin="00:03:21.167" end="00:03:22.625">Perfecto.</p>
@@ -42,8 +42,7 @@
       <p begin="00:03:42.417" end="00:03:43.958">Qué bien.</p>
       <p begin="00:03:44.042" end="00:03:45.875">Tranquilos. ¡Tom!</p>
       <p begin="00:03:50.083" end="00:03:52.750">Tom, ahí está.</p>
-      <p begin="00:03:53.292" end="00:03:54.500">Bueno,</p>
-      <p begin="00:03:54.583" end="00:03:56.208">tú la quieres.</p>
+      <p begin="00:03:53.292" end="00:03:56.208">Bueno, tú la quieres.</p>
       <p begin="00:03:57.208" end="00:04:00.500">Es tu pasión. Sé tierno con ella.</p>
       <p begin="00:04:01.000" end="00:04:02.000">Sé sincero.</p>
       <p begin="00:04:03.125" end="00:04:04.125">Sé tierno.</p>
@@ -63,8 +62,8 @@
       <p begin="00:06:04.500" end="00:06:05.833">¿Por qué hace esto?</p>
       <p begin="00:06:06.833" end="00:06:08.417">¡Eso ya lo probamos!</p>
       <p begin="00:06:11.625" end="00:06:12.500">¡Abortar!</p>
-      <p begin="00:06:13.292" end="00:06:14.125">¡Joder!</p>
-      <p begin="00:06:14.208" end="00:06:15.042">¡Uau!</p>
+      <p begin="00:06:13.292" end="00:06:14.375">¡Joder!</p>
+      <p begin="00:06:14.458" end="00:06:15.292">¡Uau!</p>
       <p begin="00:06:18.708" end="00:06:19.917">¡No!</p>
       <p begin="00:06:20.000" end="00:06:21.292">¡No!</p>
       <p begin="00:06:23.125" end="00:06:24.875">¡No! Me rompiste el corazón.</p>

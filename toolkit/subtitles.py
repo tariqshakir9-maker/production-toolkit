@@ -392,7 +392,7 @@ def run_qc(path: str, lang: str = "en", fps: float = 24.0, kids: bool = False,
     if fix:
         changes = autofix(subs, lang, fps, kids, sdh)
         if cuts is not None:
-            changes += settle(subs, cuts, fps)
+            changes += settle(subs, cuts, fps, rules)
         remaining = qc(subs, lang, fps, kids, sdh) + (shot_issues(subs, cuts, fps) if cuts is not None else [])
         fixed = out / (Path(path).stem + ".fixed" + Path(path).suffix)
         out.mkdir(parents=True, exist_ok=True)

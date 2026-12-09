@@ -91,7 +91,25 @@ def segment(words: list[Word], rules: dict) -> list[list[Word]]:
         cur.append(w)
     if cur:
         groups.append(cur)
-    return groups
+    return _merge_fragments(groups, rules)
+
+
+def _merge_fragments(groups: list[list[Word]], rules: dict) -> list[list[Word]]:
+    """Join a tiny unfinished piece ("Now," / "Tom,") onto the words that complete it,
+    when the two fit in one subtitle and the pause between them is under 2 seconds."""
+    limit = rules["chars"] * st.MAX_LINES
+    out: list[list[Word]] = []
+    for g in groups:
+        if out:
+            prev = out[-1]
+            text = _join(prev)
+            if (len(text) <= 15 and not SENTENCE_END.search(text) and g[0].start - prev[-1].end < 2.0
+                    and st.char_count(_join(prev + g), rules) <= limit
+                    and g[-1].end - prev[0].start <= st.MAX_DURATION_S):
+                out[-1] = prev + g
+                continue
+        out.append(g)
+    return out
 
 
 def _best_split(cur: list[Word], rules: dict) -> tuple[list[Word], list[Word]]:
@@ -130,14 +148,23 @@ def build_events(groups: list[list[Word]], rules: dict, fps: float) -> pysubs2.S
 
 
 # ------------------------------------------------------------------ shot changes
-def snap_to_shots(subs: pysubs2.SSAFile, shots: list[float], fps: float) -> list[str]:
+def snap_to_shots(subs: pysubs2.SSAFile, shots: list[float], fps: float, rules: dict | None = None) -> list[str]:
     """Apply Netflix's shot-change timing rules (half a second = 12 frames at 24 fps).
 
     In-times: dialogue starting on or up to half a second after a cut starts on the
     cut; dialogue starting just before a cut starts at least half a second before it.
     Out-times: within half a second before a cut -> 2 frames before the cut; just after
     a cut -> 2 frames before it, or half a second after it if the line runs on.
+    With `rules`, reading speed is protected: a line is only pulled back if it stays
+    readable, otherwise it runs on past the cut and the next line starts a few frames
+    later to make room.
     """
+    def readable(ev: pysubs2.SSAEvent, start: int, end: int) -> bool:
+        if not rules:
+            return False
+        chars = sum(st.char_count(x, rules) for x in st.plain_lines(ev))
+        return end > start and chars / ((end - start) / fps) <= rules["cps_limit"]
+
     half = round(fps / 2)
     cuts = sorted({_frame(s, fps) for s in shots})
     events = sorted([e for e in subs if not e.is_comment], key=lambda e: e.start)
@@ -166,12 +193,28 @@ def snap_to_shots(subs: pysubs2.SSAFile, shots: list[float], fps: float) -> list
                 e = c - st.MIN_GAP_FRAMES
                 break
             if c <= e < c + half:
-                if c - st.MIN_GAP_FRAMES - s >= min_len and e - c <= 3:
-                    e = c - st.MIN_GAP_FRAMES
+                back = c - st.MIN_GAP_FRAMES
+                next_on_cut = c < nxt_start <= c + half
+                if back - s >= min_len and (e - c <= 3 or (next_on_cut and readable(ev, s, back))):
+                    e = back
                     changes.append(f"#{i + 1}: out-time pulled back to 2 frames before the shot change")
                 elif c + half <= nxt_start - st.MIN_GAP_FRAMES and c + half - s <= _frame(st.MAX_DURATION_S, fps):
                     e = c + half
                     changes.append(f"#{i + 1}: out-time extended to half a second after the shot change")
+                elif rules and i + 1 < len(events) and c + half - s <= _frame(st.MAX_DURATION_S, fps):
+                    # run on past the cut and start the next line a few frames later
+                    nxt = events[i + 1]
+                    new_start = c + half + st.MIN_GAP_FRAMES
+                    nxt_end = _frame(nxt.end / 1000, fps)
+                    limit = _frame(events[i + 2].start / 1000, fps) - st.MIN_GAP_FRAMES if i + 2 < len(events) else 10**9
+                    chars = sum(st.char_count(x, rules) for x in st.plain_lines(nxt))
+                    need = max(min_len, -(-int(chars * fps * 100) // int(rules["cps_limit"] * 100)))
+                    new_end = min(max(nxt_end, new_start + need), limit)
+                    if 0 <= new_start - nxt_start <= 6 and new_end - new_start >= min_len and readable(nxt, new_start, new_end):
+                        e = c + half
+                        nxt.start, nxt.end = _ms(new_start, fps), _ms(new_end, fps)
+                        changes.append(f"#{i + 1}: out-time extended to half a second after the shot change; "
+                                       f"#{i + 2} starts {new_start - nxt_start} frame(s) later")
                 break
         ev.start, ev.end = _ms(s, fps), _ms(e, fps)
     return changes
@@ -194,12 +237,12 @@ def close_gaps(subs: pysubs2.SSAFile, fps: float) -> list[str]:
     return changes
 
 
-def settle(subs: pysubs2.SSAFile, shots: list[float], fps: float) -> list[str]:
+def settle(subs: pysubs2.SSAFile, shots: list[float], fps: float, rules: dict | None = None) -> list[str]:
     """Apply the shot-change rules and the gap rule together. Fixing one can upset the
     other, so repeat until nothing changes (at most a few rounds)."""
     log: list[str] = []
     for _ in range(4):
-        changes = snap_to_shots(subs, shots, fps) + close_gaps(subs, fps)
+        changes = snap_to_shots(subs, shots, fps, rules) + close_gaps(subs, fps)
         if not changes:
             break
         log += changes
@@ -421,14 +464,14 @@ def make_subtitles(video: str, lang: str | None = None, out_dir: str = "output/s
     subs = build_events(segment(words, rules), rules, fps)
     log = [f"moved {moved} word(s) that Whisper timed far from their sentence"] if moved else []
     log += st.autofix(subs, lang, fps, kids, sdh)
-    log += settle(subs, shots, fps)
+    log += settle(subs, shots, fps, rules)
     cues: list[dict] = []
     if sdh:
         sounds = media.detect_sounds(audio)
         media.save_json(sounds, out / "sound_events.json")
         cues = sdh_cues(sounds, subs, fps)
         add_cues(subs, cues, fps)
-        log += settle(subs, shots, fps)
+        log += settle(subs, shots, fps, rules)
         log.append(f"added {len(cues)} suggested sound cue(s) for review")
     issues = st.qc(subs, lang, fps, kids, sdh) + shot_issues(subs, shots, fps)
     kind = ".sdh" if sdh else ""

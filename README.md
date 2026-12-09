@@ -43,6 +43,8 @@ files, and an SDH draft.
 - About 1 word in 15 to 20 was misheard, nearly all shouted over music and
   explosions. Most of them land on the "unsure words" list, and Claude fixes the
   ones that context makes clear. A person should still watch the final file once.
+- Two runs on the same video can differ by a few words (the speech model is not
+  perfectly repeatable); the review pass evens this out.
 - Names are spelled by sound. A character list from the client fixes this.
 - Who is speaking is not detected automatically, so two speakers in one subtitle
   and SDH speaker labels are done by Claude or a person.

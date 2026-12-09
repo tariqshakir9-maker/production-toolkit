@@ -27,12 +27,12 @@ I'm not freaked out by it.
 It's... All right, fine. I'm freaked out.
 
 7
-00:00:39,500 --> 00:00:42,417
+00:00:39,500 --> 00:00:42,583
 I'm having nightmares that I'm being
 chased by these giant robotic claws.
 
 8
-00:00:42,500 --> 00:00:43,417
+00:00:42,667 --> 00:00:43,917
 Oh, whatever, Tom.
 
 9
@@ -114,186 +114,182 @@ Nothing to worry about. Tom!
 Tom, there she is.
 
 28
-00:03:53,292 --> 00:03:54,500
-Now,
+00:03:53,292 --> 00:03:56,208
+Now, you love her.
 
 29
-00:03:54,583 --> 00:03:56,208
-you love her.
-
-30
 00:03:57,208 --> 00:04:00,500
 She's your passion. Be tender to her.
 
-31
+30
 00:04:01,000 --> 00:04:02,000
 Be honest.
 
-32
+31
 00:04:03,125 --> 00:04:04,125
 Be tender.
 
-33
+32
 00:04:05,042 --> 00:04:07,875
 Remind her what love is.
 
-34
+33
 00:04:51,958 --> 00:04:55,042
 And action!
 
-35
+34
 00:04:56,000 --> 00:04:58,375
 Memory overriding progress.
 
-36
+35
 00:04:58,458 --> 00:05:00,792
 You're a jerk, Tom.
 
-37
+36
 00:05:01,708 --> 00:05:03,208
 Oh, I'm sorry.
 
-38
+37
 00:05:03,292 --> 00:05:04,125
 Sorry.
 
-39
+38
 00:05:04,875 --> 00:05:05,708
 Sorry.
 
-40
+39
 00:05:14,875 --> 00:05:19,875
 Look, Celia, we have
 to follow our passions.
 
-41
+40
 00:05:20,750 --> 00:05:22,708
 You have your robotics.
 
-42
+41
 00:05:24,958 --> 00:05:27,625
 And I just want to be awesome in space
 
-43
+42
 00:05:38,417 --> 00:05:41,125
 Get it coming two minutes left
 
-44
+43
 00:05:45,958 --> 00:05:50,125
 Why don't you just admit
 that you're freaked out by my robot hand
 
-45
+44
 00:05:56,333 --> 00:06:02,875
 Listen Celia, I was young and a dick, but
 there's no reason to destroy the world.
 
-46
+45
 00:06:04,500 --> 00:06:05,833
 Why does he do this?
 
-47
+46
 00:06:06,833 --> 00:06:08,417
 We already tried that one!
 
-48
+47
 00:06:11,625 --> 00:06:12,500
 Abort!
 
-49
-00:06:13,292 --> 00:06:14,125
+48
+00:06:13,292 --> 00:06:14,375
 Fuck!
 
-50
-00:06:14,208 --> 00:06:15,042
+49
+00:06:14,458 --> 00:06:15,292
 Whoa!
 
-51
+50
 00:06:18,708 --> 00:06:19,917
 No!
 
-52
+51
 00:06:20,000 --> 00:06:21,292
 No!
 
-53
+52
 00:06:23,125 --> 00:06:24,875
 No! It broke my heart.
 
-54
+53
 00:06:25,417 --> 00:06:28,875
 I know. You forgot me on Earth.
 
-55
+54
 00:06:28,958 --> 00:06:30,083
 I know.
 
-56
+55
 00:06:30,167 --> 00:06:32,417
 I should just crush you!
 
-57
+56
 00:06:38,500 --> 00:06:39,500
 I'm...
 
-58
+57
 00:06:47,000 --> 00:06:48,083
 I'm sorry.
 
-59
+58
 00:06:49,792 --> 00:06:50,917
 Good Adlib.
 
-60
+59
 00:06:58,792 --> 00:07:00,000
 It's not my fault!
 
-61
+60
 00:07:01,917 --> 00:07:02,750
 It was time.
 
-62
+61
 00:07:07,792 --> 00:07:09,375
 Quiet on set.
 
-63
+62
 00:07:10,000 --> 00:07:11,958
 We're out of time, we're out of time!
 
-64
+63
 00:07:29,500 --> 00:07:30,333
 Let's go.
 
-65
+64
 00:07:58,458 --> 00:07:59,875
 Let's go.
 
-66
+65
 00:08:23,208 --> 00:08:25,792
 Memory overrated, 90%!
 
-67
+66
 00:08:25,875 --> 00:08:28,167
 Captain, we have to abort!
 
-68
+67
 00:08:38,583 --> 00:08:40,375
 The world's changed, Celia.
 
-69
+68
 00:08:54,625 --> 00:08:55,958
 Maybe we can too.
 
-70
+69
 00:08:57,708 --> 00:08:59,125
 Memory override complete!
 
-71
+70
 00:09:18,792 --> 00:09:23,500
 You know, there's a lesson
 to be learned from this.
 
-72
+71
 00:09:25,583 --> 00:09:27,750
 It could have gone worse. No.
 

@@ -120,3 +120,9 @@ def test_export_all_names(tmp_path):
     subs = subs_of(ev(1_000, 3_000))
     files = autosub.export_all(subs, tmp_path / "film.en", "en", FPS)
     assert sorted(p.name for p in files.values()) == ["film.en.srt", "film.en.ttml", "film.en.vtt"]
+
+
+def test_short_fragment_joined():
+    rules = st.rules_for("en")
+    w = words("Now,@1 you@2.6 love@2.9 her.@3.2")
+    assert [autosub._join(g) for g in autosub.segment(w, rules)] == ["Now, you love her."]

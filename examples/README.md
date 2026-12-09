@@ -10,8 +10,8 @@ The video itself is not in this repository.
 
 | Folder | What's in it |
 |---|---|
-| `tears_of_steel/1_automatic_draft/` | What the machine made on its own from the video, with no human touch: 72 English subtitles, timed to speech and to the film's 129 shot changes. QC left 2 lines that read too fast. `review.json` lists 25 words the speech model was unsure of. |
-| `tears_of_steel/2_final/` | After Claude's pass: 2 lines condensed, 5 mishearings corrected from context (e.g. "Should it you be down there?" became "Shouldn't you be down there?"), and one subtitle split where two people speak. English and Spanish, each in SRT, WebVTT and TTML (IMSC 1.1), both PASS QC including shot changes. |
+| `tears_of_steel/1_automatic_draft/` | What the machine made on its own from the video, with no human touch: 71 English subtitles, timed to speech and to the film's 129 shot changes. QC left 2 lines that read too fast. `review.json` lists 25 words the speech model was unsure of. |
+| `tears_of_steel/2_final/` | After Claude's pass: 2 lines condensed, mishearings corrected from context (e.g. "Should it you be down there?" became "Shouldn't you be down there?"), and one subtitle split where two people speak. `review_notes.md` lists every change and the 4 lines a person should listen to. English and Spanish, each in SRT, WebVTT and TTML (IMSC 1.1), both PASS QC including shot changes. |
 | `tears_of_steel/3_sdh_draft/` | The deaf and hard of hearing (SDH) draft with suggested sound cues. The model only found music in this film; effects and speaker names still need adding by hand. |
 
 **Honest accuracy.** Compared with the film's official English subtitles, about
