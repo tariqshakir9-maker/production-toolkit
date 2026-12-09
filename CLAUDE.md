@@ -8,6 +8,30 @@ Client material goes in `input/`, results in `output/` (both git-ignored).
 
 ## Service workflows
 
+The service riq offers is **subtitles** (from the video, QC, SDH, translation).
+Breakdown, coverage and storyboards still work but are not offered; leave them be.
+
+**Subtitles from a video** (the main job)
+1. `python -m toolkit subs-from-video input/<video> -l <lang> -o output/<job>` (add
+   `--sdh` for the deaf and hard of hearing version, `--kids` for children's content).
+   First run downloads the Whisper and sound models from huggingface.co; the
+   environment must allow huggingface.co, cdn-lfs.huggingface.co,
+   cas-bridge.xethub.hf.co, cas-server.xethub.hf.co and us.aws.cdn.hf.co.
+   Re-runs can reuse the words with `--transcript output/<job>/transcript.json`.
+2. Read the whole SRT yourself. Fix mishearings that context makes clear, check
+   every word in `review.json` (low confidence), spell names from the client's
+   character list, and split subtitles where two people speak (dual-speaker format).
+   You cannot hear the audio: say which corrections were guesses.
+3. SDH: keep, reword or drop each suggested cue (`review.json` → `sound_cues`), add
+   speaker labels and effects the model missed (it mostly hears only music).
+4. Condense anything QC still lists, then
+   `subs-qc <srt> -l <lang> --fix --shots output/<job>/shots.json` until PASS.
+5. Translate as below (always pass `--shots` to the target-language QC), then
+   `subs-formats <final srt> -l <lang> --fps <fps> -o output/<job>/deliver/<name>.<lang>`
+   for SRT, WebVTT and TTML.
+6. Tell riq honestly what was checked by machine, what Claude corrected by context,
+   and that a person should watch the final file once.
+
 **Breakdown**
 1. `python -m toolkit breakdown input/<script> -o output/<job>/breakdown`
 2. Read the whole script yourself and fix `breakdown.json`: missing props, wardrobe
@@ -18,7 +42,7 @@ Client material goes in `input/`, results in `output/` (both git-ignored).
 3. `python -m toolkit render-breakdown output/<job>/breakdown/breakdown.json --pages-per-day 5`
    (TV drama is often 5–8 pages/day; ask if the client gave a number).
 
-**Subtitles**
+**Subtitle files from the client (no video)**
 1. `subs-qc <file> -l <lang> --fix` on the source language first. Add `--kids` for
    children's content and `--sdh` for SDH files; their reading speeds differ.
    "Style notes" (e.g. unneeded line breaks) do not fail QC but fix them if easy.

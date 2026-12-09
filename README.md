@@ -1,33 +1,93 @@
-# Production Toolkit
+# Subtitle Toolkit
 
-A set of tools that turn a film or TV script (and its subtitle files) into the
-paperwork a professional production needs. Claude runs these tools and checks
-the results, so nobody has to learn them by hand.
+Makes professional subtitles for films and TV series, starting from the video
+itself, and checks them against the streaming rules used for premium long-form
+work. Claude runs these tools and reviews the results, so nobody has to learn
+them by hand.
 
-**What goes in:** a script (Fountain `.fountain`, plain text, Final Draft `.fdx` or PDF),
-and/or subtitle files (`.srt`, `.vtt`, `.ass` and others). PDFs are read by their
-layout: US and UK formats (scene numbers like `12A` or `1/10`, headings like
-`INT. TOWER BLOCK. STAIRWELL. DAWN. DAY 1.` with story days), side-by-side dialogue,
-running headers, and as-broadcast scripts with timecodes and music notes in the
-margins. Scene lengths are measured on the PDF's real pages. Tested on real BBC
-shooting scripts. A scanned PDF needs OCR first, and text extraction can very
-occasionally join two words, so Claude checks PDF output.
+**What goes in:** a video file (any format ffmpeg reads, e.g. `.mov`, `.mp4`, `.mxf`),
+or an existing subtitle file (`.srt`, `.vtt`, `.ass` and others) that needs checking,
+fixing or translating.
 
-**What comes out:** breakdown sheets, a stripboard, a draft shooting schedule,
-subtitle QC reports with fixed files, translations, script coverage,
-storyboards, animatics, previs clips and trailers.
+**What comes out:** subtitle files in SRT, WebVTT and TTML (IMSC 1.1, the format
+streamers ingest), a QC report for each language, a list of words to double-check,
+and translations that fit the same timing.
 
-See the [`examples/`](examples/) folder for real output made from two scripts:
-a short scene of Edgar Allan Poe's *The Tell-Tale Heart* (public domain), and
-*Low Tide*, an original 12-scene crime thriller written as a hard test (numbered
-scenes, dual dialogue, voice-over, a car stunt, VFX, dawn scenes, extras, an
-animal, and a subtitle file with 17 planted mistakes).
+See [`examples/tears_of_steel/`](examples/tears_of_steel/) for a real 12-minute
+film done start to finish: the automatic draft, the final English and Spanish
+files, and an SDH draft.
 
 ---
 
-## The four services, in plain English
+## How it works, in plain English
 
-### 1. Script breakdown and schedule
+1. **Listen.** A speech-recognition model (Whisper large-v3-turbo, run on our own
+   machine) writes down every word with its exact time. Lines the model tends to
+   invent during silence ("Thanks for watching", "Subtitles by...") are removed.
+2. **Find the cuts.** Every shot change in the picture is detected (PySceneDetect).
+3. **Build subtitles.** Words are grouped into subtitles of at most 2 lines and
+   42 characters a line, split at natural pauses and punctuation, with lines
+   broken in the right places (never ending a line on "the" or "and").
+4. **Time them like a professional.** Subtitles get enough time to read, a 2-frame
+   gap or at least half a second between them, and in- and out-times move onto the
+   shot changes the way the streaming timing guide describes.
+5. **Check and fix.** The QC described below runs automatically. What's left
+   (usually a line that must be shortened) is fixed by Claude, then checked again.
+6. **SDH (deaf and hard of hearing) version.** A sound model suggests cues like
+   `[music playing]` in the gaps between dialogue, for review.
+7. **Translate.** Each subtitle gets a character budget so the translation fits
+   the same timing; the result is checked again in the new language.
+8. **Deliver** SRT, WebVTT and TTML for every language.
+
+**Honest limits (tested on *Tears of Steel*, a real film with loud action):**
+- About 1 word in 15 to 20 was misheard, nearly all shouted over music and
+  explosions. Most of them land on the "unsure words" list, and Claude fixes the
+  ones that context makes clear. A person should still watch the final file once.
+- Names are spelled by sound. A character list from the client fixes this.
+- Who is speaking is not detected automatically, so two speakers in one subtitle
+  and SDH speaker labels are done by Claude or a person.
+- The sound model reliably hears music but rarely picks out other effects in a
+  full film mix, so most SDH sound cues are added by hand.
+- Speed: on this cloud machine (no graphics card) a 12-minute film takes about
+  3 minutes to transcribe, plus about 3 more for SDH sound cues.
+- The first run downloads the models from huggingface.co.
+
+## Subtitle QC, fixing and translation
+**What it is:** Netflix rejects subtitle files that break its
+[Timed Text Style Guide](https://partnerhelp.netflixstudios.com/hc/en-us/articles/215758617):
+too many characters per line, more than 2 lines, text that's on screen too briefly
+(under 5/6 of a second) or too long (over 7 seconds), reading too fast, subtitles
+overlapping, and gaps between subtitles that are neither exactly 2 frames nor at
+least half a second.
+
+**What the tool does:**
+- Checks every subtitle against those rules for the chosen language, with the numbers
+  taken from each language's own Netflix guide (checked December 2026): English,
+  Spanish, German, Italian, Portuguese (Portugal and Brazil), Dutch, Turkish, Russian,
+  Arabic, Hindi, Korean, Chinese (simplified and traditional) and Japanese. Use `--kids`
+  for children's content and `--sdh` for subtitles for the deaf and hard of hearing,
+  which have different reading speeds. Polish was checked against its own guide. French uses the standard European
+  numbers because its guide could not be reached; the report says so.
+- Also checks two-speaker lines (English `-Text`, Spanish `- Text`), extra spaces,
+  out-of-order subtitles and empty ones. Unneeded line breaks are reported as style
+  notes, not failures. Shot-change timing is checked and fixed when the video's cut list is supplied
+  (`--shots`, made automatically by `subs-from-video`).
+- Fixes what can be fixed safely: re-breaks lines (never ending a line on "the",
+  "and" and similar), extends or trims timing, closes overlaps and small gaps, keeps
+  italics, and snaps every time to a whole frame. It never rewords anything.
+- Lists what still needs a person (usually text that must be shortened), which Claude then condenses.
+- Makes a translation worksheet with a character budget for every line, so the
+  translation fits the timing, then builds the translated subtitle file and re-checks it.
+
+**You get:** `qc_report.md` / `qc_report.csv`, a `.fixed.srt` file, translated subtitle files,
+and SRT / WebVTT / TTML versions of each.
+
+
+## Other tools in this repository (not the main service)
+
+These were built first and still work, but the service offered is subtitles.
+
+### Script breakdown and schedule
 **What it is:** Before anything is filmed, the assistant director goes through the
 script scene by scene and lists everything each scene needs: actors, extras,
 props, costumes, makeup, stunts, effects, vehicles, animals, weapons. That list
@@ -50,35 +110,7 @@ drives the budget and the schedule.
 script, corrects `breakdown.json` (anything missed or wrongly tagged), then rebuilds
 the reports.
 
-### 2. Subtitle QC, fixing and translation (Netflix rules)
-**What it is:** Netflix rejects subtitle files that break its
-[Timed Text Style Guide](https://partnerhelp.netflixstudios.com/hc/en-us/articles/215758617):
-too many characters per line, more than 2 lines, text that's on screen too briefly
-(under 5/6 of a second) or too long (over 7 seconds), reading too fast, subtitles
-overlapping, and gaps between subtitles that are neither exactly 2 frames nor at
-least half a second.
-
-**What the tool does:**
-- Checks every subtitle against those rules for the chosen language, with the numbers
-  taken from each language's own Netflix guide (checked December 2026): English,
-  Spanish, German, Italian, Portuguese (Portugal and Brazil), Dutch, Turkish, Russian,
-  Arabic, Hindi, Korean, Chinese (simplified and traditional) and Japanese. Use `--kids`
-  for children's content and `--sdh` for subtitles for the deaf and hard of hearing,
-  which have different reading speeds. French and Polish use the standard European
-  numbers because their guides could not be reached; the report says so.
-- Also checks two-speaker lines (English `-Text`, Spanish `- Text`), extra spaces,
-  out-of-order subtitles and empty ones. Unneeded line breaks are reported as style
-  notes, not failures. Shot-change timing is not checked (that needs the video).
-- Fixes what can be fixed safely: re-breaks lines (never ending a line on "the",
-  "and" and similar), extends or trims timing, closes overlaps and small gaps, keeps
-  italics, and snaps every time to a whole frame. It never rewords anything.
-- Lists what still needs a person (usually text that must be shortened), which Claude then condenses.
-- Makes a translation worksheet with a character budget for every line, so the
-  translation fits the timing, then builds the translated subtitle file and re-checks it.
-
-**You get:** `qc_report.md` / `qc_report.csv`, a `.fixed.srt` file, translated subtitle files.
-
-### 3. Script coverage
+### Script coverage
 **What it is:** The reader's report a producer or studio uses to decide whether a
 script is worth pursuing: logline, synopsis, comments, grades and a verdict of
 PASS, CONSIDER or RECOMMEND.
@@ -89,7 +121,7 @@ prepares a brief. Claude reads the script and writes the report.
 
 **You get:** `coverage_stats.md`, `coverage_brief.md`, and the finished `coverage.md`.
 
-### 4. Storyboards, animatics, previs and trailers (fal.ai)
+### Storyboards, animatics, previs and trailers (fal.ai)
 **What it is:** Pictures of each shot before filming (storyboards), those pictures
 cut together to the script's timing (animatic), short moving test shots (previs),
 and cut-downs for pitching (trailer/teaser).
@@ -128,28 +160,32 @@ unattended. Without it, Claude does those steps directly in the chat.
 ```bash
 pip install -r requirements.txt        # also needs ffmpeg installed
 
-python -m toolkit breakdown  script.fountain -o output/breakdown
-python -m toolkit render-breakdown output/breakdown/breakdown.json --pages-per-day 5   # after editing the JSON
+# subtitles from a video (first run downloads the speech model)
+python -m toolkit subs-from-video film.mov -l en -o output/film     # add --sdh, --kids
+python -m toolkit subs-from-video film.mov -l en -o output/film --transcript output/film/transcript.json  # re-run without re-transcribing
 
-python -m toolkit subs-qc    episode.en.srt -l en --fix -o output/subs   # add --kids / --sdh if needed
+# check, fix, translate
+python -m toolkit subs-qc    episode.en.srt -l en --fix --shots output/film/shots.json -o output/subs
 python -m toolkit subs-export output/subs/episode.en.fixed.srt -l es -o output/subs/es.json
 python -m toolkit subs-translate output/subs/es.json                  # needs ANTHROPIC_API_KEY
 python -m toolkit subs-import output/subs/es.json -o output/subs/episode.es.srt
-python -m toolkit subs-qc    output/subs/episode.es.srt -l es
+python -m toolkit subs-qc    output/subs/episode.es.srt -l es --fix --shots output/film/shots.json
+python -m toolkit subs-formats output/subs/qc/episode.es.fixed.srt -l es --fps 24 -o output/deliver/episode.es
 
+# other tools
+python -m toolkit breakdown  script.fountain -o output/breakdown
 python -m toolkit coverage   script.fountain -o output/coverage
-
 python -m toolkit shotlist   script.fountain -o output/storyboard --panels 3
-python -m toolkit board      output/storyboard/shotlist.json
-python -m toolkit animatic   output/storyboard/shotlist.json --audio temp_score.mp3
-python -m toolkit previs     output/storyboard/shotlist.json --ids 1.1 1.2
-python -m toolkit assemble   a.png:2 clip.mp4 b.png:3 -o teaser.mp4 --audio music.mp3
 
 python -m pytest             # run the tests
 ```
 
 ## Built on
 [pysubs2](https://github.com/tkarabela/pysubs2) (subtitles),
+[faster-whisper](https://github.com/SYSTRAN/faster-whisper) (speech to text),
+[PySceneDetect](https://www.scenedetect.com/) (shot changes),
+the [AST AudioSet model](https://huggingface.co/MIT/ast-finetuned-audioset-10-10-0.4593) via ONNX Runtime (sound cues),
+[ttconv](https://github.com/sandflow/ttconv) (TTML checks),
 [screenplain](https://github.com/vilcans/screenplain) (Fountain scripts),
 [pypdf](https://github.com/py-pdf/pypdf) (PDF scripts),
 [fal-client](https://github.com/fal-ai/fal) (fal.ai),
@@ -157,7 +193,7 @@ python -m pytest             # run the tests
 [Anthropic SDK](https://github.com/anthropics/anthropic-sdk-python).
 
 ## Important
-- Output is a professional first draft. A human (the 1st AD, the subtitle lead,
+- Output is a professional first draft. A human (the subtitle lead, the 1st AD,
   the producer) signs off before anything is delivered.
 - This project is not affiliated with Netflix. The subtitle rules follow Netflix's
   public style guides; check the current guide for each language before delivery.

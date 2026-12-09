@@ -49,9 +49,10 @@ LANGUAGE_RULES: dict[str, dict] = {
     # Japanese guide gives no separate children's numbers; it uses the adult ones.
     "ja": dict(name="Japanese", chars=13, chars_sdh=16, cps=4, cps_kids=4, cps_sdh=7, cps_sdh_kids=7,
                guide=_G + "215767517"),
-    # Not verified on 2026-12-09 (guide not reachable): the usual European values.
+    # French guide could not be reached on 2026-12-09: the usual European values.
     "fr": dict(name="French", chars=42, cps=17, cps_kids=13, cps_sdh=20, cps_sdh_kids=17, verified=False),
-    "pl": dict(name="Polish", chars=42, cps=17, cps_kids=13, cps_sdh=20, cps_sdh_kids=17, verified=False),
+    "pl": dict(name="Polish", chars=42, cps=17, cps_kids=13, cps_sdh=20, cps_sdh_kids=17,
+               guide=_G + "216787928", dash="- "),  # "a hyphen followed by a space"
 }
 MAX_LINES = 2
 MIN_DURATION_S = 5 / 6        # "5/6 of a second", i.e. 20 frames at 24 fps
@@ -377,15 +378,22 @@ def write_report(issues: list[Issue], src: str, rules: dict, out_dir: Path, chan
 
 
 def run_qc(path: str, lang: str = "en", fps: float = 24.0, kids: bool = False,
-           out_dir: str | None = None, fix: bool = False, sdh: bool = False) -> dict:
+           out_dir: str | None = None, fix: bool = False, sdh: bool = False, shots: str | None = None) -> dict:
+    """QC a subtitle file. With `shots` (a shots.json of cut times from the video),
+    timing around shot changes is checked and fixed too."""
     rules = rules_for(lang, kids, sdh)
     subs = load_subs(path)
-    issues = qc(subs, lang, fps, kids, sdh)
+    cuts = json.loads(Path(shots).read_text()) if shots else None
+    if cuts is not None:
+        from .autosub import settle, shot_issues
+    issues = qc(subs, lang, fps, kids, sdh) + (shot_issues(subs, cuts, fps) if cuts is not None else [])
     out = Path(out_dir or Path(path).parent / "qc")
     result: dict = {"issues": issues, "rules": rules}
     if fix:
         changes = autofix(subs, lang, fps, kids, sdh)
-        remaining = qc(subs, lang, fps, kids, sdh)
+        if cuts is not None:
+            changes += settle(subs, cuts, fps)
+        remaining = qc(subs, lang, fps, kids, sdh) + (shot_issues(subs, cuts, fps) if cuts is not None else [])
         fixed = out / (Path(path).stem + ".fixed" + Path(path).suffix)
         out.mkdir(parents=True, exist_ok=True)
         subs.save(str(fixed), encoding="utf-8")

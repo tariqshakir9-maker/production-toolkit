@@ -1,9 +1,31 @@
 # Worked examples
 
-Two scripts run through every service. Open the `.html` and `.md` files to see
-what a client receives. Source files are in [`../samples/`](../samples/).
+## Tears of Steel: subtitles made from the film itself (the main service)
 
-## The Tell-Tale Heart (short scene, public domain)
+*Tears of Steel* is a 12-minute live-action short by the Blender Foundation
+(© Blender Foundation, mango.blender.org), released under
+[Creative Commons Attribution 3.0](https://creativecommons.org/licenses/by/3.0/).
+The subtitle files here are our own transcription and translation of its dialogue.
+The video itself is not in this repository.
+
+| Folder | What's in it |
+|---|---|
+| `tears_of_steel/1_automatic_draft/` | What the machine made on its own from the video, with no human touch: 72 English subtitles, timed to speech and to the film's 129 shot changes. QC left 2 lines that read too fast. `review.json` lists 25 words the speech model was unsure of. |
+| `tears_of_steel/2_final/` | After Claude's pass: 2 lines condensed and 5 mishearings corrected from context (e.g. "Should it you be down there?" became "Shouldn't you be down there?"). English and Spanish, each in SRT, WebVTT and TTML (IMSC 1.1), both PASS QC including shot changes. |
+| `tears_of_steel/3_sdh_draft/` | The deaf and hard of hearing (SDH) draft with suggested sound cues. The model only found music in this film; effects and speaker names still need adding by hand. |
+
+**Honest accuracy.** Compared with the film's official English subtitles, about
+1 word in 15 to 20 was misheard by the machine, nearly all in shouted lines over
+music and explosions; most of those words are on the "unsure" list. Names are
+spelled by sound ("Tom" for the character Thom), so a character list from the
+client helps. Two people speaking in one subtitle are not detected automatically.
+A final watch-through by a person is still needed before delivery.
+
+## Older examples (breakdowns, coverage, storyboards; no longer the focus)
+
+Two scripts run through every service. Source files are in [`../samples/`](../samples/).
+
+### The Tell-Tale Heart (short scene, public domain)
 
 | Folder | What's in it |
 |---|---|
@@ -12,7 +34,7 @@ what a client receives. Source files are in [`../samples/`](../samples/).
 | `tell_tale_heart/coverage/` | `coverage.md`: the finished reader's report. `coverage_stats.md`: the numbers. |
 | `tell_tale_heart/storyboard/` | `shotlist.json`: one prompt per panel, ready for fal.ai once a key is added. |
 
-## Low Tide (original 12-scene crime thriller, written as a hard test)
+### Low Tide (original 12-scene crime thriller, written as a hard test)
 
 The script has numbered scenes, side-by-side dialogue, a filtered voice-over,
 off-screen lines, a car stunt with a cliff-edge rig, a drone VFX shot, dawn scenes,

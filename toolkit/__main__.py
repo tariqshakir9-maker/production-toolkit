@@ -38,7 +38,25 @@ def _main(argv: list[str] | None = None) -> int:
     p.add_argument("--kids", action="store_true", help="Use children's reading speeds")
     p.add_argument("--sdh", action="store_true", help="Subtitles for the deaf and hard of hearing (SDH) limits")
     p.add_argument("--fix", action="store_true", help="Write a fixed copy and re-check it")
+    p.add_argument("--shots", help="shots.json from subs-from-video: also check timing against shot changes")
     p.add_argument("-o", "--out")
+
+    p = sub.add_parser("subs-from-video", help="Film or episode -> timed subtitles (Whisper), shot-change "
+                                                "timing, QC, SRT/WebVTT/TTML")
+    p.add_argument("video")
+    p.add_argument("-l", "--lang", help="Spoken language code; detected if left out")
+    p.add_argument("-o", "--out", default="output/subs")
+    p.add_argument("--fps", type=float, help="Frame rate; read from the video if left out")
+    p.add_argument("--sdh", action="store_true", help="Also suggest SDH sound cues")
+    p.add_argument("--kids", action="store_true")
+    p.add_argument("--model", help="Whisper model (default large-v3-turbo)")
+    p.add_argument("--transcript", help="Reuse a transcript.json (e.g. after correcting words)")
+
+    p = sub.add_parser("subs-formats", help="Write SRT, WebVTT and TTML/IMSC 1.1 copies of a subtitle file")
+    p.add_argument("subtitles")
+    p.add_argument("-l", "--lang", required=True)
+    p.add_argument("--fps", type=float, default=24.0)
+    p.add_argument("-o", "--out", help="Base path without extension (default: next to the file)")
 
     p = sub.add_parser("subs-export", help="Make a translation worksheet (JSON) with per-line character budgets")
     p.add_argument("subtitles")
@@ -92,7 +110,7 @@ def _main(argv: list[str] | None = None) -> int:
         paths = breakdown.rerender(a.json, a.out, a.pages_per_day, a.locations_per_day)
     elif a.cmd == "subs-qc":
         from . import subtitles
-        r = subtitles.run_qc(a.subtitles, a.lang, a.fps, a.kids, a.out, a.fix, a.sdh)
+        r = subtitles.run_qc(a.subtitles, a.lang, a.fps, a.kids, a.out, a.fix, a.sdh, a.shots)
         if not r["rules"]["verified"]:
             print(f"Note: {r['rules']['name']} rules are not verified against Netflix's current guide.")
         errs = [i for i in r["issues"] if i.severity == "error"]
@@ -103,6 +121,20 @@ def _main(argv: list[str] | None = None) -> int:
                   f"{len(left)} problem(s) still need rewording or re-timing.")
             print(f"Fixed file: {r['fixed']}")
         paths = r["reports"]
+    elif a.cmd == "subs-from-video":
+        from . import autosub
+        r = autosub.make_subtitles(a.video, a.lang, a.out, a.fps, a.sdh, a.kids, a.model, a.transcript)
+        errors = [i for i in r["issues"] if i.severity == "error"]
+        print(f"{r['events']} subtitles from {r['words']} words ({r['language']}, {r['fps']:g} fps, "
+              f"{r['shots']} shot changes). {r['unsure']} unsure word(s) to review"
+              + (f", {r['cues']} sound cue(s) suggested" if a.sdh else "") + ".")
+        print(("PASS" if not errors else f"FAIL: {len(errors)} problem(s) to fix") + " (see qc_report.md)")
+        paths = {**{k: v for k, v in r["files"].items()}, **r["reports"]}
+    elif a.cmd == "subs-formats":
+        from . import autosub, subtitles
+        src = Path(a.subtitles)
+        base = Path(a.out) if a.out else src.with_name(src.stem.removesuffix(".fixed"))
+        paths = autosub.export_all(subtitles.load_subs(str(src)), base, a.lang, a.fps)
     elif a.cmd == "subs-export":
         from . import subtitles
         paths = {"worksheet": subtitles.export_for_translation(a.subtitles, a.lang, a.out, a.kids, a.sdh)}

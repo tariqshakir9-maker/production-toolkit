@@ -5,3 +5,10 @@ pillow>=10.0
 fal-client>=0.5
 anthropic>=0.40
 pytest>=8.0
+# video -> subtitles (models download from huggingface.co on first use)
+numpy>=1.24
+faster-whisper>=1.0
+scenedetect[opencv-headless]>=0.6.4
+onnxruntime>=1.17
+huggingface_hub>=0.23
+ttconv>=1.1

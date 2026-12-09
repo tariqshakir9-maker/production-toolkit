@@ -1,0 +1,155 @@
+{
+ "unsure_words": [
+  {
+   "subtitle": 1,
+   "time": "00:00:04,340",
+   "word": "We",
+   "confidence": 0.44614800810813904
+  },
+  {
+   "subtitle": 5,
+   "time": "00:00:35,640",
+   "word": "it.",
+   "confidence": 0.24470558762550354
+  },
+  {
+   "subtitle": 8,
+   "time": "00:00:42,500",
+   "word": "Oh,",
+   "confidence": 0.3739446997642517
+  },
+  {
+   "subtitle": 12,
+   "time": "00:01:57,520",
+   "word": "Should",
+   "confidence": 0.04455262050032616
+  },
+  {
+   "subtitle": 12,
+   "time": "00:01:57,840",
+   "word": "it",
+   "confidence": 0.4817625880241394
+  },
+  {
+   "subtitle": 15,
+   "time": "00:02:37,660",
+   "word": "Oh,",
+   "confidence": 0.2973903715610504
+  },
+  {
+   "subtitle": 15,
+   "time": "00:02:39,620",
+   "word": "my",
+   "confidence": 0.2859403192996979
+  },
+  {
+   "subtitle": 17,
+   "time": "00:03:14,100",
+   "word": "star.",
+   "confidence": 0.4413534700870514
+  },
+  {
+   "subtitle": 23,
+   "time": "00:03:30,000",
+   "word": "Take",
+   "confidence": 0.0612158365547657
+  },
+  {
+   "subtitle": 34,
+   "time": "00:04:53,340",
+   "word": "action!",
+   "confidence": 0.11993657052516937
+  },
+  {
+   "subtitle": 43,
+   "time": "00:05:39,660",
+   "word": "two",
+   "confidence": 0.34760403633117676
+  },
+  {
+   "subtitle": 45,
+   "time": "00:05:58,720",
+   "word": "and",
+   "confidence": 0.49319958686828613
+  },
+  {
+   "subtitle": 49,
+   "time": "00:06:13,280",
+   "word": "Fuck!",
+   "confidence": 0.08044672012329102
+  },
+  {
+   "subtitle": 50,
+   "time": "00:06:14,200",
+   "word": "Whoa!",
+   "confidence": 0.1967320442199707
+  },
+  {
+   "subtitle": 53,
+   "time": "00:06:23,380",
+   "word": "No!",
+   "confidence": 0.1611434817314148
+  },
+  {
+   "subtitle": 53,
+   "time": "00:06:24,140",
+   "word": "It",
+   "confidence": 0.13578803837299347
+  },
+  {
+   "subtitle": 59,
+   "time": "00:06:49,780",
+   "word": "Good",
+   "confidence": 0.363397479057312
+  },
+  {
+   "subtitle": 61,
+   "time": "00:07:02,420",
+   "word": "was",
+   "confidence": 0.434847354888916
+  },
+  {
+   "subtitle": 62,
+   "time": "00:07:08,300",
+   "word": "Quiet",
+   "confidence": 0.43978825211524963
+  },
+  {
+   "subtitle": 62,
+   "time": "00:07:08,800",
+   "word": "on",
+   "confidence": 0.47986218333244324
+  },
+  {
+   "subtitle": 64,
+   "time": "00:07:29,520",
+   "word": "Let's",
+   "confidence": 0.44879528251476586
+  },
+  {
+   "subtitle": 65,
+   "time": "00:07:58,440",
+   "word": "Let's",
+   "confidence": 0.35930714337155223
+  },
+  {
+   "subtitle": 66,
+   "time": "00:08:25,100",
+   "word": "%!",
+   "confidence": 0.304971843957901
+  },
+  {
+   "subtitle": 72,
+   "time": "00:09:25,580",
+   "word": "It",
+   "confidence": 0.24208267033100128
+  },
+  {
+   "subtitle": 72,
+   "time": "00:09:26,760",
+   "word": "No.",
+   "confidence": 0.43815821409225464
+  }
+ ],
+ "sound_cues": []
+}

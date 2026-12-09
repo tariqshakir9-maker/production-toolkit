@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter"
+    xmlns:tts="http://www.w3.org/ns/ttml#styling" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+    ttp:profile="http://www.w3.org/ns/ttml/profile/imsc1.1/text" ttp:timeBase="media"
+    ttp:frameRate="24" ttp:frameRateMultiplier="1 1" xml:lang="es">
+  <head>
+    <styling>
+      <style xml:id="s1" tts:fontFamily="proportionalSansSerif" tts:fontSize="100%" tts:textAlign="center"
+             tts:color="white" tts:backgroundColor="transparent" tts:textOutline="black 5%"/>
+    </styling>
+    <layout>
+      <region xml:id="bottom" tts:origin="10% 10%" tts:extent="80% 80%" tts:displayAlign="after"/>
+    </layout>
+  </head>
+  <body style="s1" region="bottom">
+    <div>
+      <p begin="00:00:04.333" end="00:00:09.542">Encendido del motor principal,<br/>cuatro, tres, dos, uno.</p>
+      <p begin="00:00:22.917" end="00:00:27.125">Eres un idiota, Tom. Mira, Celia,<br/>hay que seguir nuestras pasiones.</p>
+      <p begin="00:00:27.208" end="00:00:29.917">Tú tienes tu robótica.<br/>Yo quiero el espacio.</p>
+      <p begin="00:00:30.000" end="00:00:34.417">¿Por qué no admites que te asusta<br/>mi mano robótica?</p>
+      <p begin="00:00:34.500" end="00:00:35.833">No me asusta.</p>
+      <p begin="00:00:36.417" end="00:00:39.417">Bueno, vale. Me asusta.</p>
+      <p begin="00:00:39.500" end="00:00:42.417">Tengo pesadillas con<br/>garras robóticas gigantes.</p>
+      <p begin="00:00:42.500" end="00:00:43.417">Bah, Tom.</p>
+      <p begin="00:00:44.000" end="00:00:44.875">Se acabó.</p>
+      <p begin="00:00:49.792" end="00:00:53.583">Memoria del robot<br/>sincronizada y bloqueada.</p>
+      <p begin="00:01:00.042" end="00:01:02.208">Esto da bastante miedo.</p>
+      <p begin="00:01:57.500" end="00:01:58.917">¿No deberías bajar?</p>
+      <p begin="00:02:11.000" end="00:02:12.833">Os oí hablar anoche.</p>
+      <p begin="00:02:16.125" end="00:02:17.583">No es culpa mía.</p>
+      <p begin="00:02:37.667" end="00:02:39.750">Dios mío.</p>
+      <p begin="00:03:10.917" end="00:03:12.292">¿Estás lista?</p>
+      <p begin="00:03:12.375" end="00:03:14.542">Claro que sí. Eres una estrella.</p>
+      <p begin="00:03:16.750" end="00:03:20.333">¿Cómo va, Barley?<br/>Tenemos unos diez minutos.</p>
+      <p begin="00:03:21.167" end="00:03:22.625">Perfecto.</p>
+      <p begin="00:03:23.417" end="00:03:24.833">Solo uno.</p>
+      <p begin="00:03:24.917" end="00:03:27.625">Todo listo. Sí, tú. Vamos.</p>
+      <p begin="00:03:27.708" end="00:03:28.583">Ya.</p>
+      <p begin="00:03:30.000" end="00:03:32.375">¡Moved el culo! ¡Vamos!</p>
+      <p begin="00:03:32.458" end="00:03:35.708">¡Me encanta! ¡Vamos! ¡Venga!</p>
+      <p begin="00:03:42.417" end="00:03:43.958">Qué bien.</p>
+      <p begin="00:03:44.042" end="00:03:45.875">Tranquilos. ¡Tom!</p>
+      <p begin="00:03:50.083" end="00:03:52.750">Tom, ahí está.</p>
+      <p begin="00:03:53.292" end="00:03:54.500">Bueno,</p>
+      <p begin="00:03:54.583" end="00:03:56.208">tú la quieres.</p>
+      <p begin="00:03:57.208" end="00:04:00.500">Es tu pasión. Sé tierno con ella.</p>
+      <p begin="00:04:01.000" end="00:04:02.000">Sé sincero.</p>
+      <p begin="00:04:03.125" end="00:04:04.125">Sé tierno.</p>
+      <p begin="00:04:05.042" end="00:04:07.875">Recuérdale qué es el amor.</p>
+      <p begin="00:04:51.958" end="00:04:55.042">¡Y acción!</p>
+      <p begin="00:04:56.000" end="00:04:58.375">Sobrescritura de memoria en curso.</p>
+      <p begin="00:04:58.458" end="00:05:00.792">Eres un idiota, Tom.</p>
+      <p begin="00:05:01.708" end="00:05:03.208">Ay, perdón.</p>
+      <p begin="00:05:03.292" end="00:05:04.125">Perdón.</p>
+      <p begin="00:05:04.875" end="00:05:05.708">Perdón.</p>
+      <p begin="00:05:14.875" end="00:05:19.875">Mira, Celia, hay que<br/>seguir nuestras pasiones.</p>
+      <p begin="00:05:20.750" end="00:05:22.708">Tú tienes tu robótica.</p>
+      <p begin="00:05:24.958" end="00:05:27.625">Y yo solo quiero triunfar en el espacio.</p>
+      <p begin="00:05:38.417" end="00:05:41.125">Ya vienen. Quedan dos minutos.</p>
+      <p begin="00:05:45.958" end="00:05:50.125">¿Por qué no admites que te asusta<br/>mi mano robótica?</p>
+      <p begin="00:05:56.333" end="00:06:02.875">Escucha, Celia, fui un capullo,<br/>pero no es motivo para destruir el mundo.</p>
+      <p begin="00:06:04.500" end="00:06:05.833">¿Por qué hace esto?</p>
+      <p begin="00:06:06.833" end="00:06:08.417">¡Eso ya lo probamos!</p>
+      <p begin="00:06:11.625" end="00:06:12.500">¡Abortar!</p>
+      <p begin="00:06:13.292" end="00:06:14.125">¡Joder!</p>
+      <p begin="00:06:14.208" end="00:06:15.042">¡Uau!</p>
+      <p begin="00:06:18.708" end="00:06:19.917">¡No!</p>
+      <p begin="00:06:20.000" end="00:06:21.292">¡No!</p>
+      <p begin="00:06:23.125" end="00:06:24.875">¡No! Me rompiste el corazón.</p>
+      <p begin="00:06:25.417" end="00:06:28.875">Lo sé. Me olvidaste en la Tierra.</p>
+      <p begin="00:06:28.958" end="00:06:30.083">Lo sé.</p>
+      <p begin="00:06:30.167" end="00:06:32.417">¡Debería aplastarte!</p>
+      <p begin="00:06:38.500" end="00:06:39.500">Yo...</p>
+      <p begin="00:06:47.000" end="00:06:48.083">Lo siento.</p>
+      <p begin="00:06:49.792" end="00:06:50.917">Bien improvisado.</p>
+      <p begin="00:06:58.792" end="00:07:00.000">¡No es culpa mía!</p>
+      <p begin="00:07:01.917" end="00:07:02.750">Era la hora.</p>
+      <p begin="00:07:07.792" end="00:07:09.375">Silencio, se rueda.</p>
+      <p begin="00:07:10.000" end="00:07:11.958">¡Se nos acaba el tiempo!</p>
+      <p begin="00:07:29.500" end="00:07:30.333">Vamos.</p>
+      <p begin="00:07:58.458" end="00:07:59.875">Vamos.</p>
+      <p begin="00:08:23.208" end="00:08:25.792">¡Sobrescritura de memoria, 90 %!</p>
+      <p begin="00:08:25.875" end="00:08:28.167">¡Capitán, hay que abortar!</p>
+      <p begin="00:08:38.583" end="00:08:40.375">El mundo ha cambiado, Celia.</p>
+      <p begin="00:08:54.625" end="00:08:55.958">Y nosotros, quizá.</p>
+      <p begin="00:08:57.708" end="00:08:59.125">¡Sobrescritura completa!</p>
+      <p begin="00:09:18.792" end="00:09:23.500">¿Sabes? De esto<br/>se puede sacar una lección.</p>
+      <p begin="00:09:25.583" end="00:09:27.750">Podría haber ido peor. No.</p>
+    </div>
+  </body>
+</tt>
