@@ -1,12 +1,20 @@
 {
-  "source_file": "examples/tell_tale_heart/subtitles/tell_tale_heart.en.fixed.srt",
+  "source_file": "tell_tale_heart.en.fixed.srt",
   "target_lang": "es",
+  "kids": false,
+  "sdh": false,
   "rules": {
     "name": "Spanish",
     "chars": 42,
     "cps": 17,
-    "cps_kids": 15,
-    "cps_limit": 17
+    "cps_kids": 13,
+    "cps_sdh": 17,
+    "cps_sdh_kids": 13,
+    "guide": "https://partnerhelp.netflixstudios.com/hc/en-us/articles/217349997",
+    "verified": true,
+    "code": "es",
+    "cps_limit": 17,
+    "mode": "adult subtitles"
   },
   "items": [
     {
@@ -22,10 +30,10 @@
       "number": 2,
       "start": "00:00:05,000",
       "seconds": 1.94,
-      "source": "I kept still.\nFor an hour, not a move.",
+      "source": "I kept still. For an hour, not a move.",
       "max_total_characters": 32,
       "max_line_characters": 42,
-      "translation": "Me quedé inmóvil\nuna hora entera."
+      "translation": "Me quedé quieto una hora."
     },
     {
       "number": 3,
@@ -49,10 +57,10 @@
       "number": 5,
       "start": "00:00:17,000",
       "seconds": 2.0,
-      "source": "The shriek was my own.\nA dream.",
+      "source": "The shriek was my own. A dream.",
       "max_total_characters": 34,
       "max_line_characters": 42,
-      "translation": "El grito fue mío.\nUn sueño."
+      "translation": "El grito fue mío. Un sueño."
     },
     {
       "number": 6,

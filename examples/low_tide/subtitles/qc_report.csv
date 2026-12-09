@@ -1,0 +1,19 @@
+number,start,rule,detail,text,fixable,severity
+1,"00:00:01,000",Gap should be closed,5-frame gap: gaps under half a second must be closed to 2 frames,Who found him?,True,error
+2,"00:00:02,708",Line too long,"70 characters (max 42): “The owner. Came out for a smoke at two o'clock this morning, poor man.”","The owner. Came out for a smoke at two o'clock this morning, poor man.",True,error
+2,"00:00:02,708",Reading speed too fast,30.5 characters/second (max 20). Extend timing or condense text,"The owner. Came out for a smoke at two o'clock this morning, poor man.",True,error
+2,"00:00:02,708",Gap too small,0 frame(s) to the next subtitle (min 2 frames),"The owner. Came out for a smoke at two o'clock this morning, poor man.",True,error
+3,"00:00:05,000",Too short,0.40s on screen (min 5/6 s = 20 frames at 24 fps),In this?,True,error
+5,"00:00:08,000",Too many lines,3 lines (max 2),He used to sit right there. / Every morning. / Same table.,True,error
+4,"00:00:12,000",Out of order,Listed before subtitle 5 in the file but plays after it,Everyone knew Tom Hale. / Nobody liked him.,True,error
+4,"00:00:12,000",Unneeded line break,Fits on one line; Netflix says text should usually stay on one line unless it's too long,Everyone knew Tom Hale. / Nobody liked him.,True,warning
+4,"00:00:12,000",Gap too small,1 frame(s) to the next subtitle (min 2 frames),Everyone knew Tom Hale. / Nobody liked him.,True,error
+6,"00:00:14,050",Extra spaces / blank line,"Leading, trailing or double spaces, or an empty line","Somebody did,   once.",True,error
+7,"00:00:18,000",Line too long,53 characters (max 42): “Drowned. No marks. Pathologist says he went in alive.”,Drowned. No marks. Pathologist says he went in alive.,True,error
+7,"00:00:18,000",Too long on screen,9.00s (max 7s),Drowned. No marks. Pathologist says he went in alive.,True,error
+7,"00:00:18,000",Overlap,Overlaps the next subtitle by 500 ms,Drowned. No marks. Pathologist says he went in alive.,True,error
+8,"00:00:26,500",Line too long,"61 characters (max 42): “-I'm checking the boat, which you would know if you listened.”","-Check the boat. / -I'm checking the boat, which you would know if you listened.",True,error
+8,"00:00:26,500",Reading speed too fast,51.3 characters/second (max 20). Extend timing or condense text,"-Check the boat. / -I'm checking the boat, which you would know if you listened.",True,error
+9,"00:00:30,000",Line too long,63 characters (max 42): “Then why was he holding a compass like his life depended on it?”,Then why was he holding a compass like his life depended on it?,True,error
+9,"00:00:30,000",Reading speed too fast,63.0 characters/second (max 20). Extend timing or condense text,Then why was he holding a compass like his life depended on it?,True,error
+10,"00:00:33,000",Empty subtitle,No text in this event,,True,error

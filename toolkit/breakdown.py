@@ -38,35 +38,48 @@ CATEGORIES = OrderedDict([
 ])
 
 KEYWORDS = {
-    "stunts": r"fight|fights|punch\w*|kick\w*|leap\w*|jump\w*|falls? (?:down|to|off|over|from|through)|tumbl\w*|crash\w*|drags?|tackl\w*|"
-              r"thrown?|throws|struggl\w*|chase\w*|smash\w*|stunt|collaps\w*|wrestl\w*|stab\w*|strangl\w*|hang(s|ing)",
+    "stunts": r"fight|fights|fighting|punch\w*|kick\w*|leap\w*|jump\w*|falls? (?:down|to|off|over|from|through|into)|"
+              r"tumbl\w*|crash(?:es|ed)? (?:into|through)|drags?|dragged|tackl\w*|thrown|throws (?:him|her|them)|"
+              r"struggl\w*|chase\w*|stunt\w*|collaps\w*|wrestl\w*|stab\w*|strangl\w*|smother\w*|rams|rammed|"
+              r"fishtail\w*|slams? (?:through|into)|skid\w*|flips?|hanging from|dangl\w*|knock(?:s|ed)? (?:down|out)",
     "vfx": r"vfx|cgi|green ?screen|blue ?screen|digital\w*|morph\w*|transform\w*|disintegrat\w*|hologram\w*|"
-           r"pulse|pulses|pulsing|teleport\w*|levitat\w*|glow\w*|invisible",
-    "sfx": r"rain\w*|snow\w*|smoke|fog\w*|mist|fire|flames?|explo\w*|wind|storm|sparks?|breakaway|"
-           r"squib\w*|steam|lightning|\(\w+ fx\)|\bsfx\b|\bfx\b",
+           r"pulse|pulses|pulsing|teleport\w*|levitat\w*|invisible|screen insert|monitor insert|clean[- ]?up",
+    "sfx": r"rain\w*|snow\w*|smoke|fog|fogs|foggy|mist|fire|flames?|explo\w*|wind machine|storm|sparks?|breakaway|"
+           r"squib\w*|steam|lightning|gunshots?|muzzle flash\w*|\(\w+ fx\)|\bsfx\b|\bfx\b|paper rain",
     "makeup": r"blood\w*|bleed\w*|wound\w*|scar\w*|bruis\w*|sweat\w*|tears|pale|gaunt|aged|prosthetic\w*|"
-              r"tattoo\w*|cut lip|black eye|dirt-?streaked|wig|beard|vulture eye",
-    "wardrobe": r"coats?|greatcoats?|dress\w*|suits?|uniforms?|costumes?|hats?|gloves?|boots|cloaks?|robes?|"
-                r"jackets?|shirts?|nightgown|nightshirt|scarf|tuxedo|gown|period clothes|18\d0s|19\d0s",
-    "vehicles": r"cars?|trucks?|vans?|taxi|bus|motorcycles?|bikes?|carriages?|wagons?|boats?|helicopters?|planes?|"
-                r"police cruiser|ambulance|train",
-    "animals": r"dogs?|cats?|horses?|birds?|crows?|ravens?|rats?|snakes?|beetles?|insects?|cattle|cows?",
+              r"tattoo\w*|cut lip|black eye|dirt-?streaked|wig|beard|soaked|drenched|bandage\w*|sling|"
+              r"vulture eye",
+    "wardrobe": r"coats?|greatcoats?|dress|dresses|suits?|uniform\w*|costumes?|hats?|gloves?|boots|cloaks?|robes?|"
+                r"jackets?|shirts?|nightgown|nightshirt|scarf|tuxedo|gown|apron|period clothes|18\d0s|19\d0s",
+    "vehicles": r"cars?|trucks?|vans?|suvs?|taxi|bus|motorcycles?|motorbikes?|bikes?|carriages?|wagons?|boats?|"
+                r"helicopters?|planes?|police car|cruiser|ambulance|train",
+    "animals": r"dogs?|cats?|horses?|birds?|gulls?|crows?|ravens?|rats?|snakes?|beetles?|insects?|cattle|cows?|"
+               r"collies?|labradors?|retrievers?|terriers?|spaniels?|alsatians?",
     "weapons": r"guns?|pistols?|rifles?|revolvers?|shotguns?|knife|knives|swords?|daggers?|axe|crowbar|"
-               r"bat|blade|razor",
+               r"baseball bat|blade|razor",
     "sound": r"heartbeat|knock\w*|creak\w*|tick\w*|shriek\w*|scream\w*|bang\w*|music|song|sings?|"
-             r"playback|radio|phone rings|ring\w*|v\.o\.|o\.s\.",
+             r"playback|radio|phone rings|buzz\w*|beep\w*|filtered|distorted",
 }
 KEYWORD_RE = {k: re.compile(rf"\b(?:{v})\b", re.IGNORECASE) for k, v in KEYWORDS.items()}
 NEGATION_RE = re.compile(r"\b(no|not|without|never)\s+(a\s+)?$", re.IGNORECASE)
 
 EXTRAS_WORDS = re.compile(
-    r"\b(CROWD|EXTRAS|PEOPLE|GUESTS|SOLDIERS|OFFICERS|COPS|PATRONS|DINERS|PASSERS-?BY|PEDESTRIANS|"
+    r"\b(CROWDS?|EXTRAS|PEOPLE|GUESTS|SOLDIERS|OFFICERS|COPS|PATRONS|DINERS|PASSERS-?BY|PEDESTRIANS|"
     r"WORKERS|STUDENTS|NURSES|DOCTORS|GUARDS|SERVANTS|VILLAGERS|MOURNERS|DANCERS|AUDIENCE|BYSTANDERS|"
-    r"COMMUTERS|TOURISTS|CUSTOMERS|STAFF|WAITERS|PASSENGERS|MEN|WOMEN|CHILDREN|KIDS)\b")
-NUMBER_WORDS = r"(?:two|three|four|five|six|seven|eight|nine|ten|dozens? of|several|many|a few|\d+)"
+    r"COMMUTERS|TOURISTS|CUSTOMERS|STAFF|WAITERS|PASSENGERS|MEN|WOMEN|CHILDREN|KIDS|REPORTERS|"
+    r"JOURNALISTS|PHOTOGRAPHERS|PARAMEDICS|FANS|SHOPPERS|DRINKERS|PRISONERS|INMATES|PROTESTERS)\b")
+# Unnamed single roles: a featured extra / bit part when they don't speak.
+ROLE_WORDS = {"SECURITY", "GUARD", "WAITER", "WAITRESS", "NURSE", "DRIVER", "BARTENDER", "RECEPTIONIST", "CLERK",
+              "PRIEST", "DOCTOR", "OFFICER", "POLICE", "UNIFORMED", "PARAMEDIC", "COP", "SOLDIER", "TAXI",
+              "CASHIER", "PORTER", "MAID", "BUTLER", "REPORTER", "JOURNALIST", "PHOTOGRAPHER", "OLD", "YOUNG",
+              "MAN", "WOMAN", "BOY", "GIRL", "DETECTIVE", "SERGEANT", "AGENT", "VOICE", "STRANGER", "#1", "#2"}
+NUMBER_WORDS = (r"(?:two|three|four|five|six|seven|eight|nine|ten|a dozen|dozens? of|several|many|a few|"
+                r"a crowd of|crowds of|a group of|groups of|a handful of|a line of|a pair of|\d+)")
+AGE_INTRO_RE = re.compile(r"^\s*\((?:[^)]*\b\d0s\b|[^)]*\bteens?\b|\d{1,2}\b|[^)]*\b(?:early|mid|late)\s+\d0s)",
+                          re.IGNORECASE)
+SOUND_CAPS = {"KNOCK", "BANG", "CRASH", "SMASH", "THUD", "CREAK", "RING", "BOOM", "SLAM", "BEEP", "CLICK", "BUZZ"}
 TRANSITION_RE = re.compile(r"^\s*(SMASH CUT|CUT|FADE|DISSOLVE|MATCH CUT|JUMP CUT)\b.*(TO|OUT|IN)\b", re.I)
-SOUND_CAPS = {"KNOCK", "BANG", "CRASH", "SMASH", "THUD", "CREAK", "RING", "BOOM", "SLAM", "BEEP", "CLICK"}
-CAPS_RE = re.compile(r"\b([A-Z][A-Z0-9'#\-]+(?:\s+[A-Z][A-Z0-9'#\-]+)*)\b")
+CAPS_RE = re.compile(r"(?<![\w'])([A-Z][A-Z0-9'#\-]*[A-Z0-9#](?:\s+[A-Z][A-Z0-9'#\-]*[A-Z0-9#]|\s+#\d+)*)(?![\w'])")
 NOT_ELEMENTS = {"I", "A", "OK", "TV", "V.O", "O.S", "CONT'D", "INT", "EXT", "CUT", "FADE", "SMASH CUT",
                 "BLACK", "LATER", "CONTINUOUS", "THE", "VFX", "SFX", "FX", "POV", "CU", "ECU", "MCU", "WS"}
 
@@ -83,10 +96,35 @@ class SceneBreakdown:
     synopsis: str
     elements: dict[str, list[str]] = field(default_factory=dict)
     flags: list[str] = field(default_factory=list)  # sentences that triggered a keyword, for review
+    label: str = ""  # scene number as printed in the script
+
+    def __post_init__(self) -> None:
+        self.label = self.label or str(self.number)
 
     @property
     def length(self) -> str:
         return format_eighths(self.eighths)
+
+
+ACRONYMS = {"SUV", "TV", "CCTV", "ATM", "ICU", "ER", "FBI", "CIA", "NYPD", "LAPD", "DNA", "GPS", "PC", "DJ", "VHS",
+            "CD", "DVD", "USB", "UK", "US", "USA", "BMW", "VW", "4X4", "RV", "UFO", "MRI", "IV"}
+
+
+def _title(phrase: str) -> str:
+    """Title-case a CAPS phrase from a script, keeping acronyms (BLACK SUV -> Black SUV)."""
+    def word(w: str) -> str:
+        if w.strip('"()') in ACRONYMS:
+            return w
+        # capitalise each hyphen part; avoids str.title()'s MAYA'S -> Maya'S
+        return "-".join(_cap(p) for p in w.split("-"))
+    return " ".join(word(w) for w in phrase.split())
+
+
+def _cap(w: str) -> str:
+    for i, ch in enumerate(w):
+        if ch.isalpha():
+            return w[:i] + ch.upper() + w[i + 1:].lower()
+    return w
 
 
 def _first_sentence(text: str, limit: int = 110) -> str:
@@ -101,20 +139,60 @@ def _add(d: dict[str, list[str]], cat: str, item: str) -> None:
     if not item:
         return
     lst = d.setdefault(cat, [])
-    if item.lower() not in (x.lower() for x in lst):
+    low = item.lower()
+    if cat in ("vehicles", "animals", "weapons", "wardrobe", "props", "background"):
+        # "boat" adds nothing next to "Fishing Boat"; a longer name replaces a shorter one
+        for i, x in enumerate(lst):
+            xl = x.lower()
+            if re.search(rf"\b{re.escape(low)}s?\b", xl):
+                return
+            if re.search(rf"\b{re.escape(xl)}s?\b", low):
+                lst[i] = item
+                return
+    if low not in (x.lower() for x in lst):
         lst.append(item)
+
+
+def _synopsis(action: str, fallback: str, cast: list[str]) -> str:
+    """A one-line draft synopsis: the first action sentence that shows a character
+    doing something, else the first full-length sentence. Claude rewrites these."""
+    sentences = [re.sub(r"\s*\([^)]*\)", "", x) for x in _sentences(action)]
+    sentences = [x for x in sentences if x.strip()]
+    names = [w for c in cast for w in (_distinctive(c) or {c})]
+    for x in sentences:
+        if any(re.search(rf"\b{re.escape(n)}\b", x, re.I) for n in names) and len(x.split()) >= 4:
+            return _first_sentence(x)
+    for x in sentences:
+        if len(x.split()) >= 6:
+            return _first_sentence(x)
+    return _first_sentence(action or fallback)
 
 
 def _sentences(text: str) -> list[str]:
     return [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
 
 
+def _distinctive(name: str) -> set[str]:
+    """Words of a character name that identify them (not job titles or #numbers)."""
+    return {w for w in re.sub(r"#\d+", "", name).split() if w not in ROLE_WORDS}
+
+
 def break_down(sp: Screenplay) -> list[SceneBreakdown]:
     # Every name that ever speaks is cast.
-    all_cast: set[str] = set()
+    all_cast: list[str] = []
     for sc in sp.scenes:
-        all_cast.update(sc.speaking_characters)
-    cast_first_words = {c.split()[0] for c in all_cast}
+        for c in sc.speaking_characters:
+            if c not in all_cast:
+                all_cast.append(c)
+    known = {c: _distinctive(c) for c in all_cast}
+
+    def match_cast(phrase: str) -> str | None:
+        name = clean_character(phrase)
+        if name in known:
+            return name
+        words = set(name.split())
+        hits = [c for c, d in known.items() if d and d <= words]
+        return hits[0] if len(hits) == 1 else None
 
     out: list[SceneBreakdown] = []
     for sc in sp.scenes:
@@ -124,12 +202,13 @@ def break_down(sp: Screenplay) -> list[SceneBreakdown]:
             _add(els, "cast", c)
         action = "\n".join(x for x in sc.action_text.splitlines() if not TRANSITION_RE.search(x))
 
-        # Known cast mentioned by name in action lines ("The Narrator freezes").
-        for c in sorted(all_cast):
-            base = re.sub(r"\s*#\d+$", "", c)
-            if re.search(rf"\b{re.escape(base)}\b", action, re.IGNORECASE) and c not in els.get("cast", []):
-                if "#" not in c:
-                    _add(els, "cast", c)
+        # Known cast mentioned by name in action lines ("The Narrator freezes", "Maya's car").
+        for c, words in known.items():
+            target = " ".join(words) if words else c
+            if words and all(re.search(rf"\b{re.escape(w)}\b", action, re.IGNORECASE) for w in words):
+                _add(els, "cast", c)
+            elif not words and re.search(rf"\b{re.escape(target)}\b", action):
+                _add(els, "cast", c)
 
         # Capitalised words in action lines: by convention these are new
         # characters, extras, props or sounds the AD needs to know about.
@@ -137,16 +216,34 @@ def break_down(sp: Screenplay) -> list[SceneBreakdown]:
             phrase = m.group(1).strip("-'")
             if phrase in NOT_ELEMENTS or len(phrase) < 2 or TRANSITION_RE.search(phrase):
                 continue
-            name = clean_character(phrase)
-            if name in all_cast:
-                _add(els, "cast", name)
+            before = action[max(0, m.start() - 30): m.start()]
+            after = action[m.end(): m.end() + 30]
+            cast = match_cast(phrase)
+            if cast:
+                _add(els, "cast", cast)
+            elif AGE_INTRO_RE.match(after):
+                _add(els, "cast", clean_character(phrase) + " (non-speaking)")
+            elif KEYWORD_RE["animals"].search(before.split(".")[-1]) and len(phrase.split()) == 1:
+                kind = KEYWORD_RE["animals"].findall(before.split(".")[-1])[-1].lower()
+                _add(els, "animals", f"{_title(phrase)} ({kind})")
             elif EXTRAS_WORDS.search(phrase):
-                count = re.search(NUMBER_WORDS + r"\s+$", action[max(0, m.start() - 20): m.start()], re.I)
-                _add(els, "background", (count.group(0).strip().title() + " " if count else "") + phrase.title())
+                count = re.search(NUMBER_WORDS + r"\s+$", before, re.I)
+                _add(els, "background", (count.group(0).strip() + " " if count else "") + _title(phrase))
+            elif set(phrase.split()) <= ROLE_WORDS:
+                _add(els, "background", _title(phrase) + " (featured)")
             elif phrase.split()[0] in SOUND_CAPS:
-                _add(els, "sound", phrase.title())
+                _add(els, "sound", _title(phrase))
             else:
-                _add(els, "props", phrase.title())
+                routed = False
+                for cat in ("vehicles", "weapons", "animals", "wardrobe"):
+                    if KEYWORD_RE[cat].search(phrase):
+                        _add(els, cat, _title(phrase))
+                        routed = True
+                        break
+                if not routed and KEYWORD_RE["sfx"].search(phrase):
+                    routed = True  # e.g. RAIN: the effects sentence is listed by the keyword scan below
+                if not routed:
+                    _add(els, "props", _title(phrase))
 
         # Keyword scan, sentence by sentence, with the sentence kept as a review flag.
         for sentence in _sentences(action):
@@ -154,63 +251,105 @@ def break_down(sp: Screenplay) -> list[SceneBreakdown]:
                 for km in rx.finditer(sentence):
                     if NEGATION_RE.search(sentence[: km.start()]):
                         continue
-                    word = km.group(0)
-                    if cat in ("weapons", "vehicles", "animals", "wardrobe") :
-                        _add(els, cat, word.lower())
+                    if cat in ("weapons", "vehicles", "animals", "wardrobe"):
+                        _add(els, cat, km.group(0).lower())  # every match: each is its own item
                     else:
                         flag = f"[{CATEGORIES[cat][0]}] {sentence}"
                         if flag not in flags:
                             flags.append(flag)
-                        _add(els, cat, _first_sentence(sentence, 70))
-        # Off-screen voices need sound/ADR attention
+                        _add(els, cat, _first_sentence(sentence, 90))
+                        break  # the sentence is listed once per department
+        # Voice-over needs recording separately (V.O.); filtered voices need sound design.
         for e in sc.elements:
-            if e.kind == "dialogue" and e.character and re.search(r"\((V\.O\.|O\.S\.|O\.C\.)\)", e.character):
-                _add(els, "sound", f"{clean_character(e.character)} voice-over / off-screen")
+            if e.kind == "dialogue" and e.character and re.search(r"\(V\.?O\.?\)", e.character):
+                _add(els, "sound", f"{clean_character(e.character)}: voice-over to record")
+            if e.kind == "dialogue" and e.parenthetical and re.search(r"filter|distort", e.parenthetical, re.I):
+                _add(els, "sound", f"{clean_character(e.character or '')}: {e.parenthetical.strip('()')} voice")
 
-        # A prop that is also listed as a weapon stays a weapon only.
-        if "weapons" in els and "props" in els:
-            weapons = {w.lower() for w in els["weapons"]}
-            els["props"] = [p for p in els["props"] if p.lower() not in weapons]
+        # A prop that is also listed elsewhere stays only in the more specific list.
+        if "props" in els:
+            taken = {x.lower() for cat in ("weapons", "vehicles", "animals", "wardrobe", "sfx", "background")
+                     for x in els.get(cat, [])}
+            els["props"] = [p for p in els["props"] if p.lower() not in taken]
         els = {k: v for k, v in els.items() if v}
 
         out.append(SceneBreakdown(
             number=sc.number, heading=sc.heading, int_ext=sc.int_ext, location=sc.location,
             time=sc.time, day_night=sc.day_night, eighths=sc.eighths,
-            synopsis=_first_sentence(action or sc.text), elements=els, flags=flags))
+            synopsis=_synopsis(action, sc.text, els.get("cast", [])), elements=els, flags=flags, label=sc.label))
     return out
 
 
 # ---------------------------------------------------------------- schedule
-def draft_schedule(scenes: list[SceneBreakdown], max_eighths_per_day: int = 40) -> list[list[SceneBreakdown]]:
+WORK_PERIOD = {"DAY": "day", "DUSK": "day", "NIGHT": "night", "DAWN": "night"}
+TIME_ORDER = {"DAY": 0, "DUSK": 1, "NIGHT": 2, "DAWN": 3}
+
+
+def location_group(location: str) -> str:
+    """'HOSPITAL - ICU' and 'HOSPITAL - CORRIDOR' are the same place to shoot."""
+    return re.sub(r"\s*\(.*?\)", "", location.split(" - ")[0]).strip()
+
+
+def draft_schedule(scenes: list[SceneBreakdown], max_eighths_per_day: int = 40,
+                   max_locations_per_day: int = 3) -> list[list[SceneBreakdown]]:
     """Group scenes into shoot days.
 
-    Same location shoots together (fewer company moves), interiors before
-    exteriors, day work before night work, and no day goes over the page
-    limit (default 5 pages). This is a first draft for the 1st AD to adjust
-    for actor availability, turnaround and location access.
+    Day work and night work are never mixed in one day (crew turnaround).
+    Dawn scenes go at the end of night shoots and dusk scenes at the end of
+    day shoots. Within that, each location is shot together (fewer company
+    moves), biggest location first, no day goes over the page limit
+    (default 5 pages) or visits more than 3 locations. This is a first draft for the 1st AD to adjust for
+    actor availability, location access and weather cover.
     """
-    order = {"DAY": 0, "NIGHT": 1}
-    groups: OrderedDict[str, list[SceneBreakdown]] = OrderedDict()
-    for s in scenes:
-        groups.setdefault(s.location.split(" - ")[0], []).append(s)
-    ordered: list[SceneBreakdown] = []
-    for loc_scenes in sorted(groups.values(), key=lambda g: -sum(x.eighths for x in g)):
-        ordered += sorted(loc_scenes, key=lambda x: (order.get(x.day_night, 0), x.int_ext != "INT", x.number))
-    days: list[list[SceneBreakdown]] = [[]]
-    total = 0
-    for s in ordered:
-        if days[-1] and (total + s.eighths > max_eighths_per_day or
-                         (days[-1][-1].day_night != s.day_night and total >= max_eighths_per_day // 2)):
-            days.append([])
-            total = 0
-        days[-1].append(s)
-        total += s.eighths
-    return [d for d in days if d]
+    days: list[list[SceneBreakdown]] = []
+    for period in ("day", "night"):
+        groups: OrderedDict[str, list[SceneBreakdown]] = OrderedDict()
+        for s in scenes:
+            if WORK_PERIOD.get(s.day_night, "day") == period:
+                groups.setdefault(location_group(s.location), []).append(s)
+        ordered: list[SceneBreakdown] = []
+        for loc_scenes in sorted(groups.values(), key=lambda g: -sum(x.eighths for x in g)):
+            ordered += sorted(loc_scenes, key=lambda x: (x.location, TIME_ORDER.get(x.day_night, 0), x.number))
+        current: list[SceneBreakdown] = []
+        total = 0
+        for s in ordered:
+            locs = {location_group(x.location) for x in current} | {location_group(s.location)}
+            if current and (total + s.eighths > max_eighths_per_day or len(locs) > max_locations_per_day):
+                days.append(current)
+                current, total = [], 0
+            current.append(s)
+            total += s.eighths
+        if current:
+            days.append(current)
+    for day in days:  # dawn/dusk light comes at the end of the shooting day, at the last location
+        edge = {location_group(x.location) for x in day if x.day_night in ("DAWN", "DUSK")}
+        day.sort(key=lambda s: (location_group(s.location) in edge, s.day_night in ("DAWN", "DUSK")))
+    return days
 
 
 # ---------------------------------------------------------------- outputs
+# Common stripboard colours. Dawn and dusk get their own colour because the
+# light only lasts a short window.
 STRIP_COLOURS = {("INT", "DAY"): "#ffffff", ("EXT", "DAY"): "#fff27a",
-                 ("INT", "NIGHT"): "#9ec5ff", ("EXT", "NIGHT"): "#9be3a5"}
+                 ("INT", "NIGHT"): "#9ec5ff", ("EXT", "NIGHT"): "#9be3a5",
+                 ("INT", "DAWN"): "#ffc8dd", ("EXT", "DAWN"): "#ffc8dd",
+                 ("INT", "DUSK"): "#ffc8dd", ("EXT", "DUSK"): "#ffc8dd"}
+
+
+def cast_ids(scenes: list[SceneBreakdown]) -> dict[str, int]:
+    """Cast numbers the way ADs assign them: most scenes first (lead = 1)."""
+    count: dict[str, int] = {}
+    first: dict[str, int] = {}
+    for i, s in enumerate(scenes):
+        for c in s.elements.get("cast", []):
+            count[c] = count.get(c, 0) + 1
+            first.setdefault(c, i)
+    order = sorted(count, key=lambda c: (-count[c], first[c]))
+    return {c: n for n, c in enumerate(order, 1)}
+
+
+def day_kind(day: list[SceneBreakdown]) -> str:
+    return "night work" if WORK_PERIOD.get(day[0].day_night) == "night" else "day work"
 
 
 def to_json(title: str, scenes: list[SceneBreakdown]) -> dict:
@@ -228,7 +367,7 @@ def write_csv(scenes: list[SceneBreakdown], path: Path) -> None:
         w.writerow(["Scene", "INT/EXT", "Location", "Day/Night", "Pages", "Synopsis"] +
                    [CATEGORIES[c][0] for c in cats])
         for s in scenes:
-            w.writerow([s.number, s.int_ext, s.location, s.day_night, s.length, s.synopsis] +
+            w.writerow([s.label, s.int_ext, s.location, s.day_night, s.length, s.synopsis] +
                        ["; ".join(s.elements.get(c, [])) for c in cats])
 
 
@@ -238,7 +377,7 @@ def write_schedule_csv(days: list[list[SceneBreakdown]], path: Path) -> None:
         w.writerow(["Shoot day", "Scene", "INT/EXT", "Location", "Day/Night", "Pages", "Cast", "Synopsis"])
         for i, day in enumerate(days, 1):
             for s in day:
-                w.writerow([i, s.number, s.int_ext, s.location, s.day_night, s.length,
+                w.writerow([i, s.label, s.int_ext, s.location, s.day_night, s.length,
                             ", ".join(s.elements.get("cast", [])), s.synopsis])
 
 
@@ -247,7 +386,7 @@ def write_markdown(title: str, scenes: list[SceneBreakdown], days, path: Path) -
              f"{len(scenes)} scenes, {format_eighths(sum(s.eighths for s in scenes))} pages, "
              f"{len(days)} draft shoot day(s).", ""]
     for s in scenes:
-        lines += [f"## Scene {s.number}: {s.heading}", "",
+        lines += [f"## Scene {s.label}: {s.heading}", "",
                   f"**{s.int_ext} / {s.day_night} / {s.length} pages.** {s.synopsis}", ""]
         for c, (label, _) in CATEGORIES.items():
             if s.elements.get(c):
@@ -258,9 +397,9 @@ def write_markdown(title: str, scenes: list[SceneBreakdown], days, path: Path) -
         lines.append("")
     lines += ["# Draft shooting schedule", ""]
     for i, day in enumerate(days, 1):
-        lines.append(f"**Day {i}** ({format_eighths(sum(s.eighths for s in day))} pages)")
+        lines.append(f"**Day {i}**, {day_kind(day)} ({format_eighths(sum(s.eighths for s in day))} pages)")
         for s in day:
-            lines.append(f"- Sc {s.number}: {s.int_ext} {s.location}, {s.day_night}, {s.length}. "
+            lines.append(f"- Sc {s.label}: {s.int_ext} {s.location}, {s.day_night}, {s.length}. "
                          f"Cast: {', '.join(s.elements.get('cast', [])) or 'none'}")
         lines.append("")
     path.write_text("\n".join(lines), encoding="utf-8")
@@ -268,19 +407,16 @@ def write_markdown(title: str, scenes: list[SceneBreakdown], days, path: Path) -
 
 def write_html(title: str, scenes: list[SceneBreakdown], days, path: Path) -> None:
     e = html.escape
-    cast_ids: dict[str, int] = {}
-    for s in scenes:
-        for c in s.elements.get("cast", []):
-            cast_ids.setdefault(c, len(cast_ids) + 1)
+    ids_by_name = cast_ids(scenes)
     strips = []
     for i, day in enumerate(days, 1):
         for s in day:
             colour = STRIP_COLOURS.get((s.int_ext if s.int_ext in ("INT", "EXT") else "INT", s.day_night), "#fff")
-            ids = ", ".join(str(cast_ids[c]) for c in s.elements.get("cast", []))
-            strips.append(f'<tr style="background:{colour}"><td>{s.number}</td><td>{e(s.int_ext)}</td>'
+            ids = ", ".join(str(n) for n in sorted(ids_by_name[c] for c in s.elements.get("cast", [])))
+            strips.append(f'<tr style="background:{colour}"><td>{e(s.label)}</td><td>{e(s.int_ext)}</td>'
                           f'<td>{e(s.location)}</td><td>{e(s.day_night)}</td><td>{s.length}</td>'
                           f'<td>{ids}</td><td>{e(s.synopsis)}</td></tr>')
-        strips.append(f'<tr class="dayend"><td colspan="7">END OF DAY {i} — '
+        strips.append(f'<tr class="dayend"><td colspan="7">END OF DAY {i} ({day_kind(day)}) — '
                       f'{format_eighths(sum(s.eighths for s in day))} pages</td></tr>')
     sheets = []
     for s in scenes:
@@ -289,12 +425,12 @@ def write_html(title: str, scenes: list[SceneBreakdown], days, path: Path) -> No
             f'<ul>{"".join(f"<li>{e(x)}</li>" for x in s.elements.get(c, []))}</ul></div>'
             for c, (label, colour) in CATEGORIES.items() if s.elements.get(c))
         flags = "".join(f"<li>{e(f)}</li>" for f in s.flags)
-        sheets.append(f'<section class="sheet"><h3>Scene {s.number} · {e(s.heading)}</h3>'
+        sheets.append(f'<section class="sheet"><h3>Scene {e(s.label)} · {e(s.heading)}</h3>'
                       f'<p><b>{e(s.int_ext)} · {e(s.day_night)} · {s.length} pages</b> — {e(s.synopsis)}</p>'
                       f'<div class="grid">{cells}</div>'
                       + (f'<details><summary>Lines to double-check</summary><ul>{flags}</ul></details>' if flags else "")
                       + '</section>')
-    cast_list = "".join(f"<li>{n}. {e(c)}</li>" for c, n in cast_ids.items())
+    cast_list = "".join(f"<li>{n}. {e(c)}</li>" for c, n in ids_by_name.items())
     doc = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Breakdown: {e(title)}</title>
 <style>
@@ -312,7 +448,8 @@ tr.dayend td{{background:#111;color:#fff;font-weight:700;letter-spacing:.04em}}
 <p>{len(scenes)} scenes · {format_eighths(sum(s.eighths for s in scenes))} pages · {len(days)} draft shoot day(s)</p>
 <h2>Stripboard (draft schedule)</h2>
 <p class="legend"><span style="background:#fff">INT DAY</span><span style="background:#fff27a">EXT DAY</span>
-<span style="background:#9ec5ff">INT NIGHT</span><span style="background:#9be3a5">EXT NIGHT</span></p>
+<span style="background:#9ec5ff">INT NIGHT</span><span style="background:#9be3a5">EXT NIGHT</span>
+<span style="background:#ffc8dd">DAWN / DUSK</span></p>
 <table><tr><th>Sc</th><th>I/E</th><th>Location</th><th>D/N</th><th>Pages</th><th>Cast #</th><th>Synopsis</th></tr>
 {''.join(strips)}</table>
 <h3>Cast IDs</h3><ul>{cast_list}</ul>
@@ -321,9 +458,10 @@ tr.dayend td{{background:#111;color:#fff;font-weight:700;letter-spacing:.04em}}
     path.write_text(doc, encoding="utf-8")
 
 
-def render(title: str, scenes: list[SceneBreakdown], out_dir: Path, max_pages_per_day: float = 5) -> dict[str, Path]:
+def render(title: str, scenes: list[SceneBreakdown], out_dir: Path, max_pages_per_day: float = 5,
+           max_locations_per_day: int = 3) -> dict[str, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
-    days = draft_schedule(scenes, int(max_pages_per_day * 8))
+    days = draft_schedule(scenes, int(max_pages_per_day * 8), max_locations_per_day)
     paths = {
         "json": out_dir / "breakdown.json",
         "csv": out_dir / "breakdown.csv",
@@ -339,12 +477,13 @@ def render(title: str, scenes: list[SceneBreakdown], out_dir: Path, max_pages_pe
     return paths
 
 
-def run(script_path: str, out_dir: str, max_pages_per_day: float = 5) -> dict[str, Path]:
+def run(script_path: str, out_dir: str, max_pages_per_day: float = 5, max_locations_per_day: int = 3) -> dict[str, Path]:
     sp = load(script_path)
-    return render(sp.title, break_down(sp), Path(out_dir), max_pages_per_day)
+    return render(sp.title, break_down(sp), Path(out_dir), max_pages_per_day, max_locations_per_day)
 
 
-def rerender(json_path: str, out_dir: str | None = None, max_pages_per_day: float = 5) -> dict[str, Path]:
+def rerender(json_path: str, out_dir: str | None = None, max_pages_per_day: float = 5,
+             max_locations_per_day: int = 3) -> dict[str, Path]:
     p = Path(json_path)
     title, scenes = from_json(json.loads(p.read_text(encoding="utf-8")))
-    return render(title, scenes, Path(out_dir) if out_dir else p.parent, max_pages_per_day)
+    return render(title, scenes, Path(out_dir) if out_dir else p.parent, max_pages_per_day, max_locations_per_day)

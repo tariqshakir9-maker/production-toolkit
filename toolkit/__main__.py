@@ -14,17 +14,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("script")
     p.add_argument("-o", "--out", default="output/breakdown")
     p.add_argument("--pages-per-day", type=float, default=5)
+    p.add_argument("--locations-per-day", type=int, default=3)
 
     p = sub.add_parser("render-breakdown", help="Rebuild reports after editing breakdown.json")
     p.add_argument("json")
     p.add_argument("-o", "--out")
     p.add_argument("--pages-per-day", type=float, default=5)
+    p.add_argument("--locations-per-day", type=int, default=3)
 
     p = sub.add_parser("subs-qc", help="Check (and optionally fix) a subtitle file against Netflix rules")
     p.add_argument("subtitles")
     p.add_argument("-l", "--lang", default="en")
     p.add_argument("--fps", type=float, default=24.0)
     p.add_argument("--kids", action="store_true", help="Use children's reading speeds")
+    p.add_argument("--sdh", action="store_true", help="Subtitles for the deaf and hard of hearing (SDH) limits")
     p.add_argument("--fix", action="store_true", help="Write a fixed copy and re-check it")
     p.add_argument("-o", "--out")
 
@@ -33,6 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-l", "--lang", required=True, help="Target language code, e.g. es, fr, de")
     p.add_argument("-o", "--out", required=True)
     p.add_argument("--kids", action="store_true")
+    p.add_argument("--sdh", action="store_true")
 
     p = sub.add_parser("subs-translate", help="Fill a worksheet with the Claude API (needs ANTHROPIC_API_KEY)")
     p.add_argument("worksheet")
@@ -73,21 +77,26 @@ def main(argv: list[str] | None = None) -> int:
 
     if a.cmd == "breakdown":
         from . import breakdown
-        paths = breakdown.run(a.script, a.out, a.pages_per_day)
+        paths = breakdown.run(a.script, a.out, a.pages_per_day, a.locations_per_day)
     elif a.cmd == "render-breakdown":
         from . import breakdown
-        paths = breakdown.rerender(a.json, a.out, a.pages_per_day)
+        paths = breakdown.rerender(a.json, a.out, a.pages_per_day, a.locations_per_day)
     elif a.cmd == "subs-qc":
         from . import subtitles
-        r = subtitles.run_qc(a.subtitles, a.lang, a.fps, a.kids, a.out, a.fix)
-        print(f"{len(r['issues'])} problem(s) found.")
+        r = subtitles.run_qc(a.subtitles, a.lang, a.fps, a.kids, a.out, a.fix, a.sdh)
+        if not r["rules"]["verified"]:
+            print(f"Note: {r['rules']['name']} rules are not verified against Netflix's current guide.")
+        errs = [i for i in r["issues"] if i.severity == "error"]
+        print(f"{'PASS' if not errs else 'FAIL'}: {len(errs)} problem(s), {len(r['issues']) - len(errs)} style note(s).")
         if a.fix:
-            print(f"{len(r['changes'])} automatic fix(es); {len(r['remaining'])} still need attention.")
+            left = [i for i in r["remaining"] if i.severity == "error"]
+            print(f"{len(r['changes'])} automatic fix(es); after fixing: {'PASS' if not left else 'FAIL'}, "
+                  f"{len(left)} problem(s) still need rewording or re-timing.")
             print(f"Fixed file: {r['fixed']}")
         paths = r["reports"]
     elif a.cmd == "subs-export":
         from . import subtitles
-        paths = {"worksheet": subtitles.export_for_translation(a.subtitles, a.lang, a.out, a.kids)}
+        paths = {"worksheet": subtitles.export_for_translation(a.subtitles, a.lang, a.out, a.kids, a.sdh)}
     elif a.cmd == "subs-translate":
         from . import subtitles
         paths = {"worksheet": subtitles.translate_with_claude(a.worksheet)}
@@ -111,10 +120,11 @@ def main(argv: list[str] | None = None) -> int:
         paths = {f"clip{i}": c for i, c in enumerate(storyboard.previs(a.shotlist, a.model, a.ids), 1)}
     elif a.cmd == "assemble":
         from . import storyboard
+        import re
         items = []
-        for it in a.items:
-            path, _, secs = it.rpartition(":") if ":" in it and it.rsplit(":", 1)[1].replace(".", "").isdigit() else (it, "", "")
-            items.append((path or it, float(secs) if secs else None))
+        for it in a.items:  # "file.png:2.5" means show for 2.5 seconds; a bare file uses its own length
+            m = re.match(r"^(.*?):(\d+(?:\.\d+)?)$", it)
+            items.append((m.group(1), float(m.group(2))) if m else (it, None))
         paths = {"video": storyboard.assemble(items, a.out, a.audio)}
     else:  # pragma: no cover
         ap.error("unknown command")

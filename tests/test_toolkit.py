@@ -40,7 +40,7 @@ def test_fdx():
 def test_breakdown_elements(tmp_path):
     bd = breakdown.break_down(screenplay.load(SCRIPT))
     assert "NARRATOR" in bd[1].elements["cast"]
-    assert "crowbar" in bd[1].elements["weapons"]
+    assert "crowbar" in [w.lower() for w in bd[1].elements["weapons"]]
     assert any("Police Officers" in x for x in bd[2].elements["background"])
     assert bd[2].elements.get("sfx")
     assert bd[3].elements.get("vfx")
@@ -100,3 +100,162 @@ def test_storyboard_without_key(tmp_path, monkeypatch):
     assert page.exists() and len(list((tmp_path / "panels").glob("*.png"))) == 8
     video = storyboard.animatic(str(sl))
     assert video.exists() and video.stat().st_size > 1000
+
+
+# ------------------------------------------------------------------ "Low Tide": harder, original test script
+LOW_TIDE = ROOT / "samples" / "low_tide.fountain"
+LOW_TIDE_PDF = ROOT / "samples" / "low_tide.pdf"
+LOW_TIDE_SRT = ROOT / "samples" / "low_tide.en.srt"
+
+
+def test_low_tide_scenes_and_labels():
+    sp = screenplay.load(LOW_TIDE)
+    assert len(sp.scenes) == 12
+    assert [s.label for s in sp.scenes] == [str(n) for n in range(1, 13)]
+    assert [s.day_night for s in sp.scenes][-2:] == ["DAWN", "DAWN"]
+    assert sp.scenes[4].day_night == "DAY"          # CONTINUOUS inherits from the scene before
+    assert sp.scenes[2].speaking_characters == ["O'NEILL", "MAYA"]  # dual dialogue read as two speeches
+
+
+def test_pdf_matches_fountain():
+    a, b = screenplay.load(LOW_TIDE_PDF), screenplay.load(LOW_TIDE)
+    assert [s.heading for s in a.scenes] == [s.heading for s in b.scenes]
+    assert [s.label for s in a.scenes] == [s.label for s in b.scenes]
+    assert [s.speaking_characters for s in a.scenes] == [s.speaking_characters for s in b.scenes]
+    assert [s.eighths for s in a.scenes] == [s.eighths for s in b.scenes]
+
+
+def test_fdx_dual_dialogue_and_numbers():
+    fdx = """<FinalDraft DocumentType="Script"><Content>
+    <Paragraph Number="7A" Type="Scene Heading"><Text>INT. CAR (MOVING) - </Text><Text>NIGHT</Text></Paragraph>
+    <Paragraph Type="Action"><Text>MAYA grips the wheel.</Text></Paragraph>
+    <Paragraph><DualDialogue>
+      <Paragraph Type="Character"><Text>MAYA</Text></Paragraph>
+      <Paragraph Type="Dialogue"><Text>Left.</Text></Paragraph>
+      <Paragraph Type="Character"><Text>JAMES</Text></Paragraph>
+      <Paragraph Type="Dialogue"><Text>Right.</Text></Paragraph>
+    </DualDialogue></Paragraph>
+    </Content></FinalDraft>"""
+    sp = screenplay.parse_fdx(fdx)
+    sc = sp.scenes[0]
+    assert sc.label == "7A" and sc.location == "CAR (MOVING)" and sc.day_night == "NIGHT"
+    assert sc.speaking_characters == ["MAYA", "JAMES"]
+    assert "MAYA: Left." in sc.text and "Left.Right" not in sc.text
+
+
+def test_low_tide_breakdown():
+    bd = {b.label: b for b in breakdown.break_down(screenplay.load(LOW_TIDE))}
+    assert "MAYA" in bd["1"].elements["cast"]                       # "DETECTIVE MAYA OKAFOR (40s...)"
+    assert not any("Maya" in p for p in bd["1"].elements.get("props", []))
+    assert any("Reporters" in x for x in bd["9"].elements["background"])
+    assert any("Skipper" in a for a in bd["4"].elements["animals"])
+    assert bd["8"].elements.get("stunts") and bd["8"].elements.get("vfx")
+    assert any("shotgun" in w.lower() for w in bd["11"].elements["weapons"])
+    assert bd["10"].elements.get("makeup")                          # cut lip, bruise, bandage
+    assert not bd["1"].elements.get("stunts")                       # "waves smash" is not a stunt
+
+
+def test_schedule_never_mixes_day_and_night():
+    bd = breakdown.break_down(screenplay.load(LOW_TIDE))
+    for limit in (8, 16, 40):
+        days = breakdown.draft_schedule(bd, limit)
+        assert sorted(s.number for d in days for s in d) == list(range(1, 13))
+        for d in days:
+            assert len({breakdown.WORK_PERIOD[s.day_night] for s in d}) == 1
+            assert sum(s.eighths for s in d) <= limit or len(d) == 1
+            dawn = [s.day_night in ("DAWN", "DUSK") for s in d]
+            assert dawn == sorted(dawn)                             # dawn/dusk at the end of the day
+            assert len({breakdown.location_group(s.location) for s in d}) <= 3 or len(d) == 1
+
+
+def test_cast_ids_by_importance():
+    ids = breakdown.cast_ids(breakdown.break_down(screenplay.load(LOW_TIDE)))
+    assert ids["MAYA"] == 1
+
+
+def test_netflix_rules_match_guides():
+    # Checked against the Netflix partner help centre guides on 2026-12-09.
+    r = subtitles.rules_for
+    assert (r("en")["chars"], r("en")["cps_limit"], r("en", kids=True)["cps_limit"]) == (42, 20, 17)
+    assert (r("es")["cps_limit"], r("es", kids=True)["cps_limit"]) == (17, 13)
+    assert r("de", sdh=True)["cps_limit"] == 20
+    assert r("hi")["cps_limit"] == 22 and r("ar")["cps_limit"] == 20
+    assert (r("ja")["chars"], r("ja")["cps_limit"]) == (13, 4)
+    assert (r("zh", sdh=True)["chars"], r("ko")["cps_limit"]) == (18, 12)
+    assert r("pt-BR")["name"] == "Portuguese (Brazil)"
+    assert r("fr")["verified"] is False
+    import pytest
+    with pytest.raises(ValueError):
+        r("xx")
+
+
+def test_korean_counts_latin_as_half():
+    r = subtitles.rules_for("ko")
+    assert subtitles.char_count("안녕 OK", r) == 3.5
+
+
+def test_gap_rules():
+    subs = pysubs2.SSAFile()
+    subs.append(pysubs2.SSAEvent(start=0, end=1000, text="One."))
+    subs.append(pysubs2.SSAEvent(start=1208, end=2500, text="Two."))     # 5-frame gap: must close
+    subs.append(pysubs2.SSAEvent(start=2500, end=3500, text="Three."))   # 0 gap: must open to 2 frames
+    subs.append(pysubs2.SSAEvent(start=4500, end=5500, text="Four."))    # 1 s gap: fine
+    rules = [i.rule for i in subtitles.qc(subs)]
+    assert rules == ["Gap should be closed", "Gap too small"]
+    subtitles.autofix(subs)
+    assert subtitles.qc(subs) == []
+    assert subs[0].end == 1208 - 83 and subs[1].end == 2500 - 83
+
+
+def test_low_tide_subtitles_fix(tmp_path):
+    r = subtitles.run_qc(str(LOW_TIDE_SRT), out_dir=str(tmp_path), fix=True)
+    found = {i.rule for i in r["issues"]}
+    assert {"Out of order", "Empty subtitle", "Extra spaces / blank line", "Unneeded line break",
+            "Gap should be closed", "Overlap", "Too many lines", "Too long on screen"} <= found
+    left = {i.rule for i in r["remaining"]}
+    assert left <= {"Reading speed too fast", "Line too long"}          # only rewording is left
+    fixed = pysubs2.load(str(r["fixed"]))
+    assert fixed[6].text == r"{\i1}Drowned. No marks.{\i0}\N{\i1}Pathologist says he went in alive.{\i0}"
+
+
+def test_rewrap_keeps_articles_with_nouns():
+    out = subtitles._rewrap("I told you that I would be waiting at the old harbour wall", 42)
+    top = out.split("\\N")[0]
+    assert top.split()[-1].lower() not in subtitles.WEAK_LINE_ENDINGS
+
+
+def test_worksheet_moves_with_source(tmp_path):
+    import shutil
+    src = tmp_path / "a" / "ep.srt"
+    src.parent.mkdir()
+    shutil.copy(SRT, src)
+    ws = subtitles.export_for_translation(str(src), "es", str(tmp_path / "a" / "ws.json"))
+    moved = tmp_path / "b"
+    shutil.copytree(tmp_path / "a", moved)
+    data = json.loads((moved / "ws.json").read_text())
+    for it in data["items"]:
+        it["translation"] = "Hola."
+    (moved / "ws.json").write_text(json.dumps(data))
+    out = subtitles.import_translation(str(moved / "ws.json"), str(moved / "ep.es.srt"))
+    assert pysubs2.load(str(out))[0].text == "Hola."
+
+
+def test_two_speaker_hyphens_by_language():
+    subs = pysubs2.SSAFile()
+    subs.append(pysubs2.SSAEvent(start=0, end=3000, text="-Revisa el barco.\\N-Ya lo reviso."))
+    assert [i.rule for i in subtitles.qc(subs, "es")] == ["Two-speaker format"]
+    subtitles.autofix(subs, "es")
+    assert subs[0].text == "- Revisa el barco.\\N- Ya lo reviso." and subtitles.qc(subs, "es") == []
+    en = pysubs2.SSAFile()
+    en.append(pysubs2.SSAEvent(start=0, end=3000, text="- Check the boat.\\N- I'm checking."))
+    subtitles.autofix(en, "en")
+    assert en[0].text == "-Check the boat.\\N-I'm checking."
+
+
+def test_title_case_and_shotlist_folder(tmp_path):
+    from toolkit.breakdown import _title
+    from toolkit.storyboard import make_shotlist
+    assert _title("MAYA'S CAR (MOVING)") == "Maya's Car (Moving)"
+    assert _title("HOSPITAL - ICU") == "Hospital - ICU"
+    out = make_shotlist(str(ROOT / "samples" / "low_tide.fountain"), str(tmp_path / "board"), 2)
+    assert out.name == "shotlist.json" and out.exists()

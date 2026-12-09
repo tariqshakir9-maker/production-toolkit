@@ -28,7 +28,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-from .breakdown import break_down
+from .breakdown import _title, break_down
 from .screenplay import load
 
 DEFAULT_STYLE = ("cinematic film storyboard panel, graphite pencil sketch with grey wash, "
@@ -61,8 +61,8 @@ def make_shotlist(script_path: str, out_path: str, panels_per_scene: int = 4, st
     for sc in sp.scenes:
         b = bd[sc.number]
         beats = _beats(sc.action_text, max(1, panels_per_scene - 1))
-        setting = f"{sc.location.title()}, {'interior' if sc.int_ext == 'INT' else 'exterior'}, {sc.day_night.lower()}"
-        panels = [f"Establishing view of {sc.location.title()}"] + beats
+        setting = f"{_title(sc.location)}, {'interior' if sc.int_ext == 'INT' else 'exterior'}, {sc.day_night.lower()}"
+        panels = [f"Establishing view of {_title(sc.location)}"] + beats
         seconds = b.eighths * SECONDS_PER_EIGHTH / len(panels)
         for i, beat in enumerate(panels):
             shot_type = SHOT_TYPES[0] if i == 0 else SHOT_TYPES[1 + (i - 1) % (len(SHOT_TYPES) - 1)]
@@ -77,6 +77,8 @@ def make_shotlist(script_path: str, out_path: str, panels_per_scene: int = 4, st
                 "prompt": f"{style}. {shot_type}. {setting}. {beat}",
             })
     out = Path(out_path)
+    if out.suffix.lower() != ".json":  # a folder was given
+        out = out / "shotlist.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"title": sp.title, "style": style, "shots": shots}, indent=2), encoding="utf-8")
     return out
@@ -126,7 +128,13 @@ def generate_image(prompt: str, dest: Path, model: str | None = None) -> Path:
     url = (result.get("images") or [{}])[0].get("url") or result.get("image", {}).get("url")
     if not url:
         raise RuntimeError(f"fal.ai returned no image: {result}")
-    _download(url, dest)
+    tmp = dest.with_suffix(".download")
+    _download(url, tmp)
+    from PIL import Image  # models return JPEG/WebP/PNG; store every panel as real PNG
+
+    with Image.open(tmp) as im:
+        im.convert("RGB").save(dest, "PNG")
+    tmp.unlink()
     return dest
 
 
@@ -136,6 +144,10 @@ def board(shotlist_path: str, out_dir: str | None = None, only_missing: bool = T
     panels = out / "panels"
     panels.mkdir(parents=True, exist_ok=True)
     use_fal = _have_fal()
+    todo = sum(1 for s in data["shots"]
+               if not (only_missing and (panels / f"panel_{s['id'].replace('.', '_')}.png").exists()
+                       and not (use_fal and (panels / f"panel_{s['id'].replace('.', '_')}.placeholder").exists())))
+    print(f"{todo} panel(s) to {'generate on fal.ai (paid)' if use_fal else 'draw as placeholders (free)'}.")
     for shot in data["shots"]:
         dest = panels / f"panel_{shot['id'].replace('.', '_')}.png"
         shot["image"] = f"panels/{dest.name}"
@@ -225,6 +237,8 @@ def previs(shotlist_path: str, model: str | None = None, ids: list[str] | None =
     p = Path(shotlist_path)
     data = json.loads(p.read_text(encoding="utf-8"))
     base = p.parent
+    if not all("image" in s for s in data["shots"]):
+        raise RuntimeError("Run `board` first: previs clips start from the storyboard panels.")
     (base / "clips").mkdir(exist_ok=True)
     made = []
     for s in data["shots"]:

@@ -121,19 +121,15 @@ def run(script_path: str, out_dir: str, use_api: bool | None = None, model: str 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     paths = {"stats": out / "coverage_stats.md", "brief": out / "coverage_brief.md"}
-    paths["stats"].write_text(stats_markdown(st), encoding="utf-8")
+    paths["stats"].write_text(stats_markdown(st) + "\n", encoding="utf-8")
     b = brief(sp, st)
     paths["brief"].write_text(b, encoding="utf-8")
     if use_api is None:
         use_api = bool(os.environ.get("ANTHROPIC_API_KEY"))
     if use_api:
-        import anthropic
+        from .claude_api import ask
 
-        client = anthropic.Anthropic()
-        msg = client.messages.create(
-            model=model or os.environ.get("TOOLKIT_CLAUDE_MODEL", "claude-opus-5-5"),
-            max_tokens=8000, messages=[{"role": "user", "content": b}])
-        report = "".join(x.text for x in msg.content if getattr(x, "type", "") == "text")
+        report = ask(b, model)
         paths["report"] = out / "coverage.md"
         paths["report"].write_text(report, encoding="utf-8")
     return paths

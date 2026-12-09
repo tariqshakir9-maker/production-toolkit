@@ -1,0 +1,378 @@
+{
+  "title": "LOW TIDE",
+  "scenes": [
+    {
+      "number": 1,
+      "heading": "EXT. HARBOUR WALL - NIGHT",
+      "int_ext": "EXT",
+      "location": "HARBOUR WALL",
+      "time": "NIGHT",
+      "day_night": "NIGHT",
+      "eighths": 4,
+      "synopsis": "Detective Maya Okafor examines a drowned man on the harbour wall in a storm; his hand still grips a compass.",
+      "elements": {
+        "cast": [
+          "MAYA",
+          "OFFICER BRANNIGAN"
+        ],
+        "background": [
+          "2 uniformed police officers",
+          "Body of Tom Hale (dummy or stand-in, face down)"
+        ],
+        "props": [
+          "Torch",
+          "Police tape",
+          "Brass compass (hero, needle spins)"
+        ],
+        "wardrobe": [
+          "Maya: wet-down coat (doubles needed)",
+          "Police uniforms with rain gear (3)"
+        ],
+        "makeup": [
+          "Maya: soaked, wet-down hair",
+          "Body: drowned look"
+        ],
+        "sfx": [
+          "Rain towers, heavy rain",
+          "Wave splash on the harbour wall"
+        ],
+        "vehicles": [
+          "Fishing boat moored in background"
+        ],
+        "notes": [
+          "Night exterior in rain: water safety officer, hot tent for cast"
+        ]
+      },
+      "flags": [],
+      "label": "1"
+    },
+    {
+      "number": 2,
+      "heading": "INT. HARBOUR CAF\u00c9 - CONTINUOUS",
+      "int_ext": "INT",
+      "location": "HARBOUR CAF\u00c9",
+      "time": "CONTINUOUS",
+      "day_night": "NIGHT",
+      "eighths": 4,
+      "synopsis": "Caf\u00e9 owner Rosie tells Maya that everyone knew the dead man and nobody liked him; Maya spots an old photo of the two together.",
+      "elements": {
+        "cast": [
+          "ROSIE",
+          "MAYA"
+        ],
+        "props": [
+          "Framed photo: young Rosie and Tom on the boat deck (graphics, needs aged look)",
+          "Coffees (2)",
+          "Chairs stacked on tables"
+        ],
+        "wardrobe": [
+          "Rosie: apron",
+          "Maya: wet coat (continuity from sc 1)"
+        ],
+        "makeup": [
+          "Maya: still wet (continuity)"
+        ],
+        "sfx": [
+          "Fogged windows"
+        ],
+        "notes": [
+          "Photo needs Rosie's actor aged down plus a Tom Hale lookalike: shoot in prep"
+        ]
+      },
+      "flags": [],
+      "label": "2"
+    },
+    {
+      "number": 3,
+      "heading": "INT. POLICE STATION - INCIDENT ROOM - DAY",
+      "int_ext": "INT",
+      "location": "POLICE STATION - INCIDENT ROOM",
+      "time": "DAY",
+      "day_night": "DAY",
+      "eighths": 4,
+      "synopsis": "In the incident room, O'Neill reports Tom Hale drowned alive and Maya questions the compass.",
+      "elements": {
+        "cast": [
+          "O'NEILL",
+          "MAYA"
+        ],
+        "props": [
+          "Whiteboard with case photos (graphics)",
+          "Cereal in a mug"
+        ],
+        "wardrobe": [
+          "O'Neill: sharp suit"
+        ],
+        "notes": [
+          "Dual dialogue moment: both actors on the same line"
+        ]
+      },
+      "flags": [],
+      "label": "3"
+    },
+    {
+      "number": 4,
+      "heading": "EXT. FISHING BOAT \"MARGARET ANN\" - DECK - DAY",
+      "int_ext": "EXT",
+      "location": "FISHING BOAT \"MARGARET ANN\" - DECK",
+      "time": "DAY",
+      "day_night": "DAY",
+      "eighths": 2,
+      "synopsis": "At low tide Maya and O'Neill board the beached fishing boat and find a padlocked case under a tarpaulin.",
+      "elements": {
+        "cast": [
+          "MAYA",
+          "O'NEILL"
+        ],
+        "animals": [
+          "Skipper, border collie (trainer on set)"
+        ],
+        "props": [
+          "Tarpaulin",
+          "Waterproof case, padlocked (heavy)"
+        ],
+        "vehicles": [
+          "Fishing boat \"Margaret Ann\", tilted in the mud"
+        ],
+        "notes": [
+          "Must shoot at real low tide: check tide tables when scheduling"
+        ]
+      },
+      "flags": [],
+      "label": "4"
+    },
+    {
+      "number": 5,
+      "heading": "INT. FISHING BOAT \"MARGARET ANN\" - WHEELHOUSE - CONTINUOUS",
+      "int_ext": "INT",
+      "location": "FISHING BOAT \"MARGARET ANN\" - WHEELHOUSE",
+      "time": "CONTINUOUS",
+      "day_night": "DAY",
+      "eighths": 3,
+      "synopsis": "In the wheelhouse they cut open the case: cash and a satellite phone, which rings with a threat.",
+      "elements": {
+        "cast": [
+          "MAYA",
+          "O'NEILL",
+          "VOICE (V.O.)"
+        ],
+        "props": [
+          "Bolt cutters",
+          "Padlock (breakaway, several)",
+          "Cash in plastic (prop money)",
+          "Satellite phone (practical buzz)",
+          "Nautical charts"
+        ],
+        "sound": [
+          "Phone buzz",
+          "VOICE: filtered phone voice, record separately"
+        ]
+      },
+      "flags": [],
+      "label": "5"
+    },
+    {
+      "number": 6,
+      "heading": "EXT. COAST ROAD - NIGHT",
+      "int_ext": "EXT",
+      "location": "COAST ROAD",
+      "time": "NIGHT",
+      "day_night": "NIGHT",
+      "eighths": 1,
+      "synopsis": "A black SUV tails Maya's car along the cliff road at night.",
+      "elements": {
+        "cast": [
+          "MAYA (or driving double)"
+        ],
+        "vehicles": [
+          "Maya's unmarked car (hero)",
+          "Black SUV, no plates"
+        ],
+        "notes": [
+          "Car-to-car tracking shot: camera car or drone"
+        ]
+      },
+      "flags": [],
+      "label": "6"
+    },
+    {
+      "number": 7,
+      "heading": "INT. MAYA'S CAR (MOVING) - NIGHT",
+      "int_ext": "INT",
+      "location": "MAYA'S CAR (MOVING)",
+      "time": "NIGHT",
+      "day_night": "NIGHT",
+      "eighths": 2,
+      "synopsis": "Inside her car, Maya speeds up and radios for help.",
+      "elements": {
+        "cast": [
+          "MAYA"
+        ],
+        "props": [
+          "Police radio"
+        ],
+        "vehicles": [
+          "Maya's car interior (process trailer or LED volume)"
+        ],
+        "sound": [
+          "Radio chatter (playback)"
+        ]
+      },
+      "flags": [],
+      "label": "7"
+    },
+    {
+      "number": 8,
+      "heading": "EXT. COAST ROAD - CONTINUOUS",
+      "int_ext": "EXT",
+      "location": "COAST ROAD",
+      "time": "CONTINUOUS",
+      "day_night": "NIGHT",
+      "eighths": 2,
+      "synopsis": "The SUV rams Maya's car through a barrier to the cliff edge and drives off.",
+      "elements": {
+        "cast": [
+          "Stunt driver doubling MAYA"
+        ],
+        "stunts": [
+          "SUV rams car; car fishtails through barrier and stops over the edge (stunt coordinator, precision drivers)"
+        ],
+        "vehicles": [
+          "Maya's car (stunt version, reinforced)",
+          "Black SUV (stunt version)"
+        ],
+        "props": [
+          "Breakaway wooden barrier"
+        ],
+        "vfx": [
+          "Car over the cliff edge: set extension or clean-up of rig",
+          "Drone shot pulling up to reveal the drop"
+        ],
+        "notes": [
+          "Second unit stunt day recommended"
+        ]
+      },
+      "flags": [],
+      "label": "8"
+    },
+    {
+      "number": 9,
+      "heading": "INT. HOSPITAL - CORRIDOR - NIGHT",
+      "int_ext": "INT",
+      "location": "HOSPITAL - CORRIDOR",
+      "time": "NIGHT",
+      "day_night": "NIGHT",
+      "eighths": 2,
+      "synopsis": "O'Neill pushes through reporters at the hospital and talks his way past the guard.",
+      "elements": {
+        "cast": [
+          "O'NEILL",
+          "GUARD #2 (the security guard)"
+        ],
+        "background": [
+          "Crowd of reporters (8-10) with cameras"
+        ]
+      },
+      "flags": [],
+      "label": "9"
+    },
+    {
+      "number": 10,
+      "heading": "INT. HOSPITAL - ICU - NIGHT",
+      "int_ext": "INT",
+      "location": "HOSPITAL - ICU",
+      "time": "NIGHT",
+      "day_night": "NIGHT",
+      "eighths": 4,
+      "synopsis": "Injured Maya tells O'Neill that Rosie was on the boat and asks for a warrant.",
+      "elements": {
+        "cast": [
+          "MAYA",
+          "O'NEILL"
+        ],
+        "props": [
+          "Grapes",
+          "Hospital monitors (practical)"
+        ],
+        "wardrobe": [
+          "Maya: hospital gown"
+        ],
+        "makeup": [
+          "Maya: cut lip, bruised cheek, bandage over one eye (continuity into sc 11-12)"
+        ],
+        "sound": [
+          "Monitor beeps"
+        ]
+      },
+      "flags": [],
+      "label": "10"
+    },
+    {
+      "number": 11,
+      "heading": "INT. HARBOUR CAF\u00c9 - BACK ROOM - DAWN",
+      "int_ext": "INT",
+      "location": "HARBOUR CAF\u00c9 - BACK ROOM",
+      "time": "DAWN",
+      "day_night": "DAWN",
+      "eighths": 2,
+      "synopsis": "At dawn Rosie empties a floor safe into a holdall; Maya arrives.",
+      "elements": {
+        "cast": [
+          "ROSIE",
+          "MAYA (off-screen voice)"
+        ],
+        "props": [
+          "Floor safe (practical)",
+          "Banknotes",
+          "Holdall"
+        ],
+        "weapons": [
+          "Shotgun (armourer on set; never handled in scene)"
+        ],
+        "sfx": [
+          "Headlights sweep the window"
+        ]
+      },
+      "flags": [],
+      "label": "11"
+    },
+    {
+      "number": 12,
+      "heading": "EXT. HARBOUR WALL - DAWN",
+      "int_ext": "EXT",
+      "location": "HARBOUR WALL",
+      "time": "DAWN",
+      "day_night": "DAWN",
+      "eighths": 5,
+      "synopsis": "On the harbour wall at dawn Rosie admits her motive, scatters the money, and the compass needle settles.",
+      "elements": {
+        "cast": [
+          "ROSIE",
+          "MAYA"
+        ],
+        "background": [
+          "A dozen police officers at the road"
+        ],
+        "props": [
+          "Holdall",
+          "Banknotes (lots, scattered: biodegradable prop money)",
+          "Brass compass (hero, needle settles)"
+        ],
+        "makeup": [
+          "Maya: injuries from sc 10, arm in a sling"
+        ],
+        "sfx": [
+          "Wind machine and paper rain (money blowing out over the water)"
+        ],
+        "animals": [
+          "Gulls (atmosphere; real or VFX)"
+        ],
+        "notes": [
+          "Dawn window is short: rehearse at night, shoot at first light"
+        ]
+      },
+      "flags": [],
+      "label": "12"
+    }
+  ]
+}

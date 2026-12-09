@@ -1,0 +1,334 @@
+{
+  "title": "LOW TIDE",
+  "style": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions",
+  "shots": [
+    {
+      "id": "1.1",
+      "scene": 1,
+      "heading": "EXT. HARBOUR WALL - NIGHT",
+      "shot": "WIDE establishing shot, 24mm",
+      "action": "Harbour wall at night in driving rain, waves smashing over the stone, a small fishing boat straining at its mooring, police tape fluttering, torch beam cutting through the rain",
+      "cast": [
+        "MAYA",
+        "OFFICER BRANNIGAN"
+      ],
+      "seconds": 15.0,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. WIDE establishing shot, 24mm. Harbour wall at night in driving rain, waves smashing over the stone, a small fishing boat straining at its mooring, police tape fluttering, torch beam cutting through the rain",
+      "image": "panels/panel_1_1.png"
+    },
+    {
+      "id": "1.2",
+      "scene": 1,
+      "heading": "EXT. HARBOUR WALL - NIGHT",
+      "shot": "LOW ANGLE close-up, 50mm",
+      "action": "Maya (Black British woman in her 40s, short natural hair, dark wool coat), soaked, crouching over a drowned man lying face down; she prises open his hand to reveal a brass compass, torchlight on the needle",
+      "cast": [
+        "MAYA",
+        "OFFICER BRANNIGAN"
+      ],
+      "seconds": 15.0,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. LOW ANGLE close-up, 50mm. Maya (Black British woman in her 40s, short natural hair, dark wool coat), soaked, crouching over a drowned man lying face down; she prises open his hand to reveal a brass compass, torchlight on the needle",
+      "image": "panels/panel_1_2.png"
+    },
+    {
+      "id": "2.1",
+      "scene": 2,
+      "heading": "INT. HARBOUR CAF\u00c9 - CONTINUOUS",
+      "shot": "WIDE shot, 28mm",
+      "action": "Small harbour caf\u00e9 at night, fogged windows, chairs stacked on tables, single pendant light, rain on the glass",
+      "cast": [
+        "ROSIE",
+        "MAYA"
+      ],
+      "seconds": 15.0,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. WIDE shot, 28mm. Small harbour caf\u00e9 at night, fogged windows, chairs stacked on tables, single pendant light, rain on the glass",
+      "image": "panels/panel_2_1.png"
+    },
+    {
+      "id": "2.2",
+      "scene": 2,
+      "heading": "INT. HARBOUR CAF\u00c9 - CONTINUOUS",
+      "shot": "OVER-THE-SHOULDER medium shot, 50mm",
+      "action": "Over the shoulder of Rosie (Portuguese woman in her 60s, grey hair in a bun, floral apron) as she pours coffee with shaking hands; behind the counter Maya (Black British woman in her 40s, short natural hair, dark wool coat) studies a framed old photo of a young couple on a fishing boat",
+      "cast": [
+        "ROSIE",
+        "MAYA"
+      ],
+      "seconds": 15.0,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. OVER-THE-SHOULDER medium shot, 50mm. Over the shoulder of Rosie (Portuguese woman in her 60s, grey hair in a bun, floral apron) as she pours coffee with shaking hands; behind the counter Maya (Black British woman in her 40s, short natural hair, dark wool coat) studies a framed old photo of a young couple on a fishing boat",
+      "image": "panels/panel_2_2.png"
+    },
+    {
+      "id": "3.1",
+      "scene": 3,
+      "heading": "INT. POLICE STATION - INCIDENT ROOM - DAY",
+      "shot": "WIDE shot, 28mm",
+      "action": "Police incident room in morning light through venetian blinds, whiteboard covered in crime-scene photos and a harbour map",
+      "cast": [
+        "O'NEILL",
+        "MAYA"
+      ],
+      "seconds": 15.0,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. WIDE shot, 28mm. Police incident room in morning light through venetian blinds, whiteboard covered in crime-scene photos and a harbour map",
+      "image": "panels/panel_3_1.png"
+    },
+    {
+      "id": "3.2",
+      "scene": 3,
+      "heading": "INT. POLICE STATION - INCIDENT ROOM - DAY",
+      "shot": "TWO-SHOT, 35mm",
+      "action": "O'Neill (white Irish man in his 30s, slim, sharp navy suit) eating cereal from a mug, perched on a desk, facing Maya (Black British woman in her 40s, short natural hair, dark wool coat) who points at a photo of the compass on the whiteboard",
+      "cast": [
+        "O'NEILL",
+        "MAYA"
+      ],
+      "seconds": 15.0,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. TWO-SHOT, 35mm. O'Neill (white Irish man in his 30s, slim, sharp navy suit) eating cereal from a mug, perched on a desk, facing Maya (Black British woman in her 40s, short natural hair, dark wool coat) who points at a photo of the compass on the whiteboard",
+      "image": "panels/panel_3_2.png"
+    },
+    {
+      "id": "4.1",
+      "scene": 4,
+      "heading": "EXT. FISHING BOAT \"MARGARET ANN\" - DECK - DAY",
+      "shot": "WIDE shot, 24mm",
+      "action": "Low tide, a weathered wooden fishing boat named Margaret Ann lying tilted in grey mud beside the harbour, a border collie barking from the wheelhouse, overcast day",
+      "cast": [
+        "O'NEILL",
+        "MAYA"
+      ],
+      "seconds": 7.5,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. WIDE shot, 24mm. Low tide, a weathered wooden fishing boat named Margaret Ann lying tilted in grey mud beside the harbour, a border collie barking from the wheelhouse, overcast day",
+      "image": "panels/panel_4_1.png"
+    },
+    {
+      "id": "4.2",
+      "scene": 4,
+      "heading": "EXT. FISHING BOAT \"MARGARET ANN\" - DECK - DAY",
+      "shot": "MEDIUM shot, 35mm",
+      "action": "Maya (Black British woman in her 40s, short natural hair, dark wool coat) lifts a blue tarpaulin on the slanted deck to reveal a heavy padlocked waterproof case; O'Neill (white Irish man in his 30s, slim, sharp navy suit) leans in behind her",
+      "cast": [
+        "O'NEILL",
+        "MAYA"
+      ],
+      "seconds": 7.5,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. MEDIUM shot, 35mm. Maya (Black British woman in her 40s, short natural hair, dark wool coat) lifts a blue tarpaulin on the slanted deck to reveal a heavy padlocked waterproof case; O'Neill (white Irish man in his 30s, slim, sharp navy suit) leans in behind her",
+      "image": "panels/panel_4_2.png"
+    },
+    {
+      "id": "5.1",
+      "scene": 5,
+      "heading": "INT. FISHING BOAT \"MARGARET ANN\" - WHEELHOUSE - CONTINUOUS",
+      "shot": "CLOSE-UP insert, 85mm",
+      "action": "Inside a cramped wheelhouse: bolt cutters snapping a padlock, the case lid opening on bundles of cash in plastic and a satellite phone",
+      "cast": [
+        "MAYA",
+        "O'NEILL",
+        "VOICE"
+      ],
+      "seconds": 11.25,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. CLOSE-UP insert, 85mm. Inside a cramped wheelhouse: bolt cutters snapping a padlock, the case lid opening on bundles of cash in plastic and a satellite phone",
+      "image": "panels/panel_5_1.png"
+    },
+    {
+      "id": "5.2",
+      "scene": 5,
+      "heading": "INT. FISHING BOAT \"MARGARET ANN\" - WHEELHOUSE - CONTINUOUS",
+      "shot": "TIGHT TWO-SHOT, 50mm",
+      "action": "O'Neill (white Irish man in his 30s, slim, sharp navy suit) holding the buzzing satellite phone to his ear, Maya (Black British woman in her 40s, short natural hair, dark wool coat) beside him shaking her head, nautical charts pinned around them, grey daylight",
+      "cast": [
+        "MAYA",
+        "O'NEILL",
+        "VOICE"
+      ],
+      "seconds": 11.25,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. TIGHT TWO-SHOT, 50mm. O'Neill (white Irish man in his 30s, slim, sharp navy suit) holding the buzzing satellite phone to his ear, Maya (Black British woman in her 40s, short natural hair, dark wool coat) beside him shaking her head, nautical charts pinned around them, grey daylight",
+      "image": "panels/panel_5_2.png"
+    },
+    {
+      "id": "6.1",
+      "scene": 6,
+      "heading": "EXT. COAST ROAD - NIGHT",
+      "shot": "AERIAL wide shot, 18mm",
+      "action": "Cliff-top coast road at night, a black SUV with blazing high beams closing on a small dark saloon car, sea black below",
+      "cast": [
+        "MAYA"
+      ],
+      "seconds": 3.75,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. AERIAL wide shot, 18mm. Cliff-top coast road at night, a black SUV with blazing high beams closing on a small dark saloon car, sea black below",
+      "image": "panels/panel_6_1.png"
+    },
+    {
+      "id": "6.2",
+      "scene": 6,
+      "heading": "EXT. COAST ROAD - NIGHT",
+      "shot": "REAR-VIEW MIRROR close-up, 50mm",
+      "action": "A car's rear-view mirror flooded by white high beams of the vehicle behind, night",
+      "cast": [
+        "MAYA"
+      ],
+      "seconds": 3.75,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. REAR-VIEW MIRROR close-up, 50mm. A car's rear-view mirror flooded by white high beams of the vehicle behind, night",
+      "image": "panels/panel_6_2.png"
+    },
+    {
+      "id": "7.1",
+      "scene": 7,
+      "heading": "INT. MAYA'S CAR (MOVING) - NIGHT",
+      "shot": "MEDIUM shot through windscreen, 35mm",
+      "action": "Maya (Black British woman in her 40s, short natural hair, dark wool coat) gripping the steering wheel at night, face lit by dashboard and headlights from behind, eyes on the mirror",
+      "cast": [
+        "MAYA"
+      ],
+      "seconds": 7.5,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. MEDIUM shot through windscreen, 35mm. Maya (Black British woman in her 40s, short natural hair, dark wool coat) gripping the steering wheel at night, face lit by dashboard and headlights from behind, eyes on the mirror",
+      "image": "panels/panel_7_1.png"
+    },
+    {
+      "id": "7.2",
+      "scene": 7,
+      "heading": "INT. MAYA'S CAR (MOVING) - NIGHT",
+      "shot": "CLOSE-UP, 85mm",
+      "action": "Maya (Black British woman in her 40s, short natural hair, dark wool coat) speaking into a police radio handset while driving fast, rain-streaked side window",
+      "cast": [
+        "MAYA"
+      ],
+      "seconds": 7.5,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. CLOSE-UP, 85mm. Maya (Black British woman in her 40s, short natural hair, dark wool coat) speaking into a police radio handset while driving fast, rain-streaked side window",
+      "image": "panels/panel_7_2.png"
+    },
+    {
+      "id": "8.1",
+      "scene": 8,
+      "heading": "EXT. COAST ROAD - CONTINUOUS",
+      "shot": "WIDE action shot, 24mm",
+      "action": "A black SUV rams the back of a small saloon car on a cliff road at night; the car fishtails and smashes through a wooden roadside barrier",
+      "cast": [],
+      "seconds": 7.5,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. WIDE action shot, 24mm. A black SUV rams the back of a small saloon car on a cliff road at night; the car fishtails and smashes through a wooden roadside barrier",
+      "image": "panels/panel_8_1.png"
+    },
+    {
+      "id": "8.2",
+      "scene": 8,
+      "heading": "EXT. COAST ROAD - CONTINUOUS",
+      "shot": "HIGH AERIAL drone shot pulling away, 18mm",
+      "action": "A small car stopped with its front wheels over the edge of a cliff at night, broken wooden barrier, waves on rocks far below, SUV tail lights vanishing",
+      "cast": [],
+      "seconds": 7.5,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. HIGH AERIAL drone shot pulling away, 18mm. A small car stopped with its front wheels over the edge of a cliff at night, broken wooden barrier, waves on rocks far below, SUV tail lights vanishing",
+      "image": "panels/panel_8_2.png"
+    },
+    {
+      "id": "9.1",
+      "scene": 9,
+      "heading": "INT. HOSPITAL - CORRIDOR - NIGHT",
+      "shot": "WIDE shot, 24mm",
+      "action": "Hospital corridor under harsh fluorescent light at night, a crowd of reporters with cameras held back by a security guard",
+      "cast": [
+        "GUARD #2",
+        "O'NEILL"
+      ],
+      "seconds": 7.5,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. WIDE shot, 24mm. Hospital corridor under harsh fluorescent light at night, a crowd of reporters with cameras held back by a security guard",
+      "image": "panels/panel_9_1.png"
+    },
+    {
+      "id": "9.2",
+      "scene": 9,
+      "heading": "INT. HOSPITAL - CORRIDOR - NIGHT",
+      "shot": "MEDIUM shot, 35mm",
+      "action": "O'Neill (white Irish man in his 30s, slim, sharp navy suit) pushing through the reporters, face to face with the security guard at the ward door",
+      "cast": [
+        "GUARD #2",
+        "O'NEILL"
+      ],
+      "seconds": 7.5,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. MEDIUM shot, 35mm. O'Neill (white Irish man in his 30s, slim, sharp navy suit) pushing through the reporters, face to face with the security guard at the ward door",
+      "image": "panels/panel_9_2.png"
+    },
+    {
+      "id": "10.1",
+      "scene": 10,
+      "heading": "INT. HOSPITAL - ICU - NIGHT",
+      "shot": "MEDIUM shot, 35mm",
+      "action": "Maya (Black British woman in her 40s, short natural hair, dark wool coat) sitting up in an ICU bed at night, cut lip, bruised cheek, bandage over one eye, monitors glowing beside her",
+      "cast": [
+        "MAYA",
+        "O'NEILL"
+      ],
+      "seconds": 15.0,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. MEDIUM shot, 35mm. Maya (Black British woman in her 40s, short natural hair, dark wool coat) sitting up in an ICU bed at night, cut lip, bruised cheek, bandage over one eye, monitors glowing beside her",
+      "image": "panels/panel_10_1.png"
+    },
+    {
+      "id": "10.2",
+      "scene": 10,
+      "heading": "INT. HOSPITAL - ICU - NIGHT",
+      "shot": "TWO-SHOT, 50mm",
+      "action": "O'Neill (white Irish man in his 30s, slim, sharp navy suit) standing at the bedside holding a bag of grapes, Maya (Black British woman in her 40s, short natural hair, dark wool coat) looking at him with dry amusement",
+      "cast": [
+        "MAYA",
+        "O'NEILL"
+      ],
+      "seconds": 15.0,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. TWO-SHOT, 50mm. O'Neill (white Irish man in his 30s, slim, sharp navy suit) standing at the bedside holding a bag of grapes, Maya (Black British woman in her 40s, short natural hair, dark wool coat) looking at him with dry amusement",
+      "image": "panels/panel_10_2.png"
+    },
+    {
+      "id": "11.1",
+      "scene": 11,
+      "heading": "INT. HARBOUR CAF\u00c9 - BACK ROOM - DAWN",
+      "shot": "HIGH ANGLE medium shot, 35mm",
+      "action": "Rosie (Portuguese woman in her 60s, grey hair in a bun, floral apron) kneeling at an open floor safe in a caf\u00e9 back room at dawn, stuffing banknotes into a holdall, a shotgun leaning against the wall",
+      "cast": [
+        "ROSIE",
+        "MAYA"
+      ],
+      "seconds": 7.5,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. HIGH ANGLE medium shot, 35mm. Rosie (Portuguese woman in her 60s, grey hair in a bun, floral apron) kneeling at an open floor safe in a caf\u00e9 back room at dawn, stuffing banknotes into a holdall, a shotgun leaning against the wall",
+      "image": "panels/panel_11_1.png"
+    },
+    {
+      "id": "11.2",
+      "scene": 11,
+      "heading": "INT. HARBOUR CAF\u00c9 - BACK ROOM - DAWN",
+      "shot": "CLOSE-UP, 85mm",
+      "action": "Rosie (Portuguese woman in her 60s, grey hair in a bun, floral apron) frozen, looking up, headlights sweeping across her face through a small window, blue dawn light",
+      "cast": [
+        "ROSIE",
+        "MAYA"
+      ],
+      "seconds": 7.5,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. CLOSE-UP, 85mm. Rosie (Portuguese woman in her 60s, grey hair in a bun, floral apron) frozen, looking up, headlights sweeping across her face through a small window, blue dawn light",
+      "image": "panels/panel_11_2.png"
+    },
+    {
+      "id": "12.1",
+      "scene": 12,
+      "heading": "EXT. HARBOUR WALL - DAWN",
+      "shot": "WIDE shot, 24mm",
+      "action": "Harbour wall at grey dawn with gulls; Rosie (Portuguese woman in her 60s, grey hair in a bun, floral apron) walks to the end holding a holdall, Maya (Black British woman in her 40s, short natural hair, dark wool coat) following at a distance with one arm in a sling, a line of police officers waiting by the road",
+      "cast": [
+        "ROSIE",
+        "MAYA"
+      ],
+      "seconds": 18.75,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. WIDE shot, 24mm. Harbour wall at grey dawn with gulls; Rosie (Portuguese woman in her 60s, grey hair in a bun, floral apron) walks to the end holding a holdall, Maya (Black British woman in her 40s, short natural hair, dark wool coat) following at a distance with one arm in a sling, a line of police officers waiting by the road",
+      "image": "panels/panel_12_1.png"
+    },
+    {
+      "id": "12.2",
+      "scene": 12,
+      "heading": "EXT. HARBOUR WALL - DAWN",
+      "shot": "CLOSE-UP, 85mm",
+      "action": "Two hands at dawn: an older woman's hand taking a brass compass from a younger woman's hand, banknotes swirling over the water behind like gulls",
+      "cast": [
+        "ROSIE",
+        "MAYA"
+      ],
+      "seconds": 18.75,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. CLOSE-UP, 85mm. Two hands at dawn: an older woman's hand taking a brass compass from a younger woman's hand, banknotes swirling over the water behind like gulls",
+      "image": "panels/panel_12_2.png"
+    }
+  ]
+}

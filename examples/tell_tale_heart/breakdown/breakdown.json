@@ -9,51 +9,40 @@
       "time": "NIGHT",
       "day_night": "NIGHT",
       "eighths": 5,
-      "synopsis": "Pitch dark.",
+      "synopsis": "The Narrator creeps into the Old Man's room at night, panics at the heartbeat he hears and smothers him under the mattress.",
       "elements": {
         "cast": [
-          "OLD MAN",
-          "NARRATOR"
-        ],
-        "props": [
-          "Lantern",
-          "Vulture Eye",
-          "Deathwatch Beetle",
-          "Mattress"
-        ],
-        "sound": [
-          "The door creaks open an inch",
-          "A DEATHWATCH BEETLE ticks inside the wall",
-          "A heartbeat",
-          "The Old Man shrieks once",
-          "NARRATOR voice-over / off-screen"
-        ],
-        "makeup": [
-          "The NARRATOR (30s, gaunt, too calm) eases his head inside",
-          "His pale blue VULTURE EYE glistens in the dark",
-          "A single thin ray falls on the vulture eye"
-        ],
-        "animals": [
-          "beetle"
+          "NARRATOR",
+          "OLD MAN"
         ],
         "stunts": [
-          "The Narrator throws open the lantern and leaps into the room",
-          "The Narrator drags him to the floor and pulls the heavy MATTRESS over\u2026",
-          "(stunt)"
+          "Narrator leaps onto the bed and smothers the Old Man under a heavy mattress (stunt coordinator; soft mattress rig)"
+        ],
+        "props": [
+          "Shuttered lantern (practical, opens to a single beam)",
+          "Heavy mattress (hero + soft stunt version)"
+        ],
+        "wardrobe": [
+          "Old Man: 1840s nightshirt",
+          "Narrator: 1840s dark clothes"
+        ],
+        "makeup": [
+          "Old Man: pale blue 'vulture eye' (scleral lens)",
+          "Narrator: gaunt, pale"
+        ],
+        "sound": [
+          "Door creak",
+          "Deathwatch beetle ticking in the wall (sound only, no animal)",
+          "Heartbeat building (playback on set)",
+          "Old Man's shriek",
+          "Narrator voice-over to record"
+        ],
+        "notes": [
+          "Lit almost entirely by the lantern beam: lighting test in prep"
         ]
       },
-      "flags": [
-        "[Sound / music] The door creaks open an inch.",
-        "[Makeup / hair] The NARRATOR (30s, gaunt, too calm) eases his head inside.",
-        "[Makeup / hair] His pale blue VULTURE EYE glistens in the dark.",
-        "[Sound / music] A DEATHWATCH BEETLE ticks inside the wall.",
-        "[Makeup / hair] A single thin ray falls on the vulture eye.",
-        "[Sound / music] A heartbeat.",
-        "[Stunts] The Narrator throws open the lantern and leaps into the room.",
-        "[Sound / music] The Old Man shrieks once.",
-        "[Stunts] The Narrator drags him to the floor and pulls the heavy MATTRESS over him.",
-        "[Stunts] (stunt)"
-      ]
+      "flags": [],
+      "label": "1"
     },
     {
       "number": 2,
@@ -63,26 +52,31 @@
       "time": "LATER",
       "day_night": "NIGHT",
       "eighths": 2,
-      "synopsis": "Grey pre-dawn light.",
+      "synopsis": "Before dawn the Narrator hides the body under the floorboards and cleans up; a knock comes at the street door.",
       "elements": {
         "cast": [
           "NARRATOR"
         ],
         "props": [
-          "Floorboards",
-          "Rag"
-        ],
-        "sound": [
-          "Knock",
-          "A KNOCK at the street door below"
+          "Three rigged floorboards that lift out",
+          "Rag",
+          "Body under the boards (dummy)"
         ],
         "weapons": [
-          "crowbar"
+          "Crowbar (used as a tool; rubber version if handled near cast)"
+        ],
+        "makeup": [
+          "Narrator: clean hands, no blood (continuity)"
+        ],
+        "sound": [
+          "Knock at the street door below"
+        ],
+        "notes": [
+          "Floorboard rig must be cut into the set before the shoot"
         ]
       },
-      "flags": [
-        "[Sound / music] A KNOCK at the street door below."
-      ]
+      "flags": [],
+      "label": "2"
     },
     {
       "number": 3,
@@ -92,32 +86,29 @@
       "time": "CONTINUOUS",
       "day_night": "NIGHT",
       "eighths": 2,
-      "synopsis": "Three POLICE OFFICERS in 1840s greatcoats stand on the snowy step, holding OIL LAMPS.",
+      "synopsis": "Three police officers wait on the snowy step after a neighbour reported a shriek.",
       "elements": {
         "cast": [
           "POLICE OFFICER #1"
         ],
         "background": [
-          "Three Police Officers"
+          "Two police officers (non-speaking)"
         ],
         "props": [
-          "Oil Lamps"
-        ],
-        "sfx": [
-          "Three POLICE OFFICERS in 1840s greatcoats stand on the snowy step, ho\u2026",
-          "Breath fogs in the cold",
-          "(snow fx)"
+          "Oil lamps (3, practical)"
         ],
         "wardrobe": [
-          "1840s",
-          "greatcoats"
+          "1840s police greatcoats (3)"
+        ],
+        "sfx": [
+          "Snow on the step; cold breath (snow FX, breath effect or VFX)"
+        ],
+        "notes": [
+          "Only exterior: pair with another night exterior or give to second unit"
         ]
       },
-      "flags": [
-        "[Special effects (on set)] Three POLICE OFFICERS in 1840s greatcoats stand on the snowy step, holding OIL LAMPS.",
-        "[Special effects (on set)] Breath fogs in the cold.",
-        "[Special effects (on set)] (snow fx)"
-      ]
+      "flags": [],
+      "label": "3"
     },
     {
       "number": 4,
@@ -127,31 +118,36 @@
       "time": "DAY",
       "day_night": "DAY",
       "eighths": 4,
-      "synopsis": "Sunlight.",
+      "synopsis": "With the officers seated over the body, the Narrator hears the heartbeat grow until he screams a confession and tears up the boards.",
       "elements": {
         "cast": [
-          "NARRATOR"
+          "NARRATOR",
+          "POLICE OFFICER #1"
+        ],
+        "background": [
+          "Two police officers (non-speaking)"
         ],
         "props": [
-          "Chairs"
+          "Chairs (3), set over the hidden boards"
         ],
-        "sound": [
-          "Then, faintly, the heartbeat returns",
-          "The heartbeat swells until the whole room seems to pound (VFX: walls\u2026"
+        "wardrobe": [
+          "1840s police greatcoats (3)"
         ],
         "makeup": [
-          "Sweat beads on his face"
+          "Narrator: sweat build across the scene"
         ],
         "vfx": [
-          "The heartbeat swells until the whole room seems to pound (VFX: walls\u2026"
+          "Walls appear to pulse with the heartbeat (subtle; design with sound first)"
+        ],
+        "sound": [
+          "Heartbeat returns and swells (playback on set)"
+        ],
+        "notes": [
+          "Narrator rips at the floorboards: use the same rigged boards as scene 2"
         ]
       },
-      "flags": [
-        "[Sound / music] Then, faintly, the heartbeat returns.",
-        "[Makeup / hair] Sweat beads on his face.",
-        "[Visual effects] The heartbeat swells until the whole room seems to pound (VFX: walls pulse with the sound).",
-        "[Sound / music] The heartbeat swells until the whole room seems to pound (VFX: walls pulse with the sound)."
-      ]
+      "flags": [],
+      "label": "4"
     }
   ]
 }

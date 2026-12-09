@@ -22,7 +22,7 @@ Before dawn he hides the body beneath three floorboards, so neatly that no trace
 
 **Weaknesses.** At this length the Old Man is only an eye and a shriek; giving him one human beat before the murder would make the ending land harder. The police are functional and interchangeable. The "1840s" setting is stated only in wardrobe; a production would need to decide how much period to build. The scene 4 VFX note (walls pulsing) risks tipping restraint into spectacle and should be designed with sound first.
 
-**Producibility.** Very contained: two sets on one location (bedroom, front step), three speaking roles, three extras, one controlled stunt (the smothering), snow and breath effects for one exterior night scene, and one light VFX moment. Night interiors make up most of the shoot. Draft schedule: one shooting day.
+**Producibility.** Very contained: two sets on one location (bedroom, front step), three speaking roles, two non-speaking officers, one controlled stunt (the smothering), snow and breath effects for one exterior night scene, and one light VFX moment. Night interiors make up most of the shoot. Draft schedule: 1 5/8 pages, split into one short day block and one night (day and night work are kept apart for crew rest).
 
 **Market.** Public-domain Gothic material is a proven anthology and festival-short space. As a calling-card short or a pitch sequence for a longer Poe adaptation, this is strong; as a standalone it needs the expanded character work above.
 

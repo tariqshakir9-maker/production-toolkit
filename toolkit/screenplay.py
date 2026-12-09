@@ -28,7 +28,9 @@ TIMES = ["NIGHT", "DAY", "DAWN", "DUSK", "MORNING", "EVENING", "AFTERNOON",
          "SAME", "SAME TIME"]
 # Times that don't say day or night: the scene inherits it from the scene before.
 INHERIT_TIMES = {"CONTINUOUS", "LATER", "MOMENTS LATER", "SAME", "SAME TIME"}
-NIGHT_TIMES = {"NIGHT", "DUSK", "EVENING", "SUNSET"}
+NIGHT_TIMES = {"NIGHT", "EVENING", "MIDNIGHT"}
+DAWN_TIMES = {"DAWN", "SUNRISE", "FIRST LIGHT"}
+DUSK_TIMES = {"DUSK", "SUNSET", "MAGIC HOUR", "TWILIGHT"}
 
 
 @dataclass
@@ -46,7 +48,8 @@ class Scene:
     int_ext: str = ""
     location: str = ""
     time: str = ""
-    day_night: str = ""  # DAY or NIGHT after resolving CONTINUOUS/LATER
+    day_night: str = ""  # DAY, NIGHT, DAWN or DUSK after resolving CONTINUOUS/LATER
+    label: str = ""      # scene number as printed in the script (e.g. "12A"); defaults to the count
     elements: list[Element] = field(default_factory=list)
 
     @property
@@ -141,6 +144,10 @@ def _resolve_day_night(scenes: list[Scene]) -> None:
         t = s.time.upper()
         if not t or t in INHERIT_TIMES:
             s.day_night = last
+        elif any(n in t for n in DAWN_TIMES):
+            s.day_night = "DAWN"
+        elif any(n in t for n in DUSK_TIMES):
+            s.day_night = "DUSK"
         elif any(n in t for n in NIGHT_TIMES):
             s.day_night = "NIGHT"
         else:
@@ -148,9 +155,14 @@ def _resolve_day_night(scenes: list[Scene]) -> None:
         last = s.day_night
 
 
-def _new_scene(number: int, heading: str) -> Scene:
-    ie, loc, time = split_heading(heading)
-    return Scene(number=number, heading=heading.strip().upper(), int_ext=ie, location=loc, time=time)
+def _new_scene(number: int, heading: str, label: str | None = None) -> Scene:
+    m = re.search(r"#([^#]+)#\s*$", heading)
+    if m and not label:
+        label = m.group(1).strip()
+    clean = re.sub(r"\s*#[^#]*#\s*$", "", heading).strip().lstrip(".").strip()
+    ie, loc, time = split_heading(clean)
+    return Scene(number=number, heading=clean.upper(), int_ext=ie, location=loc, time=time,
+                 label=label or str(number))
 
 
 # ---------------------------------------------------------------- Fountain
@@ -166,7 +178,8 @@ def parse_fountain(text: str, title: str = "Untitled") -> Screenplay:
     current: Scene | None = None
     for p in sp.paragraphs:
         if isinstance(p, t.Slug):
-            current = _new_scene(len(scenes) + 1, str(p.line))
+            num = getattr(p, "scene_number", None)
+            current = _new_scene(len(scenes) + 1, str(p.line), str(num) if num else None)
             scenes.append(current)
             continue
         if current is None:
@@ -196,12 +209,14 @@ def parse_fdx(data: str, title: str = "Untitled") -> Screenplay:
     pending_char: str | None = None
     pending_paren: str | None = None
     for para in root.iter("Paragraph"):
+        if para.find(".//Paragraph") is not None:
+            continue  # wrapper (e.g. DualDialogue); its inner paragraphs are read on their own
         kind = para.get("Type", "")
         text = "".join(t.text or "" for t in para.iter("Text")).strip()
         if not text:
             continue
         if kind == "Scene Heading":
-            current = _new_scene(len(scenes) + 1, text)
+            current = _new_scene(len(scenes) + 1, text, para.get("Number"))
             scenes.append(current)
         elif current is None:
             continue
@@ -223,22 +238,97 @@ def parse_fdx(data: str, title: str = "Untitled") -> Screenplay:
 
 # ---------------------------------------------------------------- PDF
 def pdf_to_fountain_text(path: Path) -> str:
+    """Rebuild Fountain from a screenplay PDF using each line's indentation.
+
+    Standard screenplay layout puts action at the left margin, dialogue about
+    10 characters in, parentheticals a little further, character names about
+    22 in, and transitions on the right. pypdf's layout mode keeps that
+    spacing, so each line can be classified reliably. Side-by-side (dual)
+    dialogue in a PDF is read as two separate speeches.
+    """
+    from collections import Counter
     from pypdf import PdfReader
 
-    lines: list[str] = []
+    out: list[str] = []
     for page in PdfReader(str(path)).pages:
-        for raw in (page.extract_text() or "").splitlines():
-            line = raw.strip()
-            if re.fullmatch(r"\d+\.?", line):  # page numbers
+        raw = (page.extract_text(extraction_mode="layout") or "").splitlines()
+        lines = [ln.rstrip() for ln in raw]
+        indents = Counter(len(ln) - len(ln.lstrip()) for ln in lines
+                          if ln.strip() and not ln.strip().isupper() and not HEADING_RE.match(ln.strip()))
+        if not indents:
+            continue
+        margin = indents.most_common(1)[0][0]
+        kind = ""            # kind of the paragraph being built: action / dialogue
+        dual: dict | None = None  # side-by-side dialogue being collected
+
+        def flush_dual() -> None:
+            nonlocal dual
+            if dual:
+                out.extend(["", dual["cues"][0], " ".join(dual["left"]), "",
+                            dual["cues"][1] + " ^", " ".join(dual["right"]), ""])
+                dual = None
+
+        for ln in lines:
+            text = ln.strip()
+            if not text:
+                flush_dual()
+                out.append("")
+                kind = ""
                 continue
-            # Scene numbers printed beside headings: "12 INT. HOUSE - DAY 12"
-            line = re.sub(r"^\d+[A-Z]?\s+(?=(INT|EXT|I/E)\b)", "", line)
-            line = re.sub(r"(?<=\S)\s+\d+[A-Z]?$", "", line) if HEADING_RE.match(line) else line
-            # Fountain needs blank lines around headings and character cues
-            if HEADING_RE.match(line) or (line.isupper() and len(line) < 40 and not line.endswith(".")):
-                lines.append("")
-            lines.append(line)
-    return "\n".join(lines)
+            if re.fullmatch(r"\d+\.?", text) or text in ("(MORE)", "(CONTINUED)", "CONTINUED:"):
+                continue
+            # Scene numbers printed beside headings: "12   INT. HOUSE - DAY   12"
+            m = re.match(r"^(\d+[A-Z]?)\s{2,}(.+?)(?:\s{2,}\1)?$", text)
+            if m and HEADING_RE.match(m.group(2)):
+                out += ["", f"{m.group(2).strip()} #{m.group(1)}#", ""]
+                kind = ""
+                continue
+            if HEADING_RE.match(text):
+                out += ["", text, ""]
+                kind = ""
+                continue
+            offset = (len(ln) - len(ln.lstrip())) - margin
+            letters = re.sub(r"[^A-Za-z]", "", re.sub(r"\(.*?\)", "", text))
+            if dual is not None:
+                col = dual["col"]
+                left, right = ln[:col].strip(), ln[col:].strip()
+                if left:
+                    dual["left"].append(left)
+                if right:
+                    dual["right"].append(right)
+                continue
+            if offset >= 30 and text.isupper() and not re.search(r"\s{3,}", text):  # transition (right side)
+                out += ["", "> " + text, ""]
+                kind = ""
+            elif letters and letters.isupper() and not text.startswith("(") and (
+                    offset >= 15 or (offset >= 8 and re.search(r"\S\s{3,}\S", text))):
+                cue = re.sub(r"\s*\(CONT'D\)", "", text)
+                two = re.match(r"^(.+?)\s{3,}(.+)$", cue)
+                if two:  # dual dialogue: two cues side by side
+                    col = ln.index(two.group(2), ln.index(two.group(1)) + len(two.group(1)))
+                    dual = {"cues": [two.group(1), two.group(2)], "col": col - 12, "left": [], "right": []}
+                else:
+                    out += ["", cue]
+                    kind = "dialogue"
+            elif kind == "dialogue" or offset >= 5:
+                if text.startswith("(") or (out and out[-1].startswith("(") and out[-1].endswith(")")) \
+                        or _is_cue(out[-1] if out else ""):
+                    out.append(text)  # parenthetical, or first line after cue/parenthetical
+                else:
+                    out[-1] += " " + text  # wrapped dialogue line
+                kind = "dialogue"
+            elif kind == "action" and out and out[-1]:
+                out[-1] += " " + text  # wrapped action line joins its paragraph
+            else:
+                out.append(text)
+                kind = "action"
+        flush_dual()
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out))
+
+
+def _is_cue(line: str) -> bool:
+    letters = re.sub(r"[^A-Za-z]", "", re.sub(r"\(.*?\)", "", line))
+    return bool(letters) and letters.isupper() and not HEADING_RE.match(line) and len(line) < 45
 
 
 def load(path: str | Path) -> Screenplay:

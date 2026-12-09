@@ -4,11 +4,10 @@
 
 2
 00:00:05,000 --> 00:00:06,937
-Me quedé inmóvil
-una hora entera.
+Me quedé quieto una hora.
 
 3
-00:00:07,020 --> 00:00:07,854
+00:00:07,020 --> 00:00:07,853
 Nada.
 
 4
@@ -17,8 +16,7 @@ Un vecino oyó un grito en la noche.
 
 5
 00:00:17,000 --> 00:00:19,000
-El grito fue mío.
-Un sueño.
+El grito fue mío. Un sueño.
 
 6
 00:00:20,000 --> 00:00:23,500
