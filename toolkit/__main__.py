@@ -7,6 +7,15 @@ from pathlib import Path
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _main(argv)
+    except (RuntimeError, ValueError, FileNotFoundError, KeyError) as e:
+        # Plain message instead of a Python traceback.
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+
+
+def _main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m toolkit", description="Production paperwork toolkit")
     sub = ap.add_subparsers(dest="cmd", required=True)
 

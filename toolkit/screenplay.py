@@ -336,7 +336,16 @@ def load(path: str | Path) -> Screenplay:
     title = path.stem.replace("_", " ").title()
     suffix = path.suffix.lower()
     if suffix == ".fdx":
-        return parse_fdx(path.read_text(encoding="utf-8"), title)
-    if suffix == ".pdf":
-        return parse_fountain(pdf_to_fountain_text(path), title)
-    return parse_fountain(path.read_text(encoding="utf-8"), title)
+        sp = parse_fdx(path.read_text(encoding="utf-8"), title)
+    elif suffix == ".pdf":
+        sp = parse_fountain(pdf_to_fountain_text(path), title)
+    else:
+        raw = path.read_bytes()
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw.decode("cp1252", errors="replace")  # older Windows text files
+        sp = parse_fountain(text, title)
+    if not sp.scenes:
+        raise ValueError(f"no scene headings (INT. / EXT.) found in {path.name}; is this a screenplay?")
+    return sp

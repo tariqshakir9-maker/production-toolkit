@@ -383,7 +383,7 @@ def write_schedule_csv(days: list[list[SceneBreakdown]], path: Path) -> None:
 
 def write_markdown(title: str, scenes: list[SceneBreakdown], days, path: Path) -> None:
     lines = [f"# Breakdown: {title}", "",
-             f"{len(scenes)} scenes, {format_eighths(sum(s.eighths for s in scenes))} pages, "
+             f"{len(scenes)} scene{'' if len(scenes) == 1 else 's'}, {format_eighths(sum(s.eighths for s in scenes))} pages, "
              f"{len(days)} draft shoot day(s).", ""]
     for s in scenes:
         lines += [f"## Scene {s.label}: {s.heading}", "",
@@ -445,7 +445,7 @@ tr.dayend td{{background:#111;color:#fff;font-weight:700;letter-spacing:.04em}}
 .legend span{{display:inline-block;padding:2px 8px;margin:2px;border:1px solid #bbb}}
 </style></head><body>
 <h1>Breakdown: {e(title)}</h1>
-<p>{len(scenes)} scenes · {format_eighths(sum(s.eighths for s in scenes))} pages · {len(days)} draft shoot day(s)</p>
+<p>{len(scenes)} scene{'' if len(scenes) == 1 else 's'} · {format_eighths(sum(s.eighths for s in scenes))} pages · {len(days)} draft shoot day(s)</p>
 <h2>Stripboard (draft schedule)</h2>
 <p class="legend"><span style="background:#fff">INT DAY</span><span style="background:#fff27a">EXT DAY</span>
 <span style="background:#9ec5ff">INT NIGHT</span><span style="background:#9be3a5">EXT NIGHT</span>

@@ -259,3 +259,18 @@ def test_title_case_and_shotlist_folder(tmp_path):
     assert _title("HOSPITAL - ICU") == "Hospital - ICU"
     out = make_shotlist(str(ROOT / "samples" / "low_tide.fountain"), str(tmp_path / "board"), 2)
     assert out.name == "shotlist.json" and out.exists()
+
+
+def test_awkward_inputs_give_plain_errors(tmp_path, capsys):
+    from toolkit.__main__ import main
+    from toolkit.subtitles import load_subs
+    empty = tmp_path / "empty.srt"
+    empty.write_text("")
+    assert main(["subs-qc", str(empty), "-l", "en"]) == 1
+    prose = tmp_path / "notes.txt"
+    prose.write_text("Just some notes, no scenes.\n")
+    assert main(["breakdown", str(prose), "-o", str(tmp_path / "bd")]) == 1
+    assert "no scene headings" in capsys.readouterr().err
+    old = tmp_path / "old.srt"  # Windows-1252 file with accents
+    old.write_bytes(b"1\r\n00:00:01,000 --> 00:00:03,000\r\nCaf\xe9 cr\xe8me.\r\n")
+    assert load_subs(str(old))[0].text == "Café crème."

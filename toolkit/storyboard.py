@@ -197,6 +197,11 @@ def _segment(src: Path, dest: Path, seconds: float | None, size: str = "1920:108
 def assemble(items: list[tuple[str, float | None]], out_path: str, audio: str | None = None) -> Path:
     """Cut images and clips together in order, optionally under a music/voice track."""
     out = Path(out_path)
+    missing = [src for src, _ in items if not Path(src).is_file()]
+    if missing:
+        raise FileNotFoundError("cannot find " + ", ".join(missing))
+    if audio and not Path(audio).is_file():
+        raise FileNotFoundError(f"cannot find {audio}")
     with tempfile.TemporaryDirectory() as tmp:
         segs = []
         for i, (src, secs) in enumerate(items):

@@ -32,7 +32,7 @@ Language: **English** (adult subtitles, 24 fps). Rules: max 42 characters per li
 
 - #2: re-broke lines
 - #2: out-time moved to 2 frames before the next subtitle
-- #3: extended 380→833 ms
+- #3: extended 380→855 ms
 - #4: out-time moved to 2 frames before the next subtitle
 - #4: trimmed to 7s
 - #5: re-broke lines
@@ -40,4 +40,4 @@ Language: **English** (adult subtitles, 24 fps). Rules: max 42 characters per li
 
 ## Still needs attention after fixing (1)
 
-- #2 00:00:05,000 Reading speed too fast: 31.0 characters/second (max 20). Extend timing or condense text
+- #2 00:00:05,000 Reading speed too fast: 31.3 characters/second (max 20). Extend timing or condense text

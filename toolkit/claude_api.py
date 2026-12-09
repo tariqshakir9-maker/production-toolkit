@@ -14,6 +14,9 @@ DEFAULT_MODEL = "claude-opus-5-5"
 def ask(prompt: str, model: str | None = None, max_tokens: int = 32000, effort: str = "high") -> str:
     import anthropic
 
+    if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
+        raise RuntimeError("ANTHROPIC_API_KEY is not set. Without it, Claude does this step "
+                           "in the chat instead (see CLAUDE.md).")
     client = anthropic.Anthropic()
     with client.beta.messages.stream(
         model=model or os.environ.get("TOOLKIT_CLAUDE_MODEL", DEFAULT_MODEL),

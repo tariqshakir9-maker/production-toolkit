@@ -76,8 +76,26 @@ BREAK_BEFORE = {"in", "on", "at", "for", "with", "from", "by", "to", "of", "into
                 "porque", "dans", "avec", "pour", "et", "mais", "parce", "mit", "und", "aber", "weil", "für"}
 
 
+def load_subs(path: str) -> "pysubs2.SSAFile":
+    """Open a subtitle file. Accepts UTF-8 (with or without BOM) and older
+    Windows-1252 files; gives a plain error for empty or unreadable files."""
+    if not Path(path).is_file():
+        raise FileNotFoundError(f"cannot find {path}")
+    if not Path(path).read_bytes().strip():
+        raise ValueError(f"{path} is empty")
+    for enc in ("utf-8-sig", "cp1252"):
+        try:
+            return pysubs2.load(path, encoding=enc)
+        except UnicodeDecodeError:
+            continue
+        except pysubs2.exceptions.FormatAutodetectionError:
+            raise ValueError(f"{path} is not a subtitle file this tool can read (SRT, VTT, ASS, TTML...)") from None
+    raise ValueError(f"{path}: unknown text encoding; save it as UTF-8")
+
+
 def rules_for(lang: str, kids: bool = False, sdh: bool = False) -> dict:
-    key = lang.lower()
+    key = lang.lower().replace("_", "-")
+    key = {"zh-hant": "zh-tw", "zh-hans": "zh", "zh-cn": "zh", "pt-pt": "pt"}.get(key, key)
     if key not in LANGUAGE_RULES:
         key = key.split("-")[0]
     if key not in LANGUAGE_RULES:
@@ -361,7 +379,7 @@ def write_report(issues: list[Issue], src: str, rules: dict, out_dir: Path, chan
 def run_qc(path: str, lang: str = "en", fps: float = 24.0, kids: bool = False,
            out_dir: str | None = None, fix: bool = False, sdh: bool = False) -> dict:
     rules = rules_for(lang, kids, sdh)
-    subs = pysubs2.load(path, encoding="utf-8")
+    subs = load_subs(path)
     issues = qc(subs, lang, fps, kids, sdh)
     out = Path(out_dir or Path(path).parent / "qc")
     result: dict = {"issues": issues, "rules": rules}
@@ -386,7 +404,7 @@ def export_for_translation(path: str, target_lang: str, out_path: str, kids: boo
     Claude (or a translator) fills in "translation" for each entry, then
     `import_translation` builds the new subtitle file with the original timing.
     """
-    subs = pysubs2.load(path, encoding="utf-8")
+    subs = load_subs(path)
     r = rules_for(target_lang, kids, sdh)
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -412,7 +430,7 @@ def import_translation(worksheet: str, out_path: str) -> Path:
     src = Path(data["source_file"])
     if not src.is_absolute():
         src = ws.parent / src
-    subs = pysubs2.load(str(src), encoding="utf-8")
+    subs = load_subs(str(src))
     r = rules_for(data["target_lang"], data.get("kids", False), data.get("sdh", False))
     events = sorted([e for e in subs if not e.is_comment], key=lambda e: e.start)
     if len(events) != len(data["items"]):
