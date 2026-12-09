@@ -15,7 +15,8 @@
   <body style="s1" region="bottom">
     <div>
       <p begin="00:00:04.333" end="00:00:09.542">We have main engine start,<br/>four, three, two, one.</p>
-      <p begin="00:00:22.917" end="00:00:27.125">You're a jerk, Tom. Look, Celia,<br/>we have to follow our passions.</p>
+      <p begin="00:00:22.917" end="00:00:24.417">You're a jerk, Tom.</p>
+      <p begin="00:00:24.500" end="00:00:27.125">Look, Celia, we have<br/>to follow our passions.</p>
       <p begin="00:00:27.208" end="00:00:29.917">You have your robotics.<br/>I want to be awesome in space.</p>
       <p begin="00:00:30.000" end="00:00:34.417">Why don't you just admit<br/>that you're freaked out by my robot hand?</p>
       <p begin="00:00:34.500" end="00:00:35.833">I'm not freaked out by it.</p>

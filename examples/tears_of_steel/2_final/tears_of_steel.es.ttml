@@ -15,7 +15,8 @@
   <body style="s1" region="bottom">
     <div>
       <p begin="00:00:04.333" end="00:00:09.542">Encendido del motor principal,<br/>cuatro, tres, dos, uno.</p>
-      <p begin="00:00:22.917" end="00:00:27.125">Eres un idiota, Tom. Mira, Celia,<br/>hay que seguir nuestras pasiones.</p>
+      <p begin="00:00:22.917" end="00:00:24.417">Eres un idiota, Tom.</p>
+      <p begin="00:00:24.500" end="00:00:27.125">Mira, Celia, hay que<br/>seguir nuestra pasión.</p>
       <p begin="00:00:27.208" end="00:00:29.917">Tú tienes tu robótica.<br/>Yo quiero el espacio.</p>
       <p begin="00:00:30.000" end="00:00:34.417">¿Por qué no admites que te asusta<br/>mi mano robótica?</p>
       <p begin="00:00:34.500" end="00:00:35.833">No me asusta.</p>
@@ -53,7 +54,7 @@
       <p begin="00:05:01.708" end="00:05:03.208">Ay, perdón.</p>
       <p begin="00:05:03.292" end="00:05:04.125">Perdón.</p>
       <p begin="00:05:04.875" end="00:05:05.708">Perdón.</p>
-      <p begin="00:05:14.875" end="00:05:19.875">Mira, Celia, hay que<br/>seguir nuestras pasiones.</p>
+      <p begin="00:05:14.875" end="00:05:19.875">Mira, Celia, hay que<br/>seguir nuestra pasión.</p>
       <p begin="00:05:20.750" end="00:05:22.708">Tú tienes tu robótica.</p>
       <p begin="00:05:24.958" end="00:05:27.625">Y yo solo quiero triunfar en el espacio.</p>
       <p begin="00:05:38.417" end="00:05:41.125">Ya vienen. Quedan dos minutos.</p>
