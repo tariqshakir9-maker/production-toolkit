@@ -1,0 +1,9 @@
+number,start,rule,detail,text,fixable
+2,"00:00:05,000",Line too long,61 characters (max 42): “I kept quite still. For a whole hour I did not move a muscle.”,I kept quite still. For a whole hour I did not move a muscle.,True
+2,"00:00:05,000",Reading speed too fast,30.5 characters/second (max 20). Extend timing or condense text,I kept quite still. For a whole hour I did not move a muscle.,True
+2,"00:00:05,000",Gap too small,20 ms gap to next subtitle (min 2 frames = 83 ms),I kept quite still. For a whole hour I did not move a muscle.,True
+3,"00:00:07,020",Too short,"0.38s on screen (min 0.83s, 20 frames)",Nothing.,True
+3,"00:00:07,020",Reading speed too fast,21.1 characters/second (max 20). Extend timing or condense text,Nothing.,True
+4,"00:00:09,000",Too long on screen,8.50s (max 7s),A neighbour heard a shriek in the night.,True
+4,"00:00:09,000",Overlap,Overlaps the next subtitle by 500 ms,A neighbour heard a shriek in the night.,True
+6,"00:00:20,000",Too many lines,3 lines (max 2),"Villains! Dissemble no more! / Tear up the planks! / Here, here!",True

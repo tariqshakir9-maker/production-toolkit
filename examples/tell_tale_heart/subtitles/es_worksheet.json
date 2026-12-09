@@ -1,0 +1,76 @@
+{
+  "source_file": "examples/tell_tale_heart/subtitles/tell_tale_heart.en.fixed.srt",
+  "target_lang": "es",
+  "rules": {
+    "name": "Spanish",
+    "chars": 42,
+    "cps": 17,
+    "cps_kids": 15,
+    "cps_limit": 17
+  },
+  "items": [
+    {
+      "number": 1,
+      "start": "00:00:02,000",
+      "seconds": 1.5,
+      "source": "Who's there?",
+      "max_total_characters": 25,
+      "max_line_characters": 42,
+      "translation": "¿Quién anda ahí?"
+    },
+    {
+      "number": 2,
+      "start": "00:00:05,000",
+      "seconds": 1.94,
+      "source": "I kept still.\nFor an hour, not a move.",
+      "max_total_characters": 32,
+      "max_line_characters": 42,
+      "translation": "Me quedé inmóvil\nuna hora entera."
+    },
+    {
+      "number": 3,
+      "start": "00:00:07,020",
+      "seconds": 0.83,
+      "source": "Nothing.",
+      "max_total_characters": 14,
+      "max_line_characters": 42,
+      "translation": "Nada."
+    },
+    {
+      "number": 4,
+      "start": "00:00:09,000",
+      "seconds": 7.0,
+      "source": "A neighbour heard a shriek in the night.",
+      "max_total_characters": 84,
+      "max_line_characters": 42,
+      "translation": "Un vecino oyó un grito en la noche."
+    },
+    {
+      "number": 5,
+      "start": "00:00:17,000",
+      "seconds": 2.0,
+      "source": "The shriek was my own.\nA dream.",
+      "max_total_characters": 34,
+      "max_line_characters": 42,
+      "translation": "El grito fue mío.\nUn sueño."
+    },
+    {
+      "number": 6,
+      "start": "00:00:20,000",
+      "seconds": 3.5,
+      "source": "Villains! Dissemble no more!\nTear up the planks! Here, here!",
+      "max_total_characters": 59,
+      "max_line_characters": 42,
+      "translation": "¡Villanos! ¡No finjan más!\n¡Levanten las tablas! ¡Aquí!"
+    },
+    {
+      "number": 7,
+      "start": "00:00:24,000",
+      "seconds": 2.5,
+      "source": "It is the beating of his hideous heart!",
+      "max_total_characters": 42,
+      "max_line_characters": 42,
+      "translation": "¡Es el latido de su horrible corazón!"
+    }
+  ]
+}

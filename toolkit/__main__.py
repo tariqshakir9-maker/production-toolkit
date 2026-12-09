@@ -1,0 +1,128 @@
+"""Command line: python -m toolkit <command> ...   (run with --help for details)"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m toolkit", description="Production paperwork toolkit")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("breakdown", help="Script -> breakdown sheets, stripboard, draft schedule")
+    p.add_argument("script")
+    p.add_argument("-o", "--out", default="output/breakdown")
+    p.add_argument("--pages-per-day", type=float, default=5)
+
+    p = sub.add_parser("render-breakdown", help="Rebuild reports after editing breakdown.json")
+    p.add_argument("json")
+    p.add_argument("-o", "--out")
+    p.add_argument("--pages-per-day", type=float, default=5)
+
+    p = sub.add_parser("subs-qc", help="Check (and optionally fix) a subtitle file against Netflix rules")
+    p.add_argument("subtitles")
+    p.add_argument("-l", "--lang", default="en")
+    p.add_argument("--fps", type=float, default=24.0)
+    p.add_argument("--kids", action="store_true", help="Use children's reading speeds")
+    p.add_argument("--fix", action="store_true", help="Write a fixed copy and re-check it")
+    p.add_argument("-o", "--out")
+
+    p = sub.add_parser("subs-export", help="Make a translation worksheet (JSON) with per-line character budgets")
+    p.add_argument("subtitles")
+    p.add_argument("-l", "--lang", required=True, help="Target language code, e.g. es, fr, de")
+    p.add_argument("-o", "--out", required=True)
+    p.add_argument("--kids", action="store_true")
+
+    p = sub.add_parser("subs-translate", help="Fill a worksheet with the Claude API (needs ANTHROPIC_API_KEY)")
+    p.add_argument("worksheet")
+
+    p = sub.add_parser("subs-import", help="Build the translated subtitle file from a filled worksheet")
+    p.add_argument("worksheet")
+    p.add_argument("-o", "--out", required=True)
+
+    p = sub.add_parser("coverage", help="Script -> numbers + coverage brief (+ report with API key)")
+    p.add_argument("script")
+    p.add_argument("-o", "--out", default="output/coverage")
+
+    p = sub.add_parser("shotlist", help="Script -> shotlist.json with an image prompt per panel")
+    p.add_argument("script")
+    p.add_argument("-o", "--out", default="output/storyboard/shotlist.json")
+    p.add_argument("--panels", type=int, default=4, help="Panels per scene")
+
+    p = sub.add_parser("board", help="shotlist.json -> panel images + storyboard.html (fal.ai if FAL_KEY set)")
+    p.add_argument("shotlist")
+    p.add_argument("--redo", action="store_true", help="Regenerate every panel, not just missing ones")
+
+    p = sub.add_parser("animatic", help="Panels -> timed animatic.mp4")
+    p.add_argument("shotlist")
+    p.add_argument("-o", "--out")
+    p.add_argument("--audio")
+
+    p = sub.add_parser("previs", help="Panels -> moving previs clips via fal.ai image-to-video")
+    p.add_argument("shotlist")
+    p.add_argument("--ids", nargs="*", help="Only these panel ids, e.g. 1.1 1.2")
+    p.add_argument("--model")
+
+    p = sub.add_parser("assemble", help="Cut images/clips (and music) into one video, e.g. a trailer")
+    p.add_argument("items", nargs="+", help="file or file:seconds")
+    p.add_argument("-o", "--out", required=True)
+    p.add_argument("--audio")
+
+    a = ap.parse_args(argv)
+
+    if a.cmd == "breakdown":
+        from . import breakdown
+        paths = breakdown.run(a.script, a.out, a.pages_per_day)
+    elif a.cmd == "render-breakdown":
+        from . import breakdown
+        paths = breakdown.rerender(a.json, a.out, a.pages_per_day)
+    elif a.cmd == "subs-qc":
+        from . import subtitles
+        r = subtitles.run_qc(a.subtitles, a.lang, a.fps, a.kids, a.out, a.fix)
+        print(f"{len(r['issues'])} problem(s) found.")
+        if a.fix:
+            print(f"{len(r['changes'])} automatic fix(es); {len(r['remaining'])} still need attention.")
+            print(f"Fixed file: {r['fixed']}")
+        paths = r["reports"]
+    elif a.cmd == "subs-export":
+        from . import subtitles
+        paths = {"worksheet": subtitles.export_for_translation(a.subtitles, a.lang, a.out, a.kids)}
+    elif a.cmd == "subs-translate":
+        from . import subtitles
+        paths = {"worksheet": subtitles.translate_with_claude(a.worksheet)}
+    elif a.cmd == "subs-import":
+        from . import subtitles
+        paths = {"subtitles": subtitles.import_translation(a.worksheet, a.out)}
+    elif a.cmd == "coverage":
+        from . import coverage
+        paths = coverage.run(a.script, a.out)
+    elif a.cmd == "shotlist":
+        from . import storyboard
+        paths = {"shotlist": storyboard.make_shotlist(a.script, a.out, a.panels)}
+    elif a.cmd == "board":
+        from . import storyboard
+        paths = {"storyboard": storyboard.board(a.shotlist, only_missing=not a.redo)}
+    elif a.cmd == "animatic":
+        from . import storyboard
+        paths = {"animatic": storyboard.animatic(a.shotlist, a.out, a.audio)}
+    elif a.cmd == "previs":
+        from . import storyboard
+        paths = {f"clip{i}": c for i, c in enumerate(storyboard.previs(a.shotlist, a.model, a.ids), 1)}
+    elif a.cmd == "assemble":
+        from . import storyboard
+        items = []
+        for it in a.items:
+            path, _, secs = it.rpartition(":") if ":" in it and it.rsplit(":", 1)[1].replace(".", "").isdigit() else (it, "", "")
+            items.append((path or it, float(secs) if secs else None))
+        paths = {"video": storyboard.assemble(items, a.out, a.audio)}
+    else:  # pragma: no cover
+        ap.error("unknown command")
+
+    for name, path in paths.items():
+        print(f"{name}: {Path(path)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

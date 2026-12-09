@@ -1,0 +1,190 @@
+{
+  "title": "The Tell-Tale Heart (sample scene)",
+  "style": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions",
+  "shots": [
+    {
+      "id": "1.1",
+      "scene": 1,
+      "heading": "INT. OLD MAN'S BEDROOM - NIGHT",
+      "shot": "WIDE establishing shot",
+      "action": "Establishing view of Old Man'S Bedroom",
+      "cast": [
+        "OLD MAN",
+        "NARRATOR"
+      ],
+      "seconds": 9.38,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. WIDE establishing shot. Old Man'S Bedroom, interior, night. Establishing view of Old Man'S Bedroom"
+    },
+    {
+      "id": "1.2",
+      "scene": 1,
+      "heading": "INT. OLD MAN'S BEDROOM - NIGHT",
+      "shot": "MEDIUM shot",
+      "action": "Pitch dark. The door creaks open an inch.",
+      "cast": [
+        "OLD MAN",
+        "NARRATOR"
+      ],
+      "seconds": 9.38,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. MEDIUM shot. Old Man'S Bedroom, interior, night. Pitch dark. The door creaks open an inch."
+    },
+    {
+      "id": "1.3",
+      "scene": 1,
+      "heading": "INT. OLD MAN'S BEDROOM - NIGHT",
+      "shot": "CLOSE-UP",
+      "action": "Slowly. Slowly. On the bed, the OLD MAN (70s) sits bolt upright.",
+      "cast": [
+        "OLD MAN",
+        "NARRATOR"
+      ],
+      "seconds": 9.38,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. CLOSE-UP. Old Man'S Bedroom, interior, night. Slowly. Slowly. On the bed, the OLD MAN (70s) sits bolt upright."
+    },
+    {
+      "id": "1.4",
+      "scene": 1,
+      "heading": "INT. OLD MAN'S BEDROOM - NIGHT",
+      "shot": "OVER-THE-SHOULDER shot",
+      "action": "He opens the lantern a crack. A single thin ray falls on the vulture eye.",
+      "cast": [
+        "OLD MAN",
+        "NARRATOR"
+      ],
+      "seconds": 9.38,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. OVER-THE-SHOULDER shot. Old Man'S Bedroom, interior, night. He opens the lantern a crack. A single thin ray falls on the vulture eye."
+    },
+    {
+      "id": "2.1",
+      "scene": 2,
+      "heading": "INT. OLD MAN'S BEDROOM - LATER",
+      "shot": "WIDE establishing shot",
+      "action": "Establishing view of Old Man'S Bedroom",
+      "cast": [
+        "NARRATOR"
+      ],
+      "seconds": 3.75,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. WIDE establishing shot. Old Man'S Bedroom, interior, night. Establishing view of Old Man'S Bedroom"
+    },
+    {
+      "id": "2.2",
+      "scene": 2,
+      "heading": "INT. OLD MAN'S BEDROOM - LATER",
+      "shot": "MEDIUM shot",
+      "action": "Grey pre-dawn light. The Narrator pries up three FLOORBOARDS with a CROWBAR and lowers something heavy beneath them.",
+      "cast": [
+        "NARRATOR"
+      ],
+      "seconds": 3.75,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. MEDIUM shot. Old Man'S Bedroom, interior, night. Grey pre-dawn light. The Narrator pries up three FLOORBOARDS with a CROWBAR and lowers something heavy beneath them."
+    },
+    {
+      "id": "2.3",
+      "scene": 2,
+      "heading": "INT. OLD MAN'S BEDROOM - LATER",
+      "shot": "CLOSE-UP",
+      "action": "He replaces the boards so neatly no eye could detect it.",
+      "cast": [
+        "NARRATOR"
+      ],
+      "seconds": 3.75,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. CLOSE-UP. Old Man'S Bedroom, interior, night. He replaces the boards so neatly no eye could detect it."
+    },
+    {
+      "id": "2.4",
+      "scene": 2,
+      "heading": "INT. OLD MAN'S BEDROOM - LATER",
+      "shot": "OVER-THE-SHOULDER shot",
+      "action": "He wipes his hands on a RAG. No blood.",
+      "cast": [
+        "NARRATOR"
+      ],
+      "seconds": 3.75,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. OVER-THE-SHOULDER shot. Old Man'S Bedroom, interior, night. He wipes his hands on a RAG. No blood."
+    },
+    {
+      "id": "3.1",
+      "scene": 3,
+      "heading": "EXT. OLD MAN'S HOUSE - CONTINUOUS",
+      "shot": "WIDE establishing shot",
+      "action": "Establishing view of Old Man'S House",
+      "cast": [
+        "POLICE OFFICER #1"
+      ],
+      "seconds": 5.0,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. WIDE establishing shot. Old Man'S House, exterior, night. Establishing view of Old Man'S House"
+    },
+    {
+      "id": "3.2",
+      "scene": 3,
+      "heading": "EXT. OLD MAN'S HOUSE - CONTINUOUS",
+      "shot": "MEDIUM shot",
+      "action": "Three POLICE OFFICERS in 1840s greatcoats stand on the snowy step, holding OIL LAMPS.",
+      "cast": [
+        "POLICE OFFICER #1"
+      ],
+      "seconds": 5.0,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. MEDIUM shot. Old Man'S House, exterior, night. Three POLICE OFFICERS in 1840s greatcoats stand on the snowy step, holding OIL LAMPS."
+    },
+    {
+      "id": "3.3",
+      "scene": 3,
+      "heading": "EXT. OLD MAN'S HOUSE - CONTINUOUS",
+      "shot": "CLOSE-UP",
+      "action": "Breath fogs in the cold.",
+      "cast": [
+        "POLICE OFFICER #1"
+      ],
+      "seconds": 5.0,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. CLOSE-UP. Old Man'S House, exterior, night. Breath fogs in the cold."
+    },
+    {
+      "id": "4.1",
+      "scene": 4,
+      "heading": "INT. OLD MAN'S BEDROOM - DAY",
+      "shot": "WIDE establishing shot",
+      "action": "Establishing view of Old Man'S Bedroom",
+      "cast": [
+        "NARRATOR"
+      ],
+      "seconds": 7.5,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. WIDE establishing shot. Old Man'S Bedroom, interior, day. Establishing view of Old Man'S Bedroom"
+    },
+    {
+      "id": "4.2",
+      "scene": 4,
+      "heading": "INT. OLD MAN'S BEDROOM - DAY",
+      "shot": "MEDIUM shot",
+      "action": "Sunlight. The Narrator sets CHAIRS for the officers directly over the hidden boards.",
+      "cast": [
+        "NARRATOR"
+      ],
+      "seconds": 7.5,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. MEDIUM shot. Old Man'S Bedroom, interior, day. Sunlight. The Narrator sets CHAIRS for the officers directly over the hidden boards."
+    },
+    {
+      "id": "4.3",
+      "scene": 4,
+      "heading": "INT. OLD MAN'S BEDROOM - DAY",
+      "shot": "CLOSE-UP",
+      "action": "The officers chat. Then, faintly, the heartbeat returns.",
+      "cast": [
+        "NARRATOR"
+      ],
+      "seconds": 7.5,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. CLOSE-UP. Old Man'S Bedroom, interior, day. The officers chat. Then, faintly, the heartbeat returns."
+    },
+    {
+      "id": "4.4",
+      "scene": 4,
+      "heading": "INT. OLD MAN'S BEDROOM - DAY",
+      "shot": "OVER-THE-SHOULDER shot",
+      "action": "Sweat beads on his face. The heartbeat swells until the whole room seems to pound (VFX: walls pulse with the sound).",
+      "cast": [
+        "NARRATOR"
+      ],
+      "seconds": 7.5,
+      "prompt": "cinematic film storyboard panel, graphite pencil sketch with grey wash, clear staging, widescreen 16:9 composition, no text, no captions. OVER-THE-SHOULDER shot. Old Man'S Bedroom, interior, day. Sweat beads on his face. The heartbeat swells until the whole room seems to pound (VFX: walls pulse with the sound)."
+    }
+  ]
+}
