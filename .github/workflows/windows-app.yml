@@ -98,4 +98,11 @@ jobs:
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create ${{ github.ref_name }} dist/ProductionToolkit-Setup.exe --title "Production Toolkit ${{ github.ref_name }}" --notes "Download ProductionToolkit-Setup.exe and double-click it. See INSTALL.md."
+        shell: bash
+        run: |
+          # The release may already exist (made on the GitHub website): then just attach the installer.
+          if gh release view "${{ github.ref_name }}" > /dev/null 2>&1; then
+            gh release upload "${{ github.ref_name }}" dist/ProductionToolkit-Setup.exe --clobber
+          else
+            gh release create ${{ github.ref_name }} dist/ProductionToolkit-Setup.exe --title "Production Toolkit ${{ github.ref_name }}" --notes "Download ProductionToolkit-Setup.exe and double-click it. See INSTALL.md."
+          fi

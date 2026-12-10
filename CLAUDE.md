@@ -15,8 +15,11 @@ Storyboards still work but are not offered; leave them be.
 **Windows app (Production Toolkit)**: `toolkit/gui.py` (window, two tabs), `toolkit/job.py`
 (whole subtitle job), `toolkit/review.py` (Claude subtitle review via API),
 `toolkit/script_job.py` (breakdown + Claude check, schedule, DOOD, xlsx, coverage).
-To release: bump nothing, just push a tag `vX.Y.Z`; the windows-app workflow builds,
-self-tests both tabs and attaches `ProductionToolkit-Setup.exe` to a release.
+To release: a tag `vX.Y.Z` starts the windows-app workflow, which builds, self-tests both
+tabs and attaches `ProductionToolkit-Setup.exe` to the release. Cloud sessions cannot push
+tags or create releases, so give riq the prefilled link
+`https://github.com/tariqshakir9-maker/production-toolkit/releases/new?tag=vX.Y.Z&target=main&title=Production+Toolkit+vX.Y.Z`
+(one click on Publish release); the installer appears on it about 10 minutes later.
 
 **Subtitles from a video** (the main job)
 1. `python -m toolkit subs-from-video input/<video> -l <lang> -o output/<job>` (add
