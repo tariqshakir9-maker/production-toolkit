@@ -1,0 +1,126 @@
+"""The app's look: colours, fonts and the logo (drawn with Pillow, so no image files to ship)."""
+from __future__ import annotations
+
+from pathlib import Path
+
+# Dark editing-suite palette (the Sun Valley dark theme underneath, with our own surfaces)
+BG = "#1c1c1c"        # window (the Sun Valley dark background)
+SIDEBAR = "#0d0e10"   # navigation rail
+CARD = "#1d1f23"      # panels
+CARD_EDGE = "#2b2e34"
+INK = "#f2f2f2"
+MUTE = "#9aa0a8"
+ACCENT = "#ff5a3c"    # tally-light red-orange: the brand colour
+ACCENT_2 = "#ffb02e"  # warm amber for the gradient
+GOOD = "#3ecf8e"
+WARN = "#ffb02e"
+LOG_BG = "#0b0c0e"
+
+
+def logo(size: int = 256):
+    """A rounded tile with a film frame and two subtitle lines: pictures plus words."""
+    from PIL import Image, ImageDraw
+
+    s = size * 4  # draw big, then shrink for smooth edges
+    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    a, b = _rgb(ACCENT), _rgb(ACCENT_2)
+    ramp = Image.linear_gradient("L").rotate(45, expand=True, resample=Image.BILINEAR)
+    w = ramp.size[0]
+    ramp = ramp.crop(((w - 181) // 2, (w - 181) // 2, (w + 181) // 2, (w + 181) // 2)).resize((s, s))
+    grad = Image.composite(Image.new("RGBA", (s, s), b + (255,)), Image.new("RGBA", (s, s), a + (255,)), ramp)
+    mask = Image.new("L", (s, s), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, s - 1, s - 1), radius=int(s * 0.22), fill=255)
+    img.paste(grad, (0, 0), mask)
+    d = ImageDraw.Draw(img)
+    dark = _rgb(SIDEBAR) + (255,)
+    # film frame
+    m, top, bot = int(s * 0.2), int(s * 0.2), int(s * 0.58)
+    d.rounded_rectangle((m, top, s - m, bot), radius=int(s * 0.05), fill=dark)
+    hole = int(s * 0.035)
+    for i in range(5):
+        x = m + int((s - 2 * m) * (i + 0.5) / 5) - hole // 2
+        for y in (top + int(s * 0.04), bot - int(s * 0.04) - hole):
+            d.rounded_rectangle((x, y, x + hole, y + hole), radius=hole // 4, fill=a + (255,))
+    # play triangle in the frame
+    cx, cy, r = s // 2, (top + bot) // 2, int(s * 0.07)
+    d.polygon([(cx - r * 0.8, cy - r), (cx - r * 0.8, cy + r), (cx + r, cy)], fill=(255, 255, 255, 255))
+    # two subtitle lines
+    lh = int(s * 0.055)
+    d.rounded_rectangle((int(s * 0.24), int(s * 0.66), int(s * 0.76), int(s * 0.66) + lh), radius=lh // 2,
+                        fill=dark)
+    d.rounded_rectangle((int(s * 0.32), int(s * 0.76), int(s * 0.68), int(s * 0.76) + lh), radius=lh // 2,
+                        fill=dark)
+    return img.resize((size, size), Image.LANCZOS)
+
+
+def themed_sv_ttk(cache_dir: Path) -> Path | None:
+    """A copy of the Sun Valley theme with its blue accent turned into the brand colour.
+
+    Returns the path of the theme's sv.tcl (or None if sv_ttk is missing). The copy is
+    made once per theme version and reused."""
+    import importlib.util
+    try:
+        from PIL import Image
+        spec = importlib.util.find_spec("sv_ttk")
+    except ImportError:
+        return None
+    if not spec or not spec.submodule_search_locations:
+        return None
+    src = Path(list(spec.submodule_search_locations)[0])
+    if not (src / "sv.tcl").is_file():
+        return None
+    try:
+        from importlib.metadata import version
+        ver = version("sv-ttk")
+    except Exception:
+        ver = "x"
+    dst = Path(cache_dir) / f"theme-{ver}-{ACCENT.lstrip('#')}"
+    if (dst / "sv.tcl").is_file():
+        return dst / "sv.tcl"
+    import shutil
+    tmp = dst.with_name(dst.name + ".tmp")
+    shutil.rmtree(tmp, ignore_errors=True)
+    shutil.copytree(src, tmp, ignore=shutil.ignore_patterns("__pycache__", "*.py", "py.typed"))
+    sheet = tmp / "theme" / "spritesheet_dark.png"
+    img = Image.open(sheet).convert("RGBA")
+    alpha = img.getchannel("A")
+    h, sat, val = img.convert("RGB").convert("HSV").split()
+    target = round(_hue(ACCENT) * 255)
+    blue = Image.eval(h, lambda x: 255 if 120 <= x <= 170 else 0)
+    vivid = Image.eval(sat, lambda x: 255 if x > 60 else 0)
+    mask = Image.composite(blue, Image.new("L", img.size, 0), vivid)
+    h = Image.composite(Image.new("L", img.size, target), h, mask)
+    sat = Image.composite(Image.eval(sat, lambda x: min(255, int(x * 1.15))), sat, mask)
+    out = Image.merge("HSV", (h, sat, val)).convert("RGB").convert("RGBA")
+    out.putalpha(alpha)
+    out.save(sheet)
+    tcl = tmp / "theme" / "dark.tcl"
+    tcl.write_text(tcl.read_text(encoding="utf-8").replace("#57c8ff", ACCENT).replace("#2f60d8", "#b8361f"),
+                   encoding="utf-8")
+    shutil.rmtree(dst, ignore_errors=True)
+    tmp.rename(dst)
+    return dst / "sv.tcl"
+
+
+def _hue(hexcol: str) -> float:
+    import colorsys
+    r, g, b = (c / 255 for c in _rgb(hexcol))
+    return colorsys.rgb_to_hsv(r, g, b)[0]
+
+
+def save_icon(path: str | Path) -> Path:
+    """Windows .ico with every size the shell asks for (used by the build)."""
+    path = Path(path)
+    logo(256).save(path, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    return path
+
+
+def _rgb(h: str) -> tuple[int, int, int]:
+    h = h.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))  # type: ignore[return-value]
+
+
+if __name__ == "__main__":
+    import sys
+
+    save_icon(sys.argv[1] if len(sys.argv) > 1 else "icon.ico")

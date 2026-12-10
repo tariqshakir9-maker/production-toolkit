@@ -6,3 +6,5 @@ __pycache__/
 input/
 output/
 *.placeholder
+toolkit/_version.py
+app/icon.ico
