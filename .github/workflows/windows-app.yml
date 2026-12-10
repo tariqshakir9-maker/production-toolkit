@@ -33,7 +33,7 @@ jobs:
         run: PATH="$PWD/ffmpeg_bin:$PATH" python -m pytest -q
       - name: Build the app
         run: >
-          pyinstaller app/subtitle_maker.py --name SubtitleMaker --windowed --noconfirm
+          pyinstaller app/subtitle_maker.py --name SubtitleMaker --console --hide-console hide-early --noconfirm
           --add-binary "ffmpeg_bin/ffmpeg.exe;ffmpeg" --add-binary "ffmpeg_bin/ffprobe.exe;ffmpeg"
           --add-data "ffmpeg_bin/FFMPEG-LICENSE.txt;ffmpeg"
           --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers
@@ -42,16 +42,18 @@ jobs:
           --hidden-import toolkit.job --hidden-import toolkit.review --hidden-import toolkit.media
           --hidden-import toolkit.autosub
       - name: Self-test the built app on a spoken clip
+        timeout-minutes: 25
         shell: pwsh
         run: |
           $env:PATH = "$PWD\ffmpeg_bin;$env:PATH"
           ./app/make_test_clip.ps1 -Out test_clip.mp4
           Remove-Item Env:PATH -ErrorAction SilentlyContinue; $env:PATH = "C:\Windows\System32;C:\Windows"
-          $p = Start-Process -FilePath dist\SubtitleMaker\SubtitleMaker.exe -ArgumentList "--selftest","test_clip.mp4","selftest_out","selftest_log.txt" -Wait -PassThru
-          Get-Content selftest_log.txt
+          & dist\SubtitleMaker\SubtitleMaker.exe --selftest test_clip.mp4 selftest_out selftest_log.txt 2>&1 | Out-Host
+          $code = $LASTEXITCODE
+          Get-Content selftest_log.txt -ErrorAction SilentlyContinue
           Get-ChildItem -Recurse selftest_out | Select-Object FullName, Length
-          Get-Content selftest_out\test_clip\test_clip.en.srt
-          if ($p.ExitCode -ne 0) { exit 1 }
+          Get-Content selftest_out\test_clip\test_clip.en.srt -ErrorAction SilentlyContinue
+          if ($code -ne 0) { exit 1 }
       - name: Screenshot of the window
         shell: pwsh
         run: |
@@ -69,6 +71,7 @@ jobs:
           choco install innosetup -y --no-progress
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" app\installer.iss
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: SubtitleMaker-${{ env.APP_VERSION }}
           path: |
