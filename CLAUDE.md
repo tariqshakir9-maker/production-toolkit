@@ -75,4 +75,12 @@ self-tests both tabs and attaches `ProductionToolkit-Setup.exe` to a release.
    about 2.5 US cents per 16:9 panel; check fal.ai pricing for video models).
 3. `animatic`, `previs --ids ...`, `assemble` as needed.
 
+**Learning (so the app needs Claude less over time)**
+`toolkit/learning.py` turns corrections into lessons; `toolkit/claude_api.py` picks the engine
+(Claude, local Ollama model, or none). After every job you correct in a chat session, teach the
+shipped lessons and commit `toolkit/lessons/claude.json` so the next release knows them:
+- breakdown: `python -m toolkit learn-breakdown input/<script> output/<job>/breakdown/breakdown.json --into toolkit/lessons/claude.json`
+- subtitles: `python -m toolkit learn-subs <machine draft srt> <final srt> -l <lang> --job <name> --into toolkit/lessons/claude.json`
+Never teach from copyrighted test scripts' text beyond these lessons (they hold short item names only).
+
 Always run `python -m pytest -q` after changing code.

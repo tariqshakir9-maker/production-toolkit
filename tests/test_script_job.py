@@ -61,7 +61,7 @@ def test_job_with_claude(tmp_path, monkeypatch):
     data = json.loads((out / "working files" / "breakdown" / "breakdown.json").read_text())
     assert all(sc["elements"]["props"] == ["Torch"] and "bogus" not in sc["elements"] for sc in data["scenes"])
     assert all(sc["synopsis"].endswith("happens.") and not sc["flags"] for sc in data["scenes"])
-    assert "Scene 1: added torch" in (out / "Breakdown review notes.txt").read_text()
+    assert "Scene 1: added torch" in (out / "Breakdown notes.txt").read_text()
     cov = (out / "Coverage.html").read_text()
     assert "CONSIDER" in cov and "Script by the numbers" in cov
     assert any("story analyst" in c for c in calls)

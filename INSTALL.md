@@ -37,6 +37,23 @@ A folder named after the video with:
 Watch the final file once before it goes to a client. The machine can mishear words
 shouted over music or action, and Claude cannot hear the audio.
 
+## Thinking engine and learning
+At the bottom of the window, **Thinking engine** chooses who does the reviewing and writing:
+- **Claude** (best): needs the Claude API key. A feature script or an episode usually costs well
+  under a few dollars.
+- **Local model on this computer** (free, works offline): install the free **Ollama** program
+  (click *Get Ollama*), open it once, then press Start. The first run downloads the model
+  (about 5 GB). It is weaker than Claude and slow without a graphics card, so check its work.
+- **None**: the machine drafts only.
+
+**The app learns.** Every time Claude corrects a breakdown or a subtitle draft, the app saves
+what was wrong and fixes it by itself next time, whatever engine you choose. You can teach it
+too: correct the *Breakdown* tab of a results Excel file, then click **Teach from my
+corrections...** on the Scripts tab and choose that results folder. A lesson is only used once
+it has been seen at least twice, so one odd correction never changes later jobs. Lessons are
+kept in `%APPDATA%\ProductionToolkit\lessons`, and each new version of the app ships with
+the lessons Claude has learned on our own jobs.
+
 ## Script breakdown, schedule and coverage
 1. Open the **Script breakdown, schedule & coverage** tab.
 2. **Script**: click *Choose...* and pick the screenplay: PDF, Final Draft (`.fdx`), Fountain or text.
@@ -44,11 +61,10 @@ shouted over music or action, and Claude cannot hear the audio.
    the coverage, or both.
 4. **Pages per shoot day**: TV drama is usually 5 to 8, feature films 2 to 4. Use the
    client's number if they gave one. **Locations per day** limits company moves (3 is normal).
-5. **Claude API key** (same box as for subtitles): with it, Claude checks the breakdown
-   scene by scene against the script and writes the coverage. Without it you get the
-   machine breakdown and the script's numbers only. A feature script usually costs well
-   under a few dollars.
-6. Click **Start**. Without a key it takes seconds; with a key, a few minutes.
+5. **Thinking engine**: Claude or the local model checks the breakdown scene by scene against
+   the script and writes the coverage. With *None* you get the machine breakdown (plus learned
+   lessons) and the script's numbers only.
+6. Click **Start**. With no engine it takes seconds; with Claude, a few minutes.
 
 You get a folder named after the script with:
 - **Breakdown and schedule.xlsx** for Excel: the coloured stripboard / shooting schedule,
@@ -57,7 +73,7 @@ You get a folder named after the script with:
 - **Breakdown and schedule.html**: the same as a printable page, with a sheet per scene;
 - **Coverage.html** (with a key): logline, synopsis, comments, grades and a
   PASS / CONSIDER / RECOMMEND verdict, plus the script's numbers;
-- **Breakdown review notes.txt** (with a key): what Claude corrected;
+- **Breakdown notes.txt**: what Claude corrected and which learned lessons were applied;
 - **READ ME FIRST.txt**.
 
 The schedule is a first draft for the 1st AD: it does not know actor availability,

@@ -38,12 +38,19 @@ def run_job(video: str, out_root: str, source_lang: str | None = None, targets: 
             sdh: bool = False, kids: bool = False, cast: str = "", log: Log = print,
             model: str | None = None) -> dict:
     """Run everything for one video. Returns a summary with the delivered files."""
-    use_claude = bool(os.environ.get("ANTHROPIC_API_KEY"))
+    from . import claude_api
+    from .learning import Lessons, apply_subtitles, learn_subtitles
+
+    eng = claude_api.engine()
+    use_claude = bool(eng)
+    if eng == "local":
+        claude_api.prepare_local(log)
     name = Path(video).stem
     out = Path(out_root) / name
     work = out / "working files"
     work.mkdir(parents=True, exist_ok=True)
-    summary: dict = {"video": video, "folder": str(out), "languages": {}, "reviewed": use_claude, "problems": 0}
+    summary: dict = {"video": video, "folder": str(out), "languages": {}, "reviewed": use_claude, "problems": 0,
+                     "engine": eng}
 
     log("Listening to the soundtrack and finding shot changes (this is the slow part)...")
     r = autosub.make_subtitles(video, source_lang, str(work / "draft"), sdh=False, kids=kids, model=model)
@@ -65,16 +72,37 @@ def run_job(video: str, out_root: str, source_lang: str | None = None, targets: 
         files = autosub.export_all(st.load_subs(str(srt)), out / f"{name}.{tag}", code, fps)
         summary["languages"][tag] = {k: str(v) for k, v in files.items()}
 
+    # --- lessons: words the speech model is known to mishear, learned from earlier reviews
+    lessons = Lessons.load()
+    subs = st.load_subs(str(draft))
+    events = sorted([e for e in subs if not e.is_comment], key=lambda e: e.start)
+    fixed, learned = apply_subtitles(lessons, lang, [e.text for e in events])
+    if learned:
+        for e, t in zip(events, fixed):
+            e.text = t
+        draft = work / "draft" / f"{draft.stem}.learned.srt"
+        subs.save(str(draft), encoding="utf-8")
+        (out / f"Learned fixes ({lang}).txt").write_text("\n".join(learned) + "\n", encoding="utf-8")
+        log(f"  Fixed {len(learned)} line(s) with lessons learned from earlier reviews.")
+    summary["lessons_applied"] = len(learned)
+
     # --- source language
     src = draft
     if use_claude:
-        log("Claude is reviewing every line (mishearings, names, punctuation, two speakers)...")
+        who = claude_api.engine_name()
+        log(f"{who[0].upper() + who[1:]} is reviewing every line (mishearings, names, punctuation, "
+            f"two speakers)...")
         from .review import review_with_claude, write_notes
         src, changes = review_with_claude(str(draft), str(work / f"{name}.{lang}.reviewed.srt"), lang,
                                           str(review_json), cast, kids)
         write_notes(changes, r["unsure"], out / f"Review notes ({lang}).md", rules["name"])
         guesses = sum(c["guess"] for c in changes)
         log(f"  {len(changes)} line(s) corrected; {guesses} of them are guesses to check by ear.")
+        if eng == "claude":  # learn from Claude only: the local model is the student
+            from .learning import pair_by_time
+            n = learn_subtitles(lessons, lang, pair_by_time(_timed(draft), _timed(src)), name)
+            lessons.save()
+            log(f"  Learned from {n} correction(s) for next time.")
     final, left = _qc_until_pass(src, lang, fps, shots, work, kids, False, log, use_claude, cast)
     summary["problems"] += left
     finish(final, lang)
@@ -102,7 +130,7 @@ def run_job(video: str, out_root: str, source_lang: str | None = None, targets: 
             continue
         name_t = st.rules_for(code)["name"]
         if not use_claude:
-            log(f"{name_t}: skipped (translation needs a Claude API key).")
+            log(f"{name_t}: skipped (translation needs Claude or the local model).")
             continue
         log(f"Translating into {name_t}...")
         ws = st.export_for_translation(str(final), code, str(work / f"{code}.worksheet.json"), kids)
@@ -123,6 +151,11 @@ def run_job(video: str, out_root: str, source_lang: str | None = None, targets: 
     return summary
 
 
+def _timed(path: Path) -> list[tuple[int, int, str]]:
+    return [(e.start, e.end, e.text) for e in sorted(st.load_subs(str(path)), key=lambda e: e.start)
+            if not e.is_comment]
+
+
 def _write_readme(out: Path, summary: dict, lang_name: str, unsure: int) -> None:
     langs = ", ".join(summary["languages"]) or "none"
     text = [
@@ -133,13 +166,19 @@ def _write_readme(out: Path, summary: dict, lang_name: str, unsure: int) -> None
         ("All files pass the timed-text checks." if not summary["problems"] else
          f"{summary['problems']} line(s) still break a rule: see the QC report files."), "",
     ]
-    if summary["reviewed"]:
+    if summary.get("engine") == "local":
+        text += ["The LOCAL MODEL on this computer reviewed the text (not Claude): it is weaker, so have",
+                 "the file checked. See 'Review notes'; lines marked 'listen' are guesses."]
+    elif summary["reviewed"]:
         text += ["Claude reviewed and corrected the text. See 'Review notes' for every change; lines marked",
                  "'listen' are guesses and should be checked against the video."]
     else:
-        text += ["This is the MACHINE DRAFT: no Claude review was done (no API key was entered).",
+        text += ["This is the MACHINE DRAFT: no review was done (no thinking engine was chosen).",
                  f"About 1 word in 15 to 20 may be misheard; {unsure} uncertain word(s) are listed in",
                  "'working files/draft/review.json'. Send the draft for review before delivery."]
+    if summary.get("lessons_applied"):
+        text += [f"{summary['lessons_applied']} line(s) were fixed with lessons the app learned from earlier "
+                 "reviews (see 'Learned fixes')."]
     text += ["", "A person should watch the final file once before it goes to air.", "",
              "The 'working files' folder holds the transcript, shot changes and drafts."]
     (out / "READ ME FIRST.txt").write_text("\n".join(text) + "\n", encoding="utf-8")

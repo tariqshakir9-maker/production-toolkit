@@ -40,6 +40,7 @@ jobs:
           --collect-all av --collect-all onnxruntime --collect-all scenedetect --collect-all cv2
           --collect-all pysubs2 --collect-all huggingface_hub --collect-all anthropic
           --collect-all screenplain --collect-all pypdf --collect-all openpyxl --collect-all markdown
+          --add-data "toolkit/lessons;toolkit/lessons"
           --paths . --collect-submodules toolkit
       - name: Self-test the built app on a spoken clip
         timeout-minutes: 25

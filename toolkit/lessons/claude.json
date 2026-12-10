@@ -1,0 +1,436 @@
+{
+ "breakdown": {
+  "drop": {
+   "background|two uniformed officers": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "background|a crowd of reporters": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "props|vulture eye": {
+    "n": 1,
+    "scripts": [
+     "tell_tale_heart"
+    ]
+   },
+   "animals|deathwatch beetle": {
+    "n": 1,
+    "scripts": [
+     "tell_tale_heart"
+    ]
+   }
+  },
+  "keep": {
+   "cast|maya": {
+    "n": 10,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "cast|officer brannigan": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "vehicles|fishing boat": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "props|torch": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "props|police tape": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "props|compass": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "cast|rosie": {
+    "n": 3,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "props|photo": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "wardrobe|apron": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "cast|o'neill": {
+    "n": 5,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "props|whiteboard": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "wardrobe|suit": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "animals|skipper (collie)": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "props|tarpaulin": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "vehicles|boat": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "cast|voice": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "props|bolt cutters": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "props|satellite phone": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "vehicles|black suv": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "vehicles|car": {
+    "n": 2,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "vehicles|suv": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "props|wooden barrier": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "cast|guard #2": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "props|floor safe": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "weapons|shotgun": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "background|a dozen police officers": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "animals|gulls": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ]
+   },
+   "cast|old man": {
+    "n": 1,
+    "scripts": [
+     "tell_tale_heart"
+    ]
+   },
+   "cast|narrator": {
+    "n": 3,
+    "scripts": [
+     "tell_tale_heart"
+    ]
+   },
+   "props|lantern": {
+    "n": 1,
+    "scripts": [
+     "tell_tale_heart"
+    ]
+   },
+   "props|mattress": {
+    "n": 1,
+    "scripts": [
+     "tell_tale_heart"
+    ]
+   },
+   "props|floorboards": {
+    "n": 1,
+    "scripts": [
+     "tell_tale_heart"
+    ]
+   },
+   "weapons|crowbar": {
+    "n": 1,
+    "scripts": [
+     "tell_tale_heart"
+    ]
+   },
+   "cast|police officer #1": {
+    "n": 1,
+    "scripts": [
+     "tell_tale_heart"
+    ]
+   },
+   "background|three police officers": {
+    "n": 1,
+    "scripts": [
+     "tell_tale_heart"
+    ]
+   },
+   "props|oil lamps": {
+    "n": 1,
+    "scripts": [
+     "tell_tale_heart"
+    ]
+   },
+   "wardrobe|1840s": {
+    "n": 1,
+    "scripts": [
+     "tell_tale_heart"
+    ]
+   },
+   "wardrobe|greatcoats": {
+    "n": 1,
+    "scripts": [
+     "tell_tale_heart"
+    ]
+   },
+   "props|chairs": {
+    "n": 1,
+    "scripts": [
+     "tell_tale_heart"
+    ]
+   }
+  },
+  "move": {},
+  "add": {
+   "props|coffees": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ],
+    "item": "Coffees (2)"
+   },
+   "props|chairs stacked on tables": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ],
+    "item": "Chairs stacked on tables"
+   },
+   "sfx|fogged windows": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ],
+    "item": "Fogged windows"
+   },
+   "props|waterproof case, padlocked": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ],
+    "item": "Waterproof case, padlocked (heavy)"
+   },
+   "props|padlock": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ],
+    "item": "Padlock (breakaway, several)"
+   },
+   "props|cash in plastic": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ],
+    "item": "Cash in plastic (prop money)"
+   },
+   "props|charts": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ],
+    "item": "Nautical charts"
+   },
+   "props|grapes": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ],
+    "item": "Grapes"
+   },
+   "props|monitors": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ],
+    "item": "Hospital monitors (practical)"
+   },
+   "props|banknotes": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ],
+    "item": "Banknotes"
+   },
+   "props|holdall": {
+    "n": 2,
+    "scripts": [
+     "low_tide"
+    ],
+    "item": "Holdall"
+   },
+   "props|compass": {
+    "n": 1,
+    "scripts": [
+     "low_tide"
+    ],
+    "item": "Brass compass (hero, needle settles)"
+   },
+   "props|rag": {
+    "n": 1,
+    "scripts": [
+     "tell_tale_heart"
+    ],
+    "item": "Rag"
+   },
+   "background|officers": {
+    "n": 1,
+    "scripts": [
+     "tell_tale_heart"
+    ],
+    "item": "Two police officers (non-speaking)"
+   }
+  }
+ },
+ "subtitles": {
+  "en": {
+   "i'm having": {
+    "n": 1,
+    "to": "i have",
+    "kept": 0,
+    "jobs": [
+     "tears_of_steel"
+    ]
+   },
+   "should it": {
+    "n": 1,
+    "to": "shouldn't",
+    "kept": 0,
+    "jobs": [
+     "tears_of_steel"
+    ]
+   },
+   "overriding": {
+    "n": 1,
+    "to": "overwrite in",
+    "kept": 0,
+    "jobs": [
+     "tears_of_steel"
+    ]
+   },
+   "there's": {
+    "n": 1,
+    "to": "that's",
+    "kept": 1,
+    "jobs": [
+     "tears_of_steel"
+    ]
+   },
+   "it": {
+    "n": 1,
+    "to": "you",
+    "kept": 6,
+    "jobs": [
+     "tears_of_steel"
+    ]
+   },
+   "adlib": {
+    "n": 1,
+    "to": "ad-lib",
+    "kept": 0,
+    "jobs": [
+     "tears_of_steel"
+    ]
+   },
+   "overrated": {
+    "n": 1,
+    "to": "overwrite",
+    "kept": 0,
+    "jobs": [
+     "tears_of_steel"
+    ]
+   },
+   "override": {
+    "n": 1,
+    "to": "overwrite",
+    "kept": 0,
+    "jobs": [
+     "tears_of_steel"
+    ]
+   }
+  }
+ },
+ "jobs": 2
+}

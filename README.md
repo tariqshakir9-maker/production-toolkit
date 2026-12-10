@@ -16,7 +16,9 @@ and translations that fit the same timing.
 **Windows app:** *Production Toolkit* does the whole job in a window. Subtitles tab:
 pick a video, tick languages, press Start. Scripts tab: pick a screenplay and get the
 breakdown, stripboard, draft shooting schedule, Day Out of Days (Excel and a printable
-page) and coverage. Download `ProductionToolkit-Setup.exe` from the latest
+page) and coverage. The thinking steps run on Claude, on a free local model (Ollama), or not at
+all, and the app learns from every correction so it relies on Claude less over time.
+Download `ProductionToolkit-Setup.exe` from the latest
 GitHub release; see [INSTALL.md](INSTALL.md). The installer is built and tested on
 a real Windows machine by `.github/workflows/windows-app.yml` (push a `v*` tag to
 publish a new version).

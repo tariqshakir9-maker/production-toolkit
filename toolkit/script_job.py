@@ -112,15 +112,25 @@ td,th{{border:1px solid #bbb;padding:5px 10px;text-align:left}} th{{background:#
 </head><body>{body}</body></html>"""
 
 
+def scene_texts(sp: Screenplay, scenes: list[bd.SceneBreakdown]) -> dict[str, str]:
+    by_number = {sc.number: f"{sc.heading}\n{sc.text}" for sc in sp.scenes}
+    return {s.label: by_number.get(s.number, s.heading) for s in scenes}
+
+
 def run_script_job(script: str, out_root: str, pages_per_day: float = 5, locations_per_day: int = 3,
                    do_breakdown: bool = True, do_coverage: bool = True, log: Log = print,
-                   model: str | None = None) -> dict:
-    use_claude = bool(os.environ.get("ANTHROPIC_API_KEY"))
+                   model: str | None = None, learn: bool = True) -> dict:
+    from . import claude_api
+    from .learning import Lessons, apply_breakdown, learn_breakdown
+
+    eng = claude_api.engine()
+    if eng == "local":
+        claude_api.prepare_local(log)
     name = Path(script).stem
     out = Path(out_root) / name
     work = out / "working files"
     work.mkdir(parents=True, exist_ok=True)
-    summary: dict = {"script": script, "folder": str(out), "reviewed": use_claude, "files": {}}
+    summary: dict = {"script": script, "folder": str(out), "engine": eng, "reviewed": bool(eng), "files": {}}
 
     log("Reading the script...")
     sp = load(script)
@@ -131,15 +141,38 @@ def run_script_job(script: str, out_root: str, pages_per_day: float = 5, locatio
     if do_breakdown:
         log("Breaking down every scene (cast, props, wardrobe, effects, vehicles...)...")
         scenes = bd.break_down(sp)
-        if use_claude:
-            log("Claude is checking the breakdown against the script, scene by scene...")
-            changes = review_breakdown_with_claude(sp, scenes, model=model, log=log)
-            notes = ["BREAKDOWN REVIEW NOTES", "",
-                     "Claude read every scene and corrected the machine breakdown. What changed:", ""]
+        texts = scene_texts(sp, scenes)
+        lessons = Lessons.load()
+        applied = apply_breakdown(lessons, texts, scenes) if learn else []
+        summary["lessons_applied"] = len(applied)
+        if applied:
+            log(f"  Applied {len(applied)} lesson(s) learned from earlier corrections.")
+        bd_dir = work / "breakdown"
+        bd_dir.mkdir(parents=True, exist_ok=True)
+        # What the machine made: kept so later corrections (by Claude or a person) can be learned from.
+        (bd_dir / "machine_draft.json").write_text(json.dumps(bd.to_json(sp.title, scenes), indent=1),
+                                                   encoding="utf-8")
+        (bd_dir / "scene_texts.json").write_text(json.dumps(texts, indent=1, ensure_ascii=False),
+                                                 encoding="utf-8")
+        notes = ["BREAKDOWN NOTES", ""]
+        if applied:
+            notes += ["Lessons the app learned from earlier corrections and applied by itself:", ""] + applied + [""]
+        if eng:
+            log(f"Checking the breakdown against the script with {claude_api.engine_name()}, scene by scene...")
+            draft = [bd.SceneBreakdown(**json.loads(json.dumps(x.__dict__))) for x in scenes]
+            changes = review_breakdown_with_claude(sp, scenes, batch=4 if eng == "local" else 12,
+                                                   model=model, log=log)
+            notes += [f"{claude_api.engine_name()[0].upper() + claude_api.engine_name()[1:]} read every scene "
+                      "and corrected the breakdown. What changed:", ""]
             notes += [f"Scene {c['scene']}: {c['changed']}" for c in changes] or ["Nothing needed changing."]
-            (out / "Breakdown review notes.txt").write_text("\n".join(notes) + "\n", encoding="utf-8")
             log(f"  {len(changes)} scene(s) corrected.")
-        paths = bd.render(sp.title, scenes, work / "breakdown", pages_per_day, locations_per_day)
+            if learn and eng == "claude":  # learn from Claude only: the local model is the student
+                n = learn_breakdown(lessons, name, texts, draft, scenes)
+                lessons.save()
+                log(f"  Learned from {n} correction(s); the app now knows {lessons.count()} trusted lesson(s).")
+        if len(notes) > 2:
+            (out / "Breakdown notes.txt").write_text("\n".join(notes) + "\n", encoding="utf-8")
+        paths = bd.render(sp.title, scenes, bd_dir, pages_per_day, locations_per_day)
         days = bd.draft_schedule(scenes, int(pages_per_day * 8), locations_per_day)
         summary.update(shoot_days=len(days), cast=len(bd.cast_ids(scenes)))
         if "xlsx" in paths:
@@ -149,15 +182,19 @@ def run_script_job(script: str, out_root: str, pages_per_day: float = 5, locatio
         log(f"Draft schedule: {len(days)} shoot day(s) at up to {pages_per_day:g} pages a day.")
 
     if do_coverage:
-        log("Coverage: working out the numbers" + (" and Claude is reading the whole script "
-                                                    "(a few minutes)..." if use_claude else "..."))
-        paths = cov.run(script, str(work / "coverage"), use_api=use_claude, model=model)
+        log("Coverage: working out the numbers" + (f" and {claude_api.engine_name()} is reading the whole "
+                                                    "script (a few minutes)..." if eng else "..."))
+        paths = cov.run(script, str(work / "coverage"), use_api=bool(eng), model=model,
+                        script_first=eng == "local")
         if "report" in paths:
             md = paths["report"].read_text(encoding="utf-8")
             if "Script by the numbers" not in md:
                 md += "\n\n" + cov.stats_markdown(st) + "\n"
+            if eng == "local":
+                md = ("> Written by a local model on this computer, not by Claude. Check it before "
+                      "sending it to a client.\n\n" + md)
             (out / "Coverage.html").write_text(markdown_to_html(md, f"Coverage: {sp.title}"), encoding="utf-8")
-            shutil.copy(paths["report"], out / "Coverage.md")
+            (out / "Coverage.md").write_text(md, encoding="utf-8")
             summary["files"]["coverage"] = str(out / "Coverage.html")
             log("Coverage written.")
         else:
@@ -165,12 +202,62 @@ def run_script_job(script: str, out_root: str, pages_per_day: float = 5, locatio
             (out / "Script numbers.html").write_text(markdown_to_html(md, f"Numbers: {sp.title}"),
                                                      encoding="utf-8")
             summary["files"]["numbers"] = str(out / "Script numbers.html")
-            log("Coverage report skipped (it needs a Claude API key); the script's numbers are saved.")
+            log("Coverage report skipped (it needs Claude or the local model); the script's numbers are saved.")
 
     _write_readme(out, summary, do_breakdown, do_coverage)
     (work / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     log("Done.")
     return summary
+
+
+def read_corrected_workbook(path: Path) -> dict[str, dict[str, list[str]]]:
+    """Scene label -> elements, from the Breakdown tab of a workbook a person corrected."""
+    from openpyxl import load_workbook
+
+    ws = load_workbook(path, read_only=True)["Breakdown"]
+    rows = list(ws.iter_rows(values_only=True))
+    labels = {v[0]: k for k, v in bd.CATEGORIES.items()}
+    head = [str(h or "") for h in rows[0]]
+    out = {}
+    for row in rows[1:]:
+        if row[0] is None:
+            continue
+        els = {}
+        for h, v in zip(head, row):
+            if h in labels and v:
+                items = [x.strip() for x in str(v).replace(";", "\n").splitlines() if x.strip()]
+                if items:
+                    els[labels[h]] = items
+        out[str(row[0]).strip()] = els
+    return out
+
+
+def teach_from_folder(folder: str, log: Log = print) -> int:
+    """A person corrected 'Breakdown and schedule.xlsx' in a results folder: learn from it."""
+    from .learning import Lessons, learn_breakdown
+
+    out = Path(folder)
+    if out.is_file():
+        out = out.parent
+    bd_dir = out / "working files" / "breakdown"
+    xlsx = out / "Breakdown and schedule.xlsx"
+    if not (xlsx.is_file() and (bd_dir / "machine_draft.json").is_file()):
+        raise FileNotFoundError("Choose a results folder made by this app (it has 'Breakdown and "
+                                "schedule.xlsx' and a 'working files' folder).")
+    title, draft = bd.from_json(json.loads((bd_dir / "machine_draft.json").read_text(encoding="utf-8")))
+    texts = json.loads((bd_dir / "scene_texts.json").read_text(encoding="utf-8"))
+    corrected = read_corrected_workbook(xlsx)
+    final = []
+    for s in draft:
+        f = bd.SceneBreakdown(**json.loads(json.dumps(s.__dict__)))
+        if s.label in corrected:
+            f.elements = corrected[s.label]
+        final.append(f)
+    lessons = Lessons.load()
+    n = learn_breakdown(lessons, out.name, texts, draft, final)
+    lessons.save()
+    log(f"Learned from {n} correction(s) in {xlsx.name}. The app now knows {lessons.count()} trusted lesson(s).")
+    return n
 
 
 def _write_readme(out: Path, s: dict, did_bd: bool, did_cov: bool) -> None:
@@ -183,13 +270,20 @@ def _write_readme(out: Path, s: dict, did_bd: bool, did_cov: bool) -> None:
               "Breakdown and schedule.html  - the same as a web page, with a breakdown sheet per scene.",
               f"                               {s.get('shoot_days', 0)} draft shoot days for "
               f"{s.get('cast', 0)} cast members.", ""]
-        if s["reviewed"]:
+        if s["engine"] == "claude":
             t += ["Claude checked every scene of the breakdown against the script; see",
-                  "'Breakdown review notes.txt' for what changed."]
+                  "'Breakdown notes.txt' for what changed. The app learned from those corrections."]
+        elif s["engine"] == "local":
+            t += ["The local model checked every scene against the script; see 'Breakdown notes.txt'.",
+                  "It is weaker than Claude: have the breakdown checked before it goes to a client."]
         else:
-            t += ["This breakdown is the MACHINE DRAFT (no Claude API key was entered). It finds most",
+            t += ["This breakdown is the MACHINE DRAFT (no thinking engine was used). It finds most",
                   "characters, locations and props written in CAPITALS, but it misses things the",
                   "script only implies and can flag words that are not real needs. Have it checked."]
+        if s.get("lessons_applied"):
+            t += [f"{s['lessons_applied']} lesson(s) learned from earlier corrections were applied by the app."]
+        t += ["If you correct the Breakdown tab of the Excel file, use 'Teach from my corrections'",
+              "in the app so it learns from you too."]
         t += ["The schedule is a first draft: it groups scenes by location, keeps day and night",
               "work apart and limits pages per day. The 1st AD adjusts it for actor availability,",
               "location access, weather cover and turnaround.", ""]
@@ -200,7 +294,7 @@ def _write_readme(out: Path, s: dict, did_bd: bool, did_cov: bool) -> None:
                   "                reading the whole script. Coverage.md is the same text for editing.", ""]
         else:
             t += ["Script numbers.html - length, scenes, locations and who carries the dialogue.",
-                  "The written coverage needs a Claude API key.", ""]
+                  "The written coverage needs Claude or the local model.", ""]
     t += ["The 'working files' folder holds CSV copies for scheduling software and the raw data."]
     (out / "READ ME FIRST.txt").write_text("\n".join(t) + "\n", encoding="utf-8")
 

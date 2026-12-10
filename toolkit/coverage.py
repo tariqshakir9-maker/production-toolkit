@@ -103,12 +103,21 @@ def stats_markdown(st: dict) -> str:
     return "\n".join(md)
 
 
-def brief(sp: Screenplay, st: dict) -> str:
-    """Everything Claude needs to write the coverage: instructions, numbers, the script text."""
+def brief(sp: Screenplay, st: dict, script_first: bool = False) -> str:
+    """Everything Claude needs to write the coverage: instructions, numbers, the script text.
+
+    ``script_first`` puts the instructions after the script, for local models whose
+    memory may cut off the start of a long prompt."""
     grade_rows = "\n".join(f"| {a} | | | | |" for a in GRADE_AREAS)
     template = REPORT_TEMPLATE.format(title=st["title"], pages=st["pages"], runtime=st["runtime_minutes"],
                                       grade_rows=grade_rows)
     script = "\n\n".join(f"{s.heading}\n{s.text}" for s in sp.scenes)
+    if script_first:
+        return ("---- SCRIPT ----\n" + script + "\n\n---- YOUR TASK ----\n"
+                "You are a senior story analyst writing coverage for a premium film/TV producer. Using the "
+                "script above, fill in the template below. Be specific: cite scenes and moments. Put a single X "
+                "in each grade row. Keep it honest: most scripts are a PASS. Reply with the filled template only."
+                "\n\n" + template + "\n" + stats_markdown(st))
     return (
         "You are a senior story analyst writing coverage for a premium film/TV producer. Read the full "
         "script below and fill in the template. Be specific: cite scenes and moments. Judge it against "
@@ -118,17 +127,19 @@ def brief(sp: Screenplay, st: dict) -> str:
         "\n\n---- SCRIPT ----\n" + script)
 
 
-def run(script_path: str, out_dir: str, use_api: bool | None = None, model: str | None = None) -> dict[str, Path]:
+def run(script_path: str, out_dir: str, use_api: bool | None = None, model: str | None = None,
+        script_first: bool = False) -> dict[str, Path]:
     sp = load(script_path)
     st = stats(sp)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     paths = {"stats": out / "coverage_stats.md", "brief": out / "coverage_brief.md"}
     paths["stats"].write_text(stats_markdown(st) + "\n", encoding="utf-8")
-    b = brief(sp, st)
+    b = brief(sp, st, script_first)
     paths["brief"].write_text(b, encoding="utf-8")
     if use_api is None:
-        use_api = bool(os.environ.get("ANTHROPIC_API_KEY"))
+        from .claude_api import engine
+        use_api = bool(engine())
     if use_api:
         from .claude_api import ask
 

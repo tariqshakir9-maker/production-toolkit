@@ -58,6 +58,14 @@ def open_folder(path: str) -> None:
         subprocess.run(["xdg-open", path], check=False)
 
 
+def lessons_known() -> int:
+    try:
+        from .learning import Lessons
+        return Lessons.load().count()
+    except Exception:  # never let the memory stop the window from opening
+        return 0
+
+
 def main() -> None:
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
@@ -70,7 +78,7 @@ def main() -> None:
 
     root = tk.Tk()
     root.title(APP_NAME)
-    root.minsize(680, 680)
+    root.minsize(720, 760)
     pad = {"padx": 10, "pady": 4}
     outer = ttk.Frame(root, padding=12)
     outer.pack(fill="both", expand=True)
@@ -161,6 +169,13 @@ def main() -> None:
     ttk.Label(sfrm, foreground="#5b5f66", wraplength=520, justify="left",
               text="TV drama usually shoots 5 to 8 pages a day; feature films 2 to 4. Use the client's "
                    "number if they gave one.").grid(row=r, column=1, columnspan=2, sticky="w", padx=10)
+    r += 1
+    teach_btn = ttk.Button(sfrm, text="Teach from my corrections...")
+    teach_btn.grid(row=r, column=0, sticky="w", padx=10, pady=(12, 4))
+    ttk.Label(sfrm, foreground="#5b5f66", wraplength=520, justify="left",
+              text="Fixed the Breakdown tab of a results Excel file? Choose that results folder and the app "
+                   "learns from your changes for next time.").grid(row=r, column=1, columnspan=2, sticky="w",
+                                                                   padx=10, pady=(12, 4))
 
     # ------------------------------------------------------------ shared
     key = tk.StringVar(value=settings.get("api_key", ""))
@@ -171,7 +186,19 @@ def main() -> None:
         if p:
             outdir.set(p)
 
+    engines = {"claude": "Claude (best results; needs an API key)",
+               "local": "Local model on this computer (free; needs the Ollama program)",
+               "none": "None (machine draft plus what the app has learned)"}
+    engine = tk.StringVar(value=engines.get(settings.get("engine") or ("claude" if key.get() else "none"),
+                                            engines["none"]))
     r = 1
+    ttk.Label(outer, text="Thinking engine").grid(row=r, column=0, sticky="w", **pad)
+    ttk.Combobox(outer, textvariable=engine, state="readonly", values=list(engines.values()), width=58).grid(
+        row=r, column=1, sticky="w", **pad)
+    olink = ttk.Label(outer, text="Get Ollama", foreground="#2a6fdb", cursor="hand2")
+    olink.grid(row=r, column=2, **pad)
+    olink.bind("<Button-1>", lambda e: webbrowser.open("https://ollama.com/download"))
+    r += 1
     ttk.Label(outer, text="Claude API key\n(optional)").grid(row=r, column=0, sticky="nw", **pad)
     ttk.Entry(outer, textvariable=key, show="•").grid(row=r, column=1, sticky="ew", **pad)
     link = ttk.Label(outer, text="Get a key", foreground="#2a6fdb", cursor="hand2")
@@ -179,8 +206,10 @@ def main() -> None:
     link.bind("<Button-1>", lambda e: webbrowser.open("https://console.anthropic.com/settings/keys"))
     r += 1
     ttk.Label(outer, foreground="#5b5f66", wraplength=520, justify="left",
-              text="With a key, Claude reviews every subtitle and translates, checks the breakdown "
-                   "scene by scene and writes the coverage. Without one you get the machine drafts."
+              text="The engine reviews every subtitle and translates, checks the breakdown scene by scene "
+                   "and writes the coverage. The app learns from every Claude review and from your own "
+                   "corrections, and applies those lessons by itself, with any engine or none. "
+                   f"Lessons it trusts so far: {lessons_known()}."
               ).grid(row=r, column=1, columnspan=2, sticky="w", padx=10)
     r += 1
     ttk.Label(outer, text="Save to").grid(row=r, column=0, sticky="w", **pad)
@@ -223,9 +252,13 @@ def main() -> None:
             pass
         root.after(200, pump)
 
+    def chosen_engine() -> str:
+        return next((k for k, v in engines.items() if v == engine.get()), "none")
+
     def work(job: Callable[[], dict], api_key: str) -> None:
         folder = ""
         try:
+            os.environ["TOOLKIT_ENGINE"] = chosen_engine()
             if api_key:
                 os.environ["ANTHROPIC_API_KEY"] = api_key
             else:
@@ -247,15 +280,18 @@ def main() -> None:
 
     def on_start():
         api_key = key.get().strip()
-        settings.update(outdir=outdir.get(), api_key=api_key)
+        settings.update(outdir=outdir.get(), api_key=api_key, engine=chosen_engine())
+        if chosen_engine() == "claude" and not api_key:
+            messagebox.showwarning(APP_NAME, "Claude needs an API key. Paste one in, or choose another engine.")
+            return
         if tabs.index("current") == 0:
             if not Path(video.get()).is_file():
                 messagebox.showwarning(APP_NAME, "Please choose a video file first.")
                 return
             targets = [c for c, v in tvars.items() if v.get()]
-            if targets and not api_key:
-                if not messagebox.askyesno(APP_NAME, "Translation needs a Claude API key. Continue without "
-                                                     "translations?"):
+            if targets and chosen_engine() == "none":
+                if not messagebox.askyesno(APP_NAME, "Translation needs Claude or the local model. Continue "
+                                                     "without translations?"):
                     return
             a = {"video": video.get(), "outdir": outdir.get(), "targets": targets, "sdh": sdh.get(),
                  "kids": kids.get(), "cast": cast.get("1.0", "end").strip(),
@@ -291,6 +327,20 @@ def main() -> None:
         log(first)
         threading.Thread(target=work, args=(job, api_key), daemon=True).start()
 
+    def on_teach():
+        folder = filedialog.askdirectory(title="Choose the results folder you corrected")
+        if not folder:
+            return
+
+        def job() -> dict:
+            from .script_job import teach_from_folder
+            teach_from_folder(folder, log)
+            return {"folder": folder}
+        start.configure(state="disabled")
+        bar.start(12)
+        threading.Thread(target=work, args=(job, key.get().strip()), daemon=True).start()
+
+    teach_btn.configure(command=on_teach)
     tabs.select(settings.get("tab", 0) if isinstance(settings.get("tab"), int) else 0)
     tabs.bind("<<NotebookTabChanged>>", lambda e: settings.update(tab=tabs.index("current")))
     start.configure(command=on_start)
@@ -325,7 +375,13 @@ def selftest_script(script: str, out: str, log_file: str) -> int:
             fh.write(m + "\n")
             fh.flush()
         try:
+            from .learning import Lessons
             from .script_job import run_script_job
+            lessons = Lessons.load()
+            log(f"Shipped lessons found: {len(lessons.all['breakdown']['add'])} breakdown, "
+                f"{len(lessons.all['subtitles'].get('en', {}))} subtitle")
+            if not lessons.all["breakdown"]["add"]:
+                raise RuntimeError("the shipped lessons are missing from the app")
             s = run_script_job(script, out, log=log)
             folder = Path(s["folder"])
             need = ["Breakdown and schedule.xlsx", "Breakdown and schedule.html", "READ ME FIRST.txt"]

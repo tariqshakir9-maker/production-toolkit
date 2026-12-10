@@ -102,6 +102,22 @@ def _main(argv: list[str] | None = None) -> int:
     p.add_argument("-o", "--out", required=True)
     p.add_argument("--audio")
 
+    p = sub.add_parser("learn-breakdown", help="Teach the app from a corrected breakdown.json")
+    p.add_argument("script")
+    p.add_argument("corrected", help="breakdown.json after Claude or a person fixed it")
+    p.add_argument("--into", help="Lessons file (default: this computer's lessons; "
+                                  "toolkit/lessons/claude.json ships them with the app)")
+
+    p = sub.add_parser("learn-subs", help="Teach the app from a corrected subtitle file")
+    p.add_argument("draft", help="The machine draft")
+    p.add_argument("corrected")
+    p.add_argument("-l", "--lang", required=True)
+    p.add_argument("--job", help="Name of the film or episode (default: the draft's file name)")
+    p.add_argument("--into")
+
+    p = sub.add_parser("lessons", help="Show what the app has learned")
+    p.add_argument("--into")
+
     a = ap.parse_args(argv)
 
     if a.cmd == "breakdown":
@@ -174,6 +190,28 @@ def _main(argv: list[str] | None = None) -> int:
             m = re.match(r"^(.*?):(\d+(?:\.\d+)?)$", it)
             items.append((m.group(1), float(m.group(2))) if m else (it, None))
         paths = {"video": storyboard.assemble(items, a.out, a.audio)}
+    elif a.cmd in ("learn-breakdown", "learn-subs", "lessons"):
+        import json
+        from . import learning
+        lessons = learning.Lessons.load(Path(a.into) if a.into else None)
+        if a.cmd == "learn-breakdown":
+            from . import breakdown, screenplay
+            from .script_job import scene_texts
+            sp = screenplay.load(a.script)
+            draft = breakdown.break_down(sp)
+            _, final = breakdown.from_json(json.loads(Path(a.corrected).read_text(encoding="utf-8")))
+            n = learning.learn_breakdown(lessons, Path(a.script).stem, scene_texts(sp, draft), draft, final)
+            print(f"Learned from {n} correction(s).")
+        elif a.cmd == "learn-subs":
+            from .job import _timed
+            pairs = learning.pair_by_time(_timed(Path(a.draft)), _timed(Path(a.corrected)))
+            n = learning.learn_subtitles(lessons, a.lang, pairs, a.job or Path(a.draft).name.split(".")[0])
+            print(f"Learned from {n} correction(s) in {len(pairs)} matched subtitle(s).")
+        if a.cmd != "lessons":
+            lessons.save()
+        print(f"Trusted lessons the app applies by itself: {lessons.count()} "
+              f"(a lesson needs to be seen {learning.MIN_SEEN}+ times). File: {lessons.path}")
+        paths = {}
     else:  # pragma: no cover
         ap.error("unknown command")
 
