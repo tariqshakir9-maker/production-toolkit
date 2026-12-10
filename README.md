@@ -13,6 +13,12 @@ fixing or translating.
 streamers ingest), a QC report for each language, a list of words to double-check,
 and translations that fit the same timing.
 
+**Windows app:** *Subtitle Maker* does the whole job in a window: pick a video,
+tick languages, press Start. Download `SubtitleMaker-Setup.exe` from the latest
+GitHub release; see [INSTALL.md](INSTALL.md). The installer is built and tested on
+a real Windows machine by `.github/workflows/windows-app.yml` (push a `v*` tag to
+publish a new version).
+
 See [`examples/tears_of_steel/`](examples/tears_of_steel/) for a real 12-minute
 film done start to finish: the automatic draft, the final English and Spanish
 files, and an SDH draft.

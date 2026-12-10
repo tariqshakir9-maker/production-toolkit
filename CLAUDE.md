@@ -11,6 +11,10 @@ Client material goes in `input/`, results in `output/` (both git-ignored).
 The service riq offers is **subtitles** (from the video, QC, SDH, translation).
 Breakdown, coverage and storyboards still work but are not offered; leave them be.
 
+**Windows app**: `toolkit/gui.py` (window), `toolkit/job.py` (whole job), `toolkit/review.py`
+(Claude review via API). To release: bump nothing, just push a tag `vX.Y.Z`; the
+windows-app workflow builds, self-tests and attaches `SubtitleMaker-Setup.exe` to a release.
+
 **Subtitles from a video** (the main job)
 1. `python -m toolkit subs-from-video input/<video> -l <lang> -o output/<job>` (add
    `--sdh` for the deaf and hard of hearing version, `--kids` for children's content).
