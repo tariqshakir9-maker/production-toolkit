@@ -20,8 +20,6 @@ jobs:
         run: |
           pip install -r requirements.txt
           pip install pyinstaller
-      - name: Run tests
-        run: python -m pytest -q
       - name: Get ffmpeg
         shell: bash
         run: |
@@ -30,6 +28,9 @@ jobs:
           mkdir -p ffmpeg_bin
           cp ffmpeg_src/*/bin/ffmpeg.exe ffmpeg_src/*/bin/ffprobe.exe ffmpeg_bin/
           cp ffmpeg_src/*/LICENSE.txt ffmpeg_bin/FFMPEG-LICENSE.txt
+      - name: Run tests
+        shell: bash
+        run: PATH="$PWD/ffmpeg_bin:$PATH" python -m pytest -q
       - name: Build the app
         run: >
           pyinstaller app/subtitle_maker.py --name SubtitleMaker --windowed --noconfirm

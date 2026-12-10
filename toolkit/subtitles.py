@@ -426,7 +426,10 @@ def export_for_translation(path: str, target_lang: str, out_path: str, kids: boo
                       "max_total_characters": min(budget, r["chars"] * MAX_LINES),
                       "max_line_characters": r["chars"], "translation": ""})
     # Source path is stored relative to the worksheet so the pair can be moved together.
-    rel = os.path.relpath(Path(path).resolve(), out.parent.resolve())
+    try:
+        rel = os.path.relpath(Path(path).resolve(), out.parent.resolve())
+    except ValueError:  # Windows: different drives, so keep the full path
+        rel = str(Path(path).resolve())
     out.write_text(json.dumps({"source_file": rel, "target_lang": target_lang, "kids": kids, "sdh": sdh,
                                "rules": r, "items": items}, ensure_ascii=False, indent=2), encoding="utf-8")
     return out
