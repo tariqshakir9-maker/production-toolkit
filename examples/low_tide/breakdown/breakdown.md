@@ -57,9 +57,9 @@
 
 **EXT / NIGHT / 1/8 pages.** A black SUV tails Maya's car along the cliff road at night.
 
-- **Cast:** MAYA (or driving double)
+- **Cast:** MAYA
 - **Vehicles:** Maya's unmarked car (hero); Black SUV, no plates
-- **Notes:** Car-to-car tracking shot: camera car or drone
+- **Notes:** Car-to-car tracking shot: camera car or drone; Driving double can stand in for the wide shots
 
 ## Scene 7: INT. MAYA'S CAR (MOVING) - NIGHT
 
@@ -74,8 +74,7 @@
 
 **EXT / NIGHT / 2/8 pages.** The SUV rams Maya's car through a barrier to the cliff edge and drives off.
 
-- **Cast:** Stunt driver doubling MAYA
-- **Stunts:** SUV rams car; car fishtails through barrier and stops over the edge (stunt coordinator, precision drivers)
+- **Stunts:** Stunt driver doubling Maya; SUV rams car; car fishtails through barrier and stops over the edge (stunt coordinator, precision drivers)
 - **Props:** Breakaway wooden barrier
 - **Visual effects:** Car over the cliff edge: set extension or clean-up of rig; Drone shot pulling up to reveal the drop
 - **Vehicles:** Maya's car (stunt version, reinforced); Black SUV (stunt version)
@@ -85,7 +84,7 @@
 
 **INT / NIGHT / 2/8 pages.** O'Neill pushes through reporters at the hospital and talks his way past the guard.
 
-- **Cast:** O'NEILL; GUARD #2 (the security guard)
+- **Cast:** O'NEILL; SECURITY GUARD
 - **Background / extras:** Crowd of reporters (8-10) with cameras
 
 ## Scene 10: INT. HOSPITAL - ICU - NIGHT
@@ -102,10 +101,11 @@
 
 **INT / DAWN / 2/8 pages.** At dawn Rosie empties a floor safe into a holdall; Maya arrives.
 
-- **Cast:** ROSIE; MAYA (off-screen voice)
+- **Cast:** ROSIE; MAYA
 - **Props:** Floor safe (practical); Banknotes; Holdall
 - **Special effects (on set):** Headlights sweep the window
 - **Weapons:** Shotgun (armourer on set; never handled in scene)
+- **Notes:** Maya is heard off screen before she enters
 
 ## Scene 12: EXT. HARBOUR WALL - DAWN
 
@@ -127,14 +127,14 @@
 - Sc 3: INT POLICE STATION - INCIDENT ROOM, DAY, 4/8. Cast: O'NEILL, MAYA
 
 **Day 2**, night work (2 5/8 pages)
-- Sc 9: INT HOSPITAL - CORRIDOR, NIGHT, 2/8. Cast: O'NEILL, GUARD #2 (the security guard)
+- Sc 9: INT HOSPITAL - CORRIDOR, NIGHT, 2/8. Cast: O'NEILL, SECURITY GUARD
 - Sc 10: INT HOSPITAL - ICU, NIGHT, 4/8. Cast: MAYA, O'NEILL
 - Sc 1: EXT HARBOUR WALL, NIGHT, 4/8. Cast: MAYA, OFFICER BRANNIGAN
 - Sc 2: INT HARBOUR CAFÉ, NIGHT, 4/8. Cast: ROSIE, MAYA
 - Sc 12: EXT HARBOUR WALL, DAWN, 5/8. Cast: ROSIE, MAYA
-- Sc 11: INT HARBOUR CAFÉ - BACK ROOM, DAWN, 2/8. Cast: ROSIE, MAYA (off-screen voice)
+- Sc 11: INT HARBOUR CAFÉ - BACK ROOM, DAWN, 2/8. Cast: ROSIE, MAYA
 
 **Day 3**, night work (5/8 pages)
-- Sc 6: EXT COAST ROAD, NIGHT, 1/8. Cast: MAYA (or driving double)
-- Sc 8: EXT COAST ROAD, NIGHT, 2/8. Cast: Stunt driver doubling MAYA
+- Sc 6: EXT COAST ROAD, NIGHT, 1/8. Cast: MAYA
+- Sc 8: EXT COAST ROAD, NIGHT, 2/8. Cast: none
 - Sc 7: INT MAYA'S CAR (MOVING), NIGHT, 2/8. Cast: MAYA

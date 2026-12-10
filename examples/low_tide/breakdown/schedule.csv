@@ -2,12 +2,12 @@ Shoot day,Scene,INT/EXT,Location,Day/Night,Pages,Cast,Synopsis
 1,4,EXT,"FISHING BOAT ""MARGARET ANN"" - DECK",DAY,2/8,"MAYA, O'NEILL",At low tide Maya and O'Neill board the beached fishing boat and find a padlocked case under a tarpaulin.
 1,5,INT,"FISHING BOAT ""MARGARET ANN"" - WHEELHOUSE",DAY,3/8,"MAYA, O'NEILL, VOICE (V.O.)","In the wheelhouse they cut open the case: cash and a satellite phone, which rings with a threat."
 1,3,INT,POLICE STATION - INCIDENT ROOM,DAY,4/8,"O'NEILL, MAYA","In the incident room, O'Neill reports Tom Hale drowned alive and Maya questions the compass."
-2,9,INT,HOSPITAL - CORRIDOR,NIGHT,2/8,"O'NEILL, GUARD #2 (the security guard)",O'Neill pushes through reporters at the hospital and talks his way past the guard.
+2,9,INT,HOSPITAL - CORRIDOR,NIGHT,2/8,"O'NEILL, SECURITY GUARD",O'Neill pushes through reporters at the hospital and talks his way past the guard.
 2,10,INT,HOSPITAL - ICU,NIGHT,4/8,"MAYA, O'NEILL",Injured Maya tells O'Neill that Rosie was on the boat and asks for a warrant.
 2,1,EXT,HARBOUR WALL,NIGHT,4/8,"MAYA, OFFICER BRANNIGAN",Detective Maya Okafor examines a drowned man on the harbour wall in a storm; his hand still grips a compass.
 2,2,INT,HARBOUR CAFÉ,NIGHT,4/8,"ROSIE, MAYA",Café owner Rosie tells Maya that everyone knew the dead man and nobody liked him; Maya spots an old photo of the two together.
 2,12,EXT,HARBOUR WALL,DAWN,5/8,"ROSIE, MAYA","On the harbour wall at dawn Rosie admits her motive, scatters the money, and the compass needle settles."
-2,11,INT,HARBOUR CAFÉ - BACK ROOM,DAWN,2/8,"ROSIE, MAYA (off-screen voice)",At dawn Rosie empties a floor safe into a holdall; Maya arrives.
-3,6,EXT,COAST ROAD,NIGHT,1/8,MAYA (or driving double),A black SUV tails Maya's car along the cliff road at night.
-3,8,EXT,COAST ROAD,NIGHT,2/8,Stunt driver doubling MAYA,The SUV rams Maya's car through a barrier to the cliff edge and drives off.
+2,11,INT,HARBOUR CAFÉ - BACK ROOM,DAWN,2/8,"ROSIE, MAYA",At dawn Rosie empties a floor safe into a holdall; Maya arrives.
+3,6,EXT,COAST ROAD,NIGHT,1/8,MAYA,A black SUV tails Maya's car along the cliff road at night.
+3,8,EXT,COAST ROAD,NIGHT,2/8,,The SUV rams Maya's car through a barrier to the cliff edge and drives off.
 3,7,INT,MAYA'S CAR (MOVING),NIGHT,2/8,MAYA,"Inside her car, Maya speeds up and radios for help."
