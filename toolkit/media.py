@@ -124,6 +124,8 @@ def transcribe(audio: np.ndarray, language: str | None = None, model: str | None
 
     m = WhisperModel(model or DEFAULT_ASR_MODEL, device="cpu", compute_type="int8",
                      cpu_threads=threads or os.cpu_count() or 4)
+    if language:
+        language = language.split("-")[0].split("_")[0].lower()  # Whisper wants 'pt', not 'pt-br'
     segments, info = m.transcribe(audio, language=language, word_timestamps=True, vad_filter=vad,
                                   condition_on_previous_text=False, beam_size=5)
     words = [Word(w.word, round(w.start, 3), round(w.end, 3), round(w.probability, 3))

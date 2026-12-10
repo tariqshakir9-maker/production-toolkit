@@ -1,0 +1,82 @@
+name: windows-app
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      APP_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.0.0-test' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python packages
+        run: |
+          pip install -r requirements.txt
+          pip install pyinstaller
+      - name: Run tests
+        run: python -m pytest -q
+      - name: Get ffmpeg
+        shell: bash
+        run: |
+          curl -sSL -o ffmpeg.zip https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip
+          unzip -q ffmpeg.zip -d ffmpeg_src
+          mkdir -p ffmpeg_bin
+          cp ffmpeg_src/*/bin/ffmpeg.exe ffmpeg_src/*/bin/ffprobe.exe ffmpeg_bin/
+          cp ffmpeg_src/*/LICENSE.txt ffmpeg_bin/FFMPEG-LICENSE.txt
+      - name: Build the app
+        run: >
+          pyinstaller app/subtitle_maker.py --name SubtitleMaker --windowed --noconfirm
+          --add-binary "ffmpeg_bin/ffmpeg.exe;ffmpeg" --add-binary "ffmpeg_bin/ffprobe.exe;ffmpeg"
+          --add-data "ffmpeg_bin/FFMPEG-LICENSE.txt;ffmpeg"
+          --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers
+          --collect-all av --collect-all onnxruntime --collect-all scenedetect --collect-all cv2
+          --collect-all pysubs2 --collect-all huggingface_hub --collect-all anthropic
+          --hidden-import toolkit.job --hidden-import toolkit.review --hidden-import toolkit.media
+          --hidden-import toolkit.autosub
+      - name: Self-test the built app on a spoken clip
+        shell: pwsh
+        run: |
+          $env:PATH = "$PWD\ffmpeg_bin;$env:PATH"
+          ./app/make_test_clip.ps1 -Out test_clip.mp4
+          Remove-Item Env:PATH -ErrorAction SilentlyContinue; $env:PATH = "C:\Windows\System32;C:\Windows"
+          $p = Start-Process -FilePath dist\SubtitleMaker\SubtitleMaker.exe -ArgumentList "--selftest","test_clip.mp4","selftest_out","selftest_log.txt" -Wait -PassThru
+          Get-Content selftest_log.txt
+          Get-ChildItem -Recurse selftest_out | Select-Object FullName, Length
+          Get-Content selftest_out\test_clip\test_clip.en.srt
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - name: Screenshot of the window
+        shell: pwsh
+        run: |
+          Start-Process dist\SubtitleMaker\SubtitleMaker.exe
+          Start-Sleep -Seconds 25
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($img)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $img.Save("$PWD\window.png")
+          Stop-Process -Name SubtitleMaker -ErrorAction SilentlyContinue
+      - name: Make the installer
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" app\installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SubtitleMaker-${{ env.APP_VERSION }}
+          path: |
+            dist/SubtitleMaker-Setup.exe
+            window.png
+            selftest_log.txt
+            selftest_out/**
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create ${{ github.ref_name }} dist/SubtitleMaker-Setup.exe --title "Subtitle Maker ${{ github.ref_name }}" --notes "Download SubtitleMaker-Setup.exe and double-click it. See INSTALL.md."
