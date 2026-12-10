@@ -1000,6 +1000,23 @@ def selftest_script(script: str, out: str, log_file: str) -> int:
             if not lessons.all["breakdown"]["add"]:
                 raise RuntimeError("the shipped lessons are missing from the app")
             s = run_script_job(script, out, log=log)
+            # the window runs jobs in a second process: check that works in the packaged app too
+            import multiprocessing as mp
+            ctx = mp.get_context("spawn")
+            q = ctx.Queue()
+            a = {"script": script, "outdir": str(Path(out) / "window"), "ppd": 5.0, "lpd": 3, "bd": True,
+                 "cov": True}
+            proc = ctx.Process(target=_child, args=("scripts", a, {"TOOLKIT_ENGINE": "none"}, q), daemon=True)
+            proc.start()
+            msg = ("log", "")
+            while msg[0] == "log":
+                msg = q.get(timeout=300)
+                if msg[0] == "log":
+                    log("  [window job] " + msg[1])
+            proc.join(30)
+            if msg[0] != "done":
+                raise RuntimeError("window job failed: " + str(msg[1:]))
+            log("Window job in its own process: OK")
             folder = Path(s["folder"])
             need = ["Breakdown and schedule.xlsx", "Breakdown and schedule.html", "READ ME FIRST.txt"]
             ok = s["scenes"] > 0 and all((folder / n).stat().st_size > 0 for n in need)
