@@ -440,6 +440,114 @@ def write_schedule_csv(days: list[list[SceneBreakdown]], path: Path) -> None:
                             ", ".join(s.elements.get("cast", [])), s.synopsis])
 
 
+def day_out_of_days(scenes: list[SceneBreakdown], days: list[list[SceneBreakdown]]) -> list[dict]:
+    """Day Out of Days: for each cast member, what they do on each shoot day.
+
+    Industry codes: SW start work, W work, WF work finish, SWF start-work-finish
+    (one day only), H hold (paid between work days), blank = not needed.
+    """
+    ids = cast_ids(scenes)
+    rows = []
+    for name, num in ids.items():
+        worked = [i for i, d in enumerate(days, 1) if any(name in s.elements.get("cast", []) for s in d)]
+        if not worked:
+            continue
+        first, last = worked[0], worked[-1]
+        codes = []
+        for d in range(1, len(days) + 1):
+            if d in worked:
+                codes.append("SWF" if first == last else "SW" if d == first else "WF" if d == last else "W")
+            else:
+                codes.append("H" if first < d < last else "")
+        rows.append({"id": num, "name": name, "codes": codes, "work": len(worked),
+                     "hold": codes.count("H"), "start": first, "finish": last})
+    return rows
+
+
+def write_dood_csv(rows: list[dict], n_days: int, path: Path) -> None:
+    with path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["#", "Cast"] + [f"Day {d}" for d in range(1, n_days + 1)] +
+                   ["Work days", "Hold days", "Total", "Start day", "Finish day"])
+        for r in rows:
+            w.writerow([r["id"], r["name"]] + r["codes"] +
+                       [r["work"], r["hold"], r["work"] + r["hold"], r["start"], r["finish"]])
+
+
+def write_xlsx(title: str, scenes: list[SceneBreakdown], days, dood: list[dict], path: Path) -> Path | None:
+    """One Excel workbook: stripboard, breakdown, Day Out of Days, cast list."""
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Alignment, Font, PatternFill
+        from openpyxl.utils import get_column_letter
+    except ImportError:
+        return None
+    bold = Font(bold=True)
+    wrap = Alignment(wrap_text=True, vertical="top")
+    ids = cast_ids(scenes)
+    wb = Workbook()
+
+    def sheet(ws, header, widths):
+        ws.append(header)
+        for c in ws[1]:
+            c.font = bold
+        ws.freeze_panes = "A2"
+        for i, wdt in enumerate(widths, 1):
+            ws.column_dimensions[get_column_letter(i)].width = wdt
+
+    ws = wb.active
+    ws.title = "Schedule"
+    sheet(ws, ["Shoot day", "Scene", "INT/EXT", "Location", "Day/Night", "Pages", "Cast #", "Cast", "Synopsis"],
+          [10, 8, 9, 34, 14, 8, 12, 30, 60])
+    for i, day in enumerate(days, 1):
+        for s in day:
+            colour = STRIP_COLOURS.get((s.int_ext if s.int_ext in ("INT", "EXT") else "INT", s.day_night), "#ffffff")
+            cast = s.elements.get("cast", [])
+            ws.append([i, s.label, s.int_ext, s.location, s.when, s.length,
+                       ", ".join(str(n) for n in sorted(ids[c] for c in cast)), ", ".join(cast), s.synopsis])
+            for c in ws[ws.max_row]:
+                c.fill = PatternFill("solid", fgColor=colour.lstrip("#"))
+                c.alignment = wrap
+        ws.append([f"END OF DAY {i} ({day_kind(day)}): {format_eighths(sum(s.eighths for s in day))} pages"])
+        for c in ws[ws.max_row]:
+            c.font = Font(bold=True, color="FFFFFF")
+            c.fill = PatternFill("solid", fgColor="111111")
+
+    ws = wb.create_sheet("Breakdown")
+    cats = list(CATEGORIES)
+    sheet(ws, ["Scene", "INT/EXT", "Location", "Day/Night", "Pages", "Synopsis"] + [CATEGORIES[c][0] for c in cats],
+          [8, 9, 30, 14, 8, 50] + [24] * len(cats))
+    for s in scenes:
+        ws.append([s.label, s.int_ext, s.location, s.when, s.length, s.synopsis] +
+                  ["\n".join(s.elements.get(c, [])) for c in cats])
+        for c in ws[ws.max_row]:
+            c.alignment = wrap
+    for i, c in enumerate(cats, 7):
+        ws.cell(1, i).fill = PatternFill("solid", fgColor=CATEGORIES[c][1].lstrip("#"))
+        ws.cell(1, i).font = Font(bold=True, color="FFFFFF")
+
+    ws = wb.create_sheet("Day out of days")
+    sheet(ws, ["#", "Cast"] + [f"Day {d}" for d in range(1, len(days) + 1)] +
+          ["Work", "Hold", "Total", "Start", "Finish"], [5, 26] + [7] * len(days) + [7] * 5)
+    fills = {"SW": "c6efce", "W": "c6efce", "WF": "c6efce", "SWF": "c6efce", "H": "ffeb9c"}
+    for r in dood:
+        ws.append([r["id"], r["name"]] + r["codes"] + [r["work"], r["hold"], r["work"] + r["hold"],
+                                                       r["start"], r["finish"]])
+        for j, code in enumerate(r["codes"], 3):
+            if code:
+                ws.cell(ws.max_row, j).fill = PatternFill("solid", fgColor=fills[code])
+    ws.append([])
+    ws.append(["", "SW start work · W work · WF work finish · SWF one day only · H hold (between work days)"])
+
+    ws = wb.create_sheet("Cast list")
+    sheet(ws, ["#", "Character", "Scenes"], [5, 30, 40])
+    for name, num in ids.items():
+        ws.append([num, name, ", ".join(s.label for s in scenes if name in s.elements.get("cast", []))])
+    wb.properties.title = f"Breakdown: {title}"
+    wb.save(path)
+    return path
+
+
 def write_markdown(title: str, scenes: list[SceneBreakdown], days, path: Path) -> None:
     lines = [f"# Breakdown: {title}", "",
              f"{len(scenes)} scene{'' if len(scenes) == 1 else 's'}, {format_eighths(sum(s.eighths for s in scenes))} pages, "
@@ -490,6 +598,11 @@ def write_html(title: str, scenes: list[SceneBreakdown], days, path: Path) -> No
                       + (f'<details><summary>Lines to double-check</summary><ul>{flags}</ul></details>' if flags else "")
                       + '</section>')
     cast_list = "".join(f"<li>{n}. {e(c)}</li>" for c, n in ids_by_name.items())
+    dood_rows = "".join(
+        f"<tr><td>{r['id']}</td><td>{e(r['name'])}</td>"
+        + "".join(f'<td class="c{x}">{x}</td>' for x in r["codes"])
+        + f"<td>{r['work']}</td><td>{r['hold']}</td></tr>" for r in day_out_of_days(scenes, days))
+    dood_head = "".join(f"<th>{d}</th>" for d in range(1, len(days) + 1))
     doc = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Breakdown: {e(title)}</title>
 <style>
@@ -501,6 +614,8 @@ tr.dayend td{{background:#111;color:#fff;font-weight:700;letter-spacing:.04em}}
 .grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}}
 .cat{{background:#fafafa;padding:8px 10px}} .cat h4{{margin:0 0 4px;font-size:13px;text-transform:uppercase}}
 .cat ul{{margin:0;padding-left:18px}} details{{margin-top:10px;color:#555}}
+.dood td{{text-align:center}} .dood td:nth-child(2){{text-align:left}}
+.cSW,.cW,.cWF,.cSWF{{background:#c6efce}} .cH{{background:#ffeb9c}}
 .legend span{{display:inline-block;padding:2px 8px;margin:2px;border:1px solid #bbb}}
 </style></head><body>
 <h1>Breakdown: {e(title)}</h1>
@@ -512,6 +627,9 @@ tr.dayend td{{background:#111;color:#fff;font-weight:700;letter-spacing:.04em}}
 <table><tr><th>Sc</th><th>I/E</th><th>Location</th><th>D/N</th><th>Pages</th><th>Cast #</th><th>Synopsis</th></tr>
 {''.join(strips)}</table>
 <h3>Cast IDs</h3><ul>{cast_list}</ul>
+<h2>Day out of days</h2>
+<p>SW start work · W work · WF work finish · SWF one day only · H hold (paid, between work days)</p>
+<table class="dood"><tr><th>#</th><th>Cast</th>{dood_head}<th>Work</th><th>Hold</th></tr>{dood_rows}</table>
 <h2>Breakdown sheets</h2>{''.join(sheets)}
 </body></html>"""
     path.write_text(doc, encoding="utf-8")
@@ -527,12 +645,17 @@ def render(title: str, scenes: list[SceneBreakdown], out_dir: Path, max_pages_pe
         "schedule": out_dir / "schedule.csv",
         "markdown": out_dir / "breakdown.md",
         "html": out_dir / "breakdown.html",
+        "dood": out_dir / "day_out_of_days.csv",
     }
     paths["json"].write_text(json.dumps(to_json(title, scenes), indent=2), encoding="utf-8")
     write_csv(scenes, paths["csv"])
     write_schedule_csv(days, paths["schedule"])
     write_markdown(title, scenes, days, paths["markdown"])
     write_html(title, scenes, days, paths["html"])
+    dood = day_out_of_days(scenes, days)
+    write_dood_csv(dood, len(days), paths["dood"])
+    if write_xlsx(title, scenes, days, dood, out_dir / "breakdown.xlsx"):
+        paths["xlsx"] = out_dir / "breakdown.xlsx"
     return paths
 
 

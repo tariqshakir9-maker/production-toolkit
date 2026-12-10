@@ -16,4 +16,6 @@ if __name__ == "__main__":
     multiprocessing.freeze_support()
     if len(sys.argv) >= 5 and sys.argv[1] == "--selftest":
         sys.exit(gui.selftest(*sys.argv[2:5]))
+    if len(sys.argv) >= 5 and sys.argv[1] == "--selftest-script":
+        sys.exit(gui.selftest_script(*sys.argv[2:5]))
     gui.main()

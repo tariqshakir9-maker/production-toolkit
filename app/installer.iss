@@ -1,25 +1,25 @@
-; Inno Setup script for Subtitle Maker (built in GitHub Actions)
+; Inno Setup script for Production Toolkit (built in GitHub Actions)
 #define AppVersion GetEnv("APP_VERSION")
 [Setup]
-AppName=Subtitle Maker
+AppName=Production Toolkit
 AppVersion={#AppVersion}
-AppPublisher=Subtitle Maker
-DefaultDirName={localappdata}\Programs\Subtitle Maker
-DefaultGroupName=Subtitle Maker
+AppPublisher=Production Toolkit
+DefaultDirName={localappdata}\Programs\Production Toolkit
+DefaultGroupName=Production Toolkit
 PrivilegesRequired=lowest
 OutputDir=..\dist
-OutputBaseFilename=SubtitleMaker-Setup
+OutputBaseFilename=ProductionToolkit-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayIcon={app}\SubtitleMaker.exe
+UninstallDisplayIcon={app}\ProductionToolkit.exe
 
 [Files]
-Source: "..\dist\SubtitleMaker\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "..\dist\ProductionToolkit\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
-Name: "{group}\Subtitle Maker"; Filename: "{app}\SubtitleMaker.exe"
-Name: "{userdesktop}\Subtitle Maker"; Filename: "{app}\SubtitleMaker.exe"
+Name: "{group}\Production Toolkit"; Filename: "{app}\ProductionToolkit.exe"
+Name: "{userdesktop}\Production Toolkit"; Filename: "{app}\ProductionToolkit.exe"
 
 [Run]
-Filename: "{app}\SubtitleMaker.exe"; Description: "Open Subtitle Maker now"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\ProductionToolkit.exe"; Description: "Open Production Toolkit now"; Flags: nowait postinstall skipifsilent

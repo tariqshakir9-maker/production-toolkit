@@ -8,12 +8,15 @@ Client material goes in `input/`, results in `output/` (both git-ignored).
 
 ## Service workflows
 
-The service riq offers is **subtitles** (from the video, QC, SDH, translation).
-Breakdown, coverage and storyboards still work but are not offered; leave them be.
+Services riq offers: **subtitles** (from the video, QC, SDH, translation) and, since
+2026-12-10, **script breakdown, shooting schedule / Day Out of Days and coverage**.
+Storyboards still work but are not offered; leave them be.
 
-**Windows app**: `toolkit/gui.py` (window), `toolkit/job.py` (whole job), `toolkit/review.py`
-(Claude review via API). To release: bump nothing, just push a tag `vX.Y.Z`; the
-windows-app workflow builds, self-tests and attaches `SubtitleMaker-Setup.exe` to a release.
+**Windows app (Production Toolkit)**: `toolkit/gui.py` (window, two tabs), `toolkit/job.py`
+(whole subtitle job), `toolkit/review.py` (Claude subtitle review via API),
+`toolkit/script_job.py` (breakdown + Claude check, schedule, DOOD, xlsx, coverage).
+To release: bump nothing, just push a tag `vX.Y.Z`; the windows-app workflow builds,
+self-tests both tabs and attaches `ProductionToolkit-Setup.exe` to a release.
 
 **Subtitles from a video** (the main job)
 1. `python -m toolkit subs-from-video input/<video> -l <lang> -o output/<job>` (add
@@ -44,7 +47,8 @@ windows-app workflow builds, self-tests and attaches `SubtitleMaker-Setup.exe` t
    For a PDF script, compare the scene list and dialogue against the PDF itself:
    text extraction can occasionally glue two words together.
 3. `python -m toolkit render-breakdown output/<job>/breakdown/breakdown.json --pages-per-day 5`
-   (TV drama is often 5–8 pages/day; ask if the client gave a number).
+   (TV drama is often 5–8 pages/day; ask if the client gave a number). This writes the
+   stripboard, schedule, Day Out of Days (`day_out_of_days.csv`) and `breakdown.xlsx`.
 
 **Subtitle files from the client (no video)**
 1. `subs-qc <file> -l <lang> --fix` on the source language first. Add `--kids` for

@@ -13,8 +13,10 @@ fixing or translating.
 streamers ingest), a QC report for each language, a list of words to double-check,
 and translations that fit the same timing.
 
-**Windows app:** *Subtitle Maker* does the whole job in a window: pick a video,
-tick languages, press Start. Download `SubtitleMaker-Setup.exe` from the latest
+**Windows app:** *Production Toolkit* does the whole job in a window. Subtitles tab:
+pick a video, tick languages, press Start. Scripts tab: pick a screenplay and get the
+breakdown, stripboard, draft shooting schedule, Day Out of Days (Excel and a printable
+page) and coverage. Download `ProductionToolkit-Setup.exe` from the latest
 GitHub release; see [INSTALL.md](INSTALL.md). The installer is built and tested on
 a real Windows machine by `.github/workflows/windows-app.yml` (push a `v*` tag to
 publish a new version).

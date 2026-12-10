@@ -5,6 +5,8 @@ pillow>=10.0
 fal-client>=0.5
 anthropic>=0.40
 pytest>=8.0
+openpyxl>=3.1
+markdown>=3.5
 # video -> subtitles (models download from huggingface.co on first use)
 numpy>=1.24
 faster-whisper>=1.0
