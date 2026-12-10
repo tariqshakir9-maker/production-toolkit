@@ -39,8 +39,7 @@ jobs:
           --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers
           --collect-all av --collect-all onnxruntime --collect-all scenedetect --collect-all cv2
           --collect-all pysubs2 --collect-all huggingface_hub --collect-all anthropic
-          --hidden-import toolkit.job --hidden-import toolkit.review --hidden-import toolkit.media
-          --hidden-import toolkit.autosub
+          --paths . --collect-submodules toolkit
       - name: Self-test the built app on a spoken clip
         timeout-minutes: 25
         shell: pwsh
