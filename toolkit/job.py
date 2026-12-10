@@ -103,6 +103,7 @@ def run_job(video: str, out_root: str, source_lang: str | None = None, targets: 
             n = learn_subtitles(lessons, lang, pair_by_time(_timed(draft), _timed(src)), name)
             lessons.save()
             log(f"  Learned from {n} correction(s) for next time.")
+    log("Checking every subtitle against the streaming rules (reading speed, length, timing, shot changes)...")
     final, left = _qc_until_pass(src, lang, fps, shots, work, kids, False, log, use_claude, cast)
     summary["problems"] += left
     finish(final, lang)

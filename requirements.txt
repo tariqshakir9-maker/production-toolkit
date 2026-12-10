@@ -3,6 +3,7 @@ screenplain>=0.11
 pypdf>=4.0
 pillow>=10.0
 sv-ttk>=2.6
+tkinterdnd2>=0.4
 fal-client>=0.5
 anthropic>=0.40
 pytest>=8.0
