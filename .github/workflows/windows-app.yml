@@ -64,6 +64,9 @@ jobs:
           $g = [System.Drawing.Graphics]::FromImage($img)
           $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           $img.Save("$PWD\window.png")
+          $small = New-Object System.Drawing.Bitmap $img, ([int]($b.Width/2)), ([int]($b.Height/2))
+          $small.Save("$PWD\window_small.png")
+          "WINDOW_PNG_BASE64_START"; [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\window_small.png")); "WINDOW_PNG_BASE64_END"
           Stop-Process -Name SubtitleMaker -ErrorAction SilentlyContinue
       - name: Make the installer
         run: |
