@@ -1046,6 +1046,7 @@ def main() -> None:
                  fg="#5d636b", font=F["small"]).pack(anchor="w", pady=(14, 0))
         w.update_idletasks()
         w.geometry(f"+{root.winfo_rootx() + 200}+{root.winfo_rooty() + 120}")
+        _windows_polish(w)  # dark title bar like the main window
         w.grab_set()
     if not key.get().strip() and not settings.get("welcomed") and not os.environ.get("TOOLKIT_GUI_SHOT"):
         root.after(600, welcome)
