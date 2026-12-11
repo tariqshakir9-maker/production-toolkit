@@ -29,6 +29,8 @@ $env:TOOLKIT_GUI_TOUR = "1"
 $env:TOOLKIT_GUI_SIZE = "1280x820+200+90"
 $env:PYTHONUNBUFFERED = "1"
 $p = Start-Process python -ArgumentList '-c', '"from toolkit import gui; gui.main()"' -PassThru -RedirectStandardOutput tour_out.txt -RedirectStandardError tour_err.txt
+# the clock starts when the app says its window is up (starting Python can take a few seconds)
+1..120 | ForEach-Object { if (-not (Select-String -Path tour_out.txt -Pattern "TOUR started" -Quiet -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 500 } }
 $t0 = Get-Date
 function At($sec) { $wait = $sec - ((Get-Date) - $t0).TotalSeconds; if ($wait -gt 0) { Start-Sleep -Milliseconds ([int]($wait * 1000)) } }
 At 3.5; Shot "NORMAL" @(200, 90, 1280, 820)

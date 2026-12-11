@@ -1272,6 +1272,7 @@ def main() -> None:
             f"TOUR mouse pressed at {e.x_root},{e.y_root} on {e.widget}", flush=True), add="+")
         root.after(17500, where_is_dialog)
         root.after(19500, close_dialogs)
+        root.after(0, lambda: print("TOUR started", flush=True))  # the build script starts its clock on this
         root.after(24000, lambda: say("after being moved by the title bar"))
         root.after(28000, lambda: say("after being resized by the corner"))
     if os.environ.get("TOOLKIT_GUI_SHOT"):  # used to check the design: save a picture and close
