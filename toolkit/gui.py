@@ -244,7 +244,7 @@ def main() -> None:
         if own_frame:
             glyph(head, "close", w.destroy, BG).pack(side="right", padx=(0, 4), pady=(4, 0))
             for part in (head, name):
-                part.bind("<ButtonPress-1>", lambda e: chrome.drag(w))
+                chrome.bind_drag(part, w)
         body = tk.Frame(shell, bg=BG)
         body.pack(fill="both", expand=True, padx=24, pady=(10, 22))
         w.bind("<Escape>", lambda e: w.destroy())
@@ -314,7 +314,7 @@ def main() -> None:
         glyph(bar_, "max", frame.toggle, BG).pack(side="right", fill="y")
         glyph(bar_, "min", lambda: chrome.minimise(root), BG).pack(side="right", fill="y")
         for part in (bar_, rail):
-            part.bind("<ButtonPress-1>", lambda e: None if frame.maximised else chrome.drag(root))
+            chrome.bind_drag(part, root, enabled=lambda: not frame.maximised)
             part.bind("<Double-Button-1>", lambda e: frame.toggle())
         # edges and a corner to resize by
         win_cursors = chrome.WINDOWS  # these cursor names exist on Windows only
@@ -325,7 +325,7 @@ def main() -> None:
                 (BG, chrome.BOTTOMRIGHT, "size_nw_se", "bottom_right_corner", dict(relx=1, rely=1, anchor="se", width=14, height=14))):
             edge = tk.Frame(root, bg=colour, cursor=cursor if win_cursors else other)
             edge.place(**where)
-            edge.bind("<ButtonPress-1>", lambda e, c=code: None if frame.maximised else chrome.drag(root, c))
+            chrome.bind_drag(edge, root, code, enabled=lambda: not frame.maximised)
 
     # brand
     top = tk.Frame(rail, bg=B.SIDEBAR)
@@ -338,7 +338,7 @@ def main() -> None:
     tk.Label(words, text="Toolkit", font=F["brand"], fg=B.ACCENT, bg=B.SIDEBAR).pack(anchor="w")
     if own_frame:
         for part in [top, words] + top.winfo_children() + words.winfo_children():
-            part.bind("<ButtonPress-1>", lambda e: None if frame.maximised else chrome.drag(root))
+            chrome.bind_drag(part, root, enabled=lambda: not frame.maximised)
             part.bind("<Double-Button-1>", lambda e: frame.toggle())
 
     # pages
@@ -1268,6 +1268,8 @@ def main() -> None:
                 if isinstance(child, tk.Toplevel):
                     child.destroy()
             say("dialogs closed")
+        root.bind_all("<ButtonPress-1>", lambda e: print(
+            f"TOUR mouse pressed at {e.x_root},{e.y_root} on {e.widget}", flush=True), add="+")
         root.after(17500, where_is_dialog)
         root.after(19500, close_dialogs)
         root.after(24000, lambda: say("after being moved by the title bar"))

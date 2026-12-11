@@ -74,22 +74,50 @@ def frameless_dialog(win) -> None:
         pass
 
 
-def drag(win, part: int = CAPTION) -> None:
-    """Let Windows move (CAPTION) or resize (an edge code) the window while the mouse button is down.
+def _box(win) -> tuple[int, int, int, int]:
+    """width, height, x, y of a window, from its geometry string (works for borderless windows too)."""
+    import re
+    w, h, x, y = re.match(r"(\d+)x(\d+)\+?(-?\d+)\+?(-?\d+)", win.geometry()).groups()
+    return int(w), int(h), int(x), int(y)
 
-    The request is *posted*, not sent: Windows then runs its move/resize loop from Tk's own event
-    loop. Sending it from inside a Tk callback crashes Python as soon as Tk calls back into it.
+
+def bind_drag(widget, win, part: int = CAPTION, enabled=lambda: True) -> None:
+    """Holding the mouse on `widget` moves the window (CAPTION) or resizes it from that edge.
+
+    The app follows the mouse itself. Handing the job to Windows (WM_NCLBUTTONDOWN) either crashed
+    Python (sent from a Tk callback) or did nothing (posted), so this does not rely on it.
     """
-    if not WINDOWS:
-        return
-    try:
-        import ctypes
-        user32 = ctypes.windll.user32
-        x, y = win.winfo_pointerx(), win.winfo_pointery()
-        user32.ReleaseCapture()
-        user32.PostMessageW(_hwnd(win), 0x00A1, part, ((y & 0xFFFF) << 16) | (x & 0xFFFF))  # WM_NCLBUTTONDOWN
-    except Exception:
-        pass
+    start: dict = {}
+
+    def press(e):
+        start.clear()
+        if enabled():
+            start.update(px=e.x_root, py=e.y_root, box=_box(win))
+
+    def motion(e):
+        if not start:
+            return
+        w, h, x, y = start["box"]
+        dx, dy = e.x_root - start["px"], e.y_root - start["py"]
+        if part == CAPTION:
+            win.geometry(f"+{x + dx}+{y + dy}")
+            return
+        min_w, min_h = win.minsize()
+        if part in (RIGHT, BOTTOMRIGHT):
+            w = max(min_w, w + dx)
+        if part in (BOTTOM, BOTTOMLEFT, BOTTOMRIGHT):
+            h = max(min_h, h + dy)
+        if part in (LEFT, BOTTOMLEFT):
+            new_w = max(min_w, w - dx)
+            x, w = x + (w - new_w), new_w
+        if part == TOP:
+            new_h = max(min_h, h - dy)
+            y, h = y + (h - new_h), new_h
+        win.geometry(f"{w}x{h}+{x}+{y}")
+
+    widget.bind("<ButtonPress-1>", press, add="+")
+    widget.bind("<B1-Motion>", motion, add="+")
+    widget.bind("<ButtonRelease-1>", lambda e: start.clear(), add="+")
 
 
 def move_to(win, x: int, y: int) -> None:

@@ -35,13 +35,13 @@ At 18.5; Shot "QUESTION"
 At 20.5
 [Native2]::SetCursorPos(900, 108) | Out-Null; Start-Sleep -Milliseconds 300
 [Native2]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 300
-1..10 | ForEach-Object { [Native2]::mouse_event(1, 12, 6, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }
+1..10 | ForEach-Object { [Native2]::SetCursorPos(900 + 12 * $_, 108 + 6 * $_) | Out-Null; [Native2]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }
 [Native2]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 500
 At 24.5
 Shot "MOVED"
 [Native2]::SetCursorPos(200 + 120 + 1280 - 4, 90 + 60 + 820 - 4) | Out-Null; Start-Sleep -Milliseconds 300
 [Native2]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 300
-1..10 | ForEach-Object { [Native2]::mouse_event(1, 14, 8, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }
+1..10 | ForEach-Object { [Native2]::SetCursorPos(1596 + 14 * $_, 966 + 8 * $_) | Out-Null; [Native2]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }
 [Native2]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 600
 At 28.8
 Shot "RESIZED"
