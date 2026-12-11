@@ -116,6 +116,28 @@ def minimise(win) -> None:
         pass
 
 
+def activate(win) -> None:
+    """Make a window the one the keyboard types into (so Enter and Esc reach the app's dialogs)."""
+    try:
+        win.lift()
+        win.focus_force()
+        if WINDOWS:
+            import ctypes
+            ctypes.windll.user32.SetForegroundWindow(_hwnd(win))
+    except Exception:
+        pass
+
+
+def is_active(win) -> bool:
+    if not WINDOWS:
+        return True
+    try:
+        import ctypes
+        return ctypes.windll.user32.GetForegroundWindow() == _hwnd(win)
+    except Exception:
+        return False
+
+
 def restore(win) -> None:
     """Bring a minimised window back (what clicking its taskbar button does)."""
     if not WINDOWS:

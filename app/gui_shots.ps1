@@ -32,7 +32,7 @@ At 15; Shot "RESTORED"
 At 18.5; Shot "QUESTION"
 # answer the question with the keyboard, then move the window by its title bar and resize it by its corner
 (New-Object -ComObject WScript.Shell).SendKeys("{ESC}")
-Start-Sleep -Milliseconds 800
+At 20.5
 [Native2]::SetCursorPos(900, 108) | Out-Null; Start-Sleep -Milliseconds 300
 [Native2]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 300
 1..10 | ForEach-Object { [Native2]::mouse_event(1, 12, 6, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }

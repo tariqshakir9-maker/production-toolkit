@@ -260,8 +260,7 @@ def main() -> None:
                 chrome.round_corners(w)
             else:
                 _windows_polish(w)
-            w.lift()
-            w.focus_force()
+            chrome.activate(w)
         w.place_now = place  # type: ignore[attr-defined]
         return w, body
 
@@ -1261,8 +1260,16 @@ def main() -> None:
         def where_is_dialog():
             d = root.grab_current()
             print(f"TOUR dialog at {d.winfo_rootx()},{d.winfo_rooty()} size {d.winfo_width()}x{d.winfo_height()}; "
-                  f"main window at {root.winfo_rootx()},{root.winfo_rooty()}" if d else "TOUR no dialog", flush=True)
+                  f"main window at {root.winfo_rootx()},{root.winfo_rooty()}; dialog has the keyboard: "
+                  f"{chrome.is_active(d)}" if d else "TOUR no dialog", flush=True)
+
+        def close_dialogs():
+            for child in root.winfo_children():
+                if isinstance(child, tk.Toplevel):
+                    child.destroy()
+            say("dialogs closed")
         root.after(17500, where_is_dialog)
+        root.after(19500, close_dialogs)
         root.after(24000, lambda: say("after being moved by the title bar"))
         root.after(28000, lambda: say("after being resized by the corner"))
     if os.environ.get("TOOLKIT_GUI_SHOT"):  # used to check the design: save a picture and close
