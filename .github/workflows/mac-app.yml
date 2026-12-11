@@ -7,7 +7,7 @@ on:
   push:
     tags: ["v*"]
     branches: ["claude/**"]
-    paths: ["app/mac/**", ".github/workflows/mac-app.yml", "app/scriptline.py"]
+    paths: ["app/mac/**", ".github/workflows/mac-app.yml", "app/scriptline.py", "toolkit/local_ai.py", "toolkit/media.py"]
 permissions:
   contents: write
 jobs:
