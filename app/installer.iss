@@ -72,6 +72,8 @@ function GetAncestor(Wnd: HWND; Flags: LongWord): HWND; external 'GetAncestor@us
 function ReleaseCapture: BOOL; external 'ReleaseCapture@user32.dll stdcall';
 function SetTimer(Wnd: HWND; IDEvent, Elapse, TimerFunc: LongWord): LongWord; external 'SetTimer@user32.dll stdcall';
 function KillTimer(Wnd: HWND; IDEvent: LongWord): BOOL; external 'KillTimer@user32.dll stdcall';
+function WinGetLong(Wnd: HWND; Index: Integer): LongInt; external 'GetWindowLongW@user32.dll stdcall';
+function WinSetLong(Wnd: HWND; Index: Integer; Value: LongInt): LongInt; external 'SetWindowLongW@user32.dll stdcall';
 function DwmSetWindowAttribute(Wnd: HWND; Attr: LongWord; var Value: Integer; Size: LongWord): Integer;
   external 'DwmSetWindowAttribute@dwmapi.dll stdcall delayload';
 
@@ -81,6 +83,8 @@ var
   Back, BarFill: TBitmapImage;
   BtnInstall, BtnInstallHot, BtnOpen, BtnOpenHot, BtnLater, BtnLaterHot, BtnClose, BtnCloseHot: TBitmapImage;
   Percent: TLabel;
+  Wave: array of TBitmapImage;                 { the moving sound wave: one picture per moment }
+  WaveAt, TickN: Integer;
   TimerId: LongWord;
   InTick, WasDown: Boolean;
 
@@ -188,18 +192,26 @@ begin
     B.Visible := Want;
 end;
 
-{ Runs many times a second: lights up the button under the mouse, and lets the window be dragged
-  by any empty part of it (it has no title bar). }
+{ Runs many times a second: moves the sound wave on, lights up the button under the mouse, and lets
+  the window be dragged by any empty part of it (it has no title bar). }
 procedure Tick(Wnd: HWND; Msg, Id, Time: LongWord);
 var
   Pt: TPt;
   Inside, Down: Boolean;
-  Hot: Integer;
+  Hot, Next: Integer;
 begin
   if InTick or (Host = nil) then
     exit;
   InTick := True;
   try
+    TickN := TickN + 1;
+    if (TickN mod 3 = 0) and (GetArrayLength(Wave) > 1) and Host.Visible then
+    begin
+      Next := (WaveAt + 1) mod GetArrayLength(Wave);
+      Wave[Next].Visible := True;
+      Wave[WaveAt].Visible := False;
+      WaveAt := Next;
+    end;
     GetCursorPos(Pt);
     ScreenToClient(WizardForm.Handle, Pt);
     Inside := False;
@@ -235,6 +247,7 @@ end;
 procedure InitializeWizard;
 var
   DC: LongWord;
+  I: Integer;
 begin
   if WizardSilent then
     exit;
@@ -260,7 +273,7 @@ begin
   Host.Parent := WizardForm;
   Host.BevelOuter := bvNone;
   Host.ParentBackground := False;
-  Host.Color := $0E0C0B;
+  Host.Color := $0D0807;
   Host.SetBounds(0, 0, P({#UiW}), P({#UiH}));
 
   Back := Pic('welcome', 0, 0, {#UiW}, {#UiH});
@@ -303,13 +316,25 @@ begin
   Percent.Transparent := True;
   Percent.Font.Name := 'Segoe UI';
   Percent.Font.Size := 9;
-  Percent.Font.Color := $8C837D;
+  Percent.Font.Color := $B4A09A;
   Percent.Caption := 'Starting...';
   Percent.SetBounds(P({#PercentX}), P({#PercentY}), P({#PercentW}), P({#PercentH}));
+
+  SetArrayLength(Wave, {#Waves});
+  for I := 0 to {#Waves} - 1 do
+  begin
+    Wave[I] := Pic('wave' + IntToStr(I), {#WaveX}, {#WaveY}, {#WaveW}, {#WaveH});
+    Wave[I].Visible := I = 0;
+  end;
 
   SetStage(0);
   Host.BringToFront;
   RoundCorners;
+  try
+    { everything is painted off screen first and shown in one go, so the moving wave never flickers }
+    WinSetLong(WizardForm.Handle, -20, WinGetLong(WizardForm.Handle, -20) or $02000000);
+  except
+  end;
   TimerId := SetTimer(0, 0, 30, CreateCallback(@Tick));
 end;
 

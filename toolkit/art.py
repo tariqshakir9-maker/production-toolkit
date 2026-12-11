@@ -99,38 +99,42 @@ def hero(w: int, h: int, s: float = 1.0, clear_right: int = 0):
     return img
 
 
-def button(w: int, h: int, text: str, bg: str, state: str = "normal", pad: int = 10, s: float = 1.0,
-           size: int = 15, colours=HOT):
-    """A glowing gradient button on the colour `bg`. The button itself sits `pad` pixels inside the
-    picture, so its glow has room. state: normal, hover, down or off."""
-    from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+def button(w: int, h: int, text: str, bg: str | None, state: str = "normal", pad: int = 10, s: float = 1.0,
+           size: int = 15, colours=HOT, glass: bool = False):
+    """A glowing gradient button on the colour `bg` (see-through around it when bg is None).
+    The button itself sits `pad` pixels inside the picture, so its glow has room.
+    state: normal, hover, down or off. glass: the quiet second button (frosted, no colour)."""
+    from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
 
     W, H, p = w * K, h * K, pad * K
-    img = Image.new("RGB", (W, H), bg)
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     box = (p, p, W - p, H - p)
     r = int(min(12 * s * K, (H - 2 * p) / 2))
+    m = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(m).rounded_rectangle(box, r, fill=255)
     if state == "off":
-        d = ImageDraw.Draw(img)
-        d.rounded_rectangle(box, r, fill=B.CARD_EDGE)
+        ImageDraw.Draw(img).rounded_rectangle(box, r, fill=B.CARD_EDGE)
         ink = B.MUTE
+    elif glass:
+        ImageDraw.Draw(img).rounded_rectangle(box, r, fill=(255, 255, 255, 46 if state == "hover" else 22),
+                                              outline=(255, 255, 255, 90 if state == "hover" else 56), width=K)
+        ink = "#ffffff"
     else:
         body = ramp(W, H, colours)
         if state == "hover":
             body = ImageEnhance.Brightness(body).enhance(1.12)
         elif state == "down":
             body = ImageEnhance.Brightness(body).enhance(0.88)
+        body = body.convert("RGBA")
         halo = Image.new("L", (W, H), 0)
         ImageDraw.Draw(halo).rounded_rectangle((box[0] + p * 0.6, box[1] + p * 0.9, box[2] - p * 0.6, box[3] + p * 0.3),
                                                r, fill={"hover": 235, "down": 110}.get(state, 165))
-        halo = halo.filter(ImageFilter.GaussianBlur(p * 0.42))
-        img = Image.composite(body, img, halo)
-        m = Image.new("L", (W, H), 0)
-        ImageDraw.Draw(m).rounded_rectangle(box, r, fill=255)
+        img = body.copy()
+        img.putalpha(halo.filter(ImageFilter.GaussianBlur(p * 0.42)))
         img.paste(body, (0, 0), m)
         # a soft shine on the top half
         shine = _fade(W, H, [(0, 0), (p / H, 70), (0.5, 0), (1, 0)])
-        from PIL import ImageChops
-        img.paste(Image.new("RGB", (W, H), "#ffffff"), (0, 0), ImageChops.multiply(shine, m))
+        img.paste(Image.new("RGBA", (W, H), "#ffffff"), (0, 0), ImageChops.multiply(shine, m))
         ink = "#ffffff"
     d = ImageDraw.Draw(img)
     font = B._font(int(size * s * K), bold=True)
@@ -139,9 +143,11 @@ def button(w: int, h: int, text: str, bg: str, state: str = "normal", pad: int =
         font = B._font(font.size - K, bold=True)
         x0, y0, x1, y1 = d.textbbox((0, 0), text, font=font)
     ty = (H - (y1 - y0)) / 2 - y0 + (K if state == "down" else 0)
-    if state != "off":
+    if state != "off" and not glass:
         d.text(((W - (x1 - x0)) / 2 - x0, ty + K), text, font=font, fill=(120, 20, 30))  # a soft drop shadow
     d.text(((W - (x1 - x0)) / 2 - x0, ty), text, font=font, fill=ink)
+    if bg:
+        img = Image.alpha_composite(Image.new("RGBA", (W, H), bg), img).convert("RGB")
     return img.resize((w, h), Image.LANCZOS)
 
 
@@ -395,3 +401,27 @@ def splash(w: int, h: int, version: str, s: float = 1.0):
     img = img.convert("RGB")
     ImageDraw.Draw(img).rectangle((0, 0, w - 1, h - 1), outline="#2c2f42")
     return img
+
+
+def wave(w: int, h: int, phase: float, s: float = 1.0, bars: int = 44):
+    """A sound wave of rounded bars in the brand gradient (see-through around it). phase 0-1 loops."""
+    import math
+
+    from PIL import Image, ImageDraw
+
+    W, H = w * K, h * K
+    m = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(m)
+    pitch = W / bars
+    bw = pitch * 0.52
+    t = phase * 2 * math.pi
+    for i in range(bars):
+        u = i / (bars - 1)
+        v = (0.50 + 0.26 * math.sin(u * 9.0 - t) + 0.16 * math.sin(u * 21.0 + 2 * t) + 0.08 * math.sin(u * 37.0 - 3 * t))
+        edge = math.sin(math.pi * u) ** 0.6  # quieter towards both ends
+        tall = max(bw, H * max(0.06, min(1.0, v)) * (0.25 + 0.75 * edge))
+        x = i * pitch + (pitch - bw) / 2
+        d.rounded_rectangle((x, (H - tall) / 2, x + bw, (H + tall) / 2), bw / 2, fill=int(255 * (0.35 + 0.65 * edge)))
+    img = ramp(W, H, HOT + (B.VIOLET,)).convert("RGBA")
+    img.putalpha(m)
+    return img.resize((w, h), Image.LANCZOS)

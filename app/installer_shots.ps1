@@ -28,7 +28,7 @@ public class Native {
 }
 "@
 $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-$W = 720; $H = 440
+$W = 800; $H = 480
 
 function WinRect {
   $h = [Native]::Find("Setup - Production Toolkit")
@@ -63,7 +63,7 @@ Start-Sleep -Seconds 1
 [Native]::SetCursorPos(5, 5) | Out-Null
 Shot "WELCOME"
 if ($Mouse) {
-  MoveTo 436 291; Shot "WELCOME_HOVER"
+  MoveTo 458 286; Shot "WELCOME_HOVER"
   Click
 } else {
   $sh.SendKeys("{ENTER}")
@@ -71,7 +71,7 @@ if ($Mouse) {
 Start-Sleep -Milliseconds 700
 Shot "INSTALLING"
 Start-Sleep -Milliseconds 1200
-Shot "INSTALLING_LATER"
+Shot "INSTALLING_LATER"   # the sound wave should have moved on between these two
 $t = 0
 $shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Production Toolkit.lnk'   # made after the files
 while ($t -lt $MaxInstallSeconds -and -not (Test-Path $shortcut)) { Start-Sleep -Seconds 1; $t += 1 }
@@ -79,7 +79,7 @@ Start-Sleep -Seconds 5
 [Native]::SetCursorPos(5, 5) | Out-Null
 Shot "DONE"
 if ($Mouse) {
-  MoveTo 461 291; Shot "DONE_HOVER"
+  MoveTo 483 286; Shot "DONE_HOVER"
   # drag the window by an empty part of it
   MoveTo 520 60
   [Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 300
@@ -87,7 +87,7 @@ if ($Mouse) {
   [Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 400
   [Native]::SetCursorPos(5, 5) | Out-Null
   Shot "DRAGGED"
-  MoveTo 461 291; Click   # Open Production Toolkit
+  MoveTo 483 286; Click   # Open Production Toolkit
   Start-Sleep -Seconds 4
   "SETUP STILL RUNNING AFTER OPEN: $(-not $proc.HasExited)"
   "APP STARTED: $([bool](Get-Process ProductionToolkit -ErrorAction SilentlyContinue))"
