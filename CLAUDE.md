@@ -15,6 +15,12 @@ Storyboards still work but are not offered; leave them be.
 **Windows app (Production Toolkit)**: `toolkit/gui.py` (window, two tabs), `toolkit/job.py`
 (whole subtitle job), `toolkit/review.py` (Claude subtitle review via API),
 `toolkit/script_job.py` (breakdown + Claude check, schedule, DOOD, xlsx, coverage).
+The look is all the app's own (riq: "I don't want it to even look like Windows"): `toolkit/chrome.py`
+takes the Windows frame off and the app draws its title bar, buttons and pop-ups (`dialog/ask/tell`
+in gui.py; never use `messagebox`). The installer is a borderless window made of pictures drawn by
+`app/installer_art.py` and driven by `app/installer.iss`. To see either on real Windows from a cloud
+session, push to a `claude/` branch: the `gui-preview` and `installer-preview` workflows print
+screenshots into their logs (base64 between `NAME_PNG_BASE64_START/END`).
 To release: a tag `vX.Y.Z` starts the windows-app workflow, which builds, self-tests both
 tabs and attaches `ProductionToolkit-Setup.exe` to the release. Cloud sessions cannot push
 tags or create releases, so give riq the prefilled link

@@ -7,7 +7,8 @@ schedule & coverage** (from a screenplay).
 1. Download **ProductionToolkit-Setup.exe** from the latest release on GitHub.
 2. Double-click it. Windows may say "Windows protected your PC" because the app is
    new and not from a big company: click **More info**, then **Run anyway**.
-3. Click through the installer. It adds **Production Toolkit** to the Start menu and the desktop.
+3. Press **Install**, then **Open Production Toolkit** when it finishes. It adds **Production Toolkit**
+   to the Start menu and the desktop.
 
 ## Subtitles
 1. Open **Production Toolkit** and stay on the **Subtitles** tab.
