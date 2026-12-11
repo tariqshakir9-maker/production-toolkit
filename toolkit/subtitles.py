@@ -490,14 +490,17 @@ def import_translation(worksheet: str, out_path: str) -> Path:
     return Path(out_path)
 
 
-def translate_with_claude(worksheet: str, model: str | None = None, batch: int = 40) -> Path:
+def translate_with_claude(worksheet: str, model: str | None = None, batch: int | None = None) -> Path:
     """Fill a worksheet using the Claude API (needs ANTHROPIC_API_KEY).
 
     When Claude is running this toolkit directly in a session, it can fill the
     worksheet itself instead, so no API key is needed.
     """
-    from .claude_api import ask
+    from . import claude_api
 
+    batch = batch or claude_api.batch(40, 20)
+    line = {"type": "object", "required": ["number", "translation"],
+            "properties": {"number": {"type": "integer"}, "translation": {"type": "string"}}}
     p = Path(worksheet)
     data = json.loads(p.read_text(encoding="utf-8"))
     lang = data["rules"]["name"]
@@ -513,9 +516,16 @@ def translate_with_claude(worksheet: str, model: str | None = None, batch: int =
             f"max_line_characters, split with \\n where a line break belongs (only if it does not fit on one line). Keep speaker dashes. "
             f"Use the surrounding lines for context and keep names and tone consistent. Reply with only a JSON "
             f"list of objects with 'number' and 'translation'.\n\n" + json.dumps(payload, ensure_ascii=False))
-        text = ask(prompt, model)
-        found = json.loads(text[text.index("["): text.rindex("]") + 1])
-        by_num = {f["number"]: f["translation"] for f in found}
+        by_num: dict = {}
+        for attempt in range(2):   # a small model sometimes skips lines: ask once more for those
+            todo = [x for x in payload if x["number"] not in by_num]
+            if not todo:
+                break
+            ask_for = prompt if len(todo) == len(payload) else prompt.replace(
+                json.dumps(payload, ensure_ascii=False), json.dumps(todo, ensure_ascii=False))
+            for f in claude_api.ask_list(ask_for, line, model, answer=3000):
+                if str(f.get("translation") or "").strip():
+                    by_num[f.get("number")] = str(f["translation"]).strip()
         for it in chunk:
             it["translation"] = by_num.get(it["number"], it["translation"])
     p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")

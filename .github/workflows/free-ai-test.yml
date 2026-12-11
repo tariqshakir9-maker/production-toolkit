@@ -1,0 +1,31 @@
+name: free-ai-test
+# Sets the free AI up from nothing on a clean Windows machine (engine and model download for real)
+# and has it review, translate, check a breakdown and write coverage. Its output is in the log.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: ["toolkit/local_ai.py", "toolkit/claude_api.py", "app/free_ai_test.py", ".github/workflows/free-ai-test.yml"]
+jobs:
+  free-ai:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install Python packages
+        run: pip install -r requirements.txt
+      - name: Set up and try the free AI
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+        run: python app/free_ai_test.py
+      - name: Engine log
+        if: always()
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:LOCALAPPDATA "Scriptline\ai\engine.log"
+          if (Test-Path $log) { Get-Content $log -Tail 60 }

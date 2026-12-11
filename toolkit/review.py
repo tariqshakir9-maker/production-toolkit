@@ -41,11 +41,18 @@ Subtitles:
 """
 
 
+CHANGE = {"type": "object", "required": ["number", "text", "reason", "guess"],
+          "properties": {"number": {"type": "integer"}, "text": {"type": "string"},
+                         "reason": {"type": "string"}, "guess": {"type": "boolean"}}}
+
+
 def review_with_claude(srt: str, out_srt: str, lang: str, review_json: str | None = None, cast: str = "",
                        kids: bool = False, sdh: bool = False, model: str | None = None,
-                       batch: int = 120) -> tuple[Path, list[dict]]:
+                       batch: int | None = None) -> tuple[Path, list[dict]]:
     """Returns the reviewed file and the list of changes made."""
-    from .claude_api import ask
+    from . import claude_api
+
+    batch = batch or claude_api.batch(120, 25)
 
     rules = st.rules_for(lang, kids, sdh)
     subs = st.load_subs(srt)
@@ -68,14 +75,16 @@ def review_with_claude(srt: str, out_srt: str, lang: str, review_json: str | Non
                                                                       else " with no space") + " before each line",
                                chars=rules["chars"], cast=cast.strip() or "(none given)",
                                payload=json.dumps(chunk, ensure_ascii=False))
-        text = ask(prompt, model)
-        found = json.loads(text[text.index("["): text.rindex("]") + 1])
+        found = claude_api.ask_list(prompt, CHANGE, model, answer=3500)
         for f in found:
-            n = int(f.get("number", 0))
-            if 1 <= n <= len(events) and f.get("text", "").strip():
+            try:
+                n = int(f.get("number", 0))
+            except (TypeError, ValueError):
+                continue
+            if start < n <= start + len(chunk) and str(f.get("text") or "").strip():
                 ev = events[n - 1]
                 before = "\n".join(st.plain_lines(ev))
-                new = f["text"].strip()
+                new = str(f["text"]).strip()
                 if new == before:
                     continue
                 lines = [x.strip() for x in new.split("\n") if x.strip()]
@@ -84,7 +93,7 @@ def review_with_claude(srt: str, out_srt: str, lang: str, review_json: str | Non
                 else:
                     ev.text = st._rewrap(" ".join(lines), rules["chars"], rules)
                 changes.append({"number": n, "before": before, "after": "\n".join(st.plain_lines(ev)),
-                                "reason": f.get("reason", ""), "guess": bool(f.get("guess"))})
+                                "reason": str(f.get("reason") or ""), "guess": bool(f.get("guess"))})
     Path(out_srt).parent.mkdir(parents=True, exist_ok=True)
     subs.save(out_srt, encoding="utf-8")
     return Path(out_srt), changes

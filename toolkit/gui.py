@@ -680,7 +680,7 @@ def main() -> None:
                    highlightcolor=B.ACCENT, padx=8, pady=6, width=20)
     cast.pack(fill="both", expand=True)
     c = card(pages["subtitles"], "Translate into", "Each translation is fitted to the same timing and checked "
-                                                    "again. Needs Claude or the local model.")
+                                                    "again. Needs Claude or the free AI.")
     c.grid(row=2, column=0, columnspan=2, sticky="ew")
     tvars: dict[str, tk.BooleanVar] = {}
     boxes = []
@@ -1307,7 +1307,7 @@ def main() -> None:
                 return
             targets = [c for c, v in tvars.items() if v.get()]
             if targets and engine.get() == "none":
-                if not ask("Translation needs Claude or the local model. Continue without translations?",
+                if not ask("Translation needs Claude or the free AI. Continue without translations?",
                            "Continue", "Go back"):
                     return
                 targets = []
@@ -1761,8 +1761,8 @@ def friendly_error(e: Exception) -> str:
     if kind in ("RateLimitError", "OverloadedError", "InternalServerError") or "overloaded" in low:
         return "Claude is busy right now. Wait a minute and press Start again."
     if kind in ("APIConnectionError", "ConnectError", "ConnectionError") or "connection" in low and "refused" in low:
-        return ("Couldn't reach the thinking engine. Check the internet connection, or that Ollama is open if "
-                "you use the local model.")
+        return ("Couldn't reach the thinking engine. Check the internet connection, or set the free AI up "
+                "again in Settings if you use it.")
     if isinstance(e, FileNotFoundError) and "ffmpeg" in low:
         return "The video tools are missing. Reinstall Scriptline."
     if isinstance(e, FileNotFoundError):

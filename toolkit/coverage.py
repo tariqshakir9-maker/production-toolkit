@@ -127,6 +127,42 @@ def brief(sp: Screenplay, st: dict, script_first: bool = False) -> str:
         "\n\n---- SCRIPT ----\n" + script)
 
 
+ANSWER = 3500   # the longest coverage report, in tokens
+NOTES_TASK = ("\n\n---- YOUR TASK ----\nYou are helping a story analyst who will write coverage of this script "
+              "and has not read it. This is part {n} of {of}. Write notes on this part only: what happens, scene by "
+              "scene; what we learn about each character; the strongest and the weakest moments, naming the scene; "
+              "and one or two lines of dialogue worth quoting. At most 400 words. Reply with the notes only.")
+
+
+def brief_from_notes(sp: Screenplay, st: dict, ask, limit: int) -> str:
+    """For a script too long for the free AI to read at once: it reads the script in parts, makes
+    notes on each, then writes the coverage from its notes."""
+    room = (limit - 1200 - 300) * 3 - len(NOTES_TASK)   # characters of script per part
+    parts: list[str] = [""]
+    for s in sp.scenes:
+        text = f"{s.heading}\n{s.text}\n\n"
+        while len(text) > room:    # one enormous scene: cut it
+            parts.append(text[:room])
+            text = text[room:]
+        if len(parts[-1]) + len(text) > room:
+            parts.append("")
+        parts[-1] += text
+    parts = [p for p in parts if p.strip()]
+    notes = [ask("---- SCRIPT, PART {n} OF {of} ----\n".format(n=n, of=len(parts)) + p +
+                 NOTES_TASK.format(n=n, of=len(parts)), answer=1000) for n, p in enumerate(parts, 1)]
+    words = max(300, (limit - ANSWER - 900) * 3 // max(1, len(notes)))   # keep the last prompt within the limit
+    grade_rows = "\n".join(f"| {a} | | | | |" for a in GRADE_AREAS)
+    template = REPORT_TEMPLATE.format(title=st["title"], pages=st["pages"], runtime=st["runtime_minutes"],
+                                      grade_rows=grade_rows)
+    return ("---- NOTES ON THE WHOLE SCRIPT, IN ORDER ----\n" +
+            "\n\n".join(f"[Part {n} of {len(notes)}]\n{x[:words]}" for n, x in enumerate(notes, 1)) +
+            "\n\n---- YOUR TASK ----\n"
+            "You are a senior story analyst writing coverage for a premium film/TV producer. The notes above "
+            "were made from the full script, part by part. Using them, fill in the template below. Be specific: "
+            "cite scenes and moments. Put a single X in each grade row. Keep it honest: most scripts are a PASS. "
+            "Reply with the filled template only.\n\n" + template + "\n" + stats_markdown(st))
+
+
 def run(script_path: str, out_dir: str, use_api: bool | None = None, model: str | None = None,
         script_first: bool = False) -> dict[str, Path]:
     sp = load(script_path)
@@ -141,9 +177,12 @@ def run(script_path: str, out_dir: str, use_api: bool | None = None, model: str 
         from .claude_api import engine
         use_api = bool(engine())
     if use_api:
-        from .claude_api import ask
+        from . import claude_api, local_ai
 
-        report = ask(b, model)
+        if claude_api.engine() == "local" and local_ai.tokens(b) + ANSWER > local_ai.context_limit():
+            b = brief_from_notes(sp, st, claude_api.ask, local_ai.context_limit())
+            paths["brief"].write_text(b, encoding="utf-8")
+        report = claude_api.ask(b, model, answer=ANSWER)
         paths["report"] = out / "coverage.md"
         paths["report"].write_text(report, encoding="utf-8")
     return paths

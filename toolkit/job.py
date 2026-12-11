@@ -132,7 +132,7 @@ def run_job(video: str, out_root: str, source_lang: str | None = None, targets: 
             continue
         name_t = st.rules_for(code)["name"]
         if not use_claude:
-            log(f"{name_t}: skipped (translation needs Claude or the local model).")
+            log(f"{name_t}: skipped (translation needs Claude or the free AI).")
             continue
         log(f"Translating into {name_t}...")
         ws = st.export_for_translation(str(final), code, str(work / f"{code}.worksheet.json"), kids)
@@ -169,7 +169,7 @@ def _write_readme(out: Path, summary: dict, lang_name: str, unsure: int) -> None
          f"{summary['problems']} line(s) still break a rule: see the QC report files."), "",
     ]
     if summary.get("engine") == "local":
-        text += ["The LOCAL MODEL on this computer reviewed the text (not Claude): it is weaker, so have",
+        text += ["The FREE AI on this computer reviewed the text (not Claude): it is weaker, so have",
                  "the file checked. See 'Review notes'; lines marked 'listen' are guesses."]
     elif summary["reviewed"]:
         text += ["Claude reviewed and corrected the text. See 'Review notes' for every change; lines marked",

@@ -118,6 +118,9 @@ def _main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("lessons", help="Show what the app has learned")
     p.add_argument("--into")
 
+    p = sub.add_parser("free-ai", help="The free AI on this computer: set it up, check it, stop it or remove it")
+    p.add_argument("what", choices=["setup", "status", "stop", "remove"])
+
     a = ap.parse_args(argv)
 
     if a.cmd == "breakdown":
@@ -190,6 +193,26 @@ def _main(argv: list[str] | None = None) -> int:
             m = re.match(r"^(.*?):(\d+(?:\.\d+)?)$", it)
             items.append((m.group(1), float(m.group(2))) if m else (it, None))
         paths = {"video": storyboard.assemble(items, a.out, a.audio)}
+    elif a.cmd == "free-ai":
+        from . import local_ai
+        if a.what == "setup":
+            last = {"at": -1}
+
+            def show(stage: str, part: float, detail: str) -> None:
+                step = (stage, int(part * 20))
+                if step != last["at"]:
+                    last["at"] = step
+                    print(f"{stage}: {int(part * 100)}% {detail}", flush=True)
+            print(f"This computer: {local_ai.ram_gb():.0f} GB memory, NVIDIA card: {local_ai.nvidia()}. "
+                  f"Model: {local_ai.model()}. To download: about {local_ai.download_gb()} GB.")
+            print("Ready:", local_ai.setup(show))
+        elif a.what == "status":
+            print(local_ai.status(), "| engine at", local_ai.url(), "| model", local_ai.model())
+        elif a.what == "stop":
+            local_ai.stop()
+        else:
+            local_ai.remove()
+        paths = {}
     elif a.cmd in ("learn-breakdown", "learn-subs", "lessons"):
         import json
         from . import learning

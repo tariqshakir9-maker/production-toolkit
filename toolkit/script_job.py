@@ -55,10 +55,17 @@ Scenes:
 """
 
 
-def review_breakdown_with_claude(sp: Screenplay, scenes: list[bd.SceneBreakdown], batch: int = 12,
+def review_breakdown_with_claude(sp: Screenplay, scenes: list[bd.SceneBreakdown], batch: int | None = None,
                                  model: str | None = None, log: Log = print) -> list[dict]:
     """Claude reads each scene and corrects its breakdown in place. Returns what changed."""
-    from .claude_api import ask
+    from . import claude_api
+
+    batch = batch or claude_api.batch(12, 3)
+    entry = {"type": "object", "required": ["scene", "synopsis", "elements", "changed"],
+             "properties": {"scene": {"type": "string"}, "synopsis": {"type": "string"},
+                            "elements": {"type": "object", "properties": {
+                                c: {"type": "array", "items": {"type": "string"}} for c in bd.CATEGORIES}},
+                            "changed": {"type": "string"}}}
 
     cast: list[str] = []
     for s in scenes:
@@ -72,11 +79,10 @@ def review_breakdown_with_claude(sp: Screenplay, scenes: list[bd.SceneBreakdown]
                     "lines_the_tool_was_unsure_of": s.flags} for s in chunk]
         prompt = REVIEW_PROMPT.format(cats=", ".join(bd.CATEGORIES), cast=", ".join(cast) or "(none found)",
                                       payload=json.dumps(payload, ensure_ascii=False, indent=1))
-        text = ask(prompt, model)
-        return json.loads(text[text.index("["): text.rindex("]") + 1])
+        return claude_api.ask_list(prompt, entry, model, answer=1500 * len(chunk))
 
     changes: list[dict] = []
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=claude_api.workers(4)) as pool:
         for n, (chunk, found) in enumerate(zip(chunks, pool.map(one, chunks)), 1):
             by_label = {str(f.get("scene", "")).strip(): f for f in found if isinstance(f, dict)}
             for s in chunk:
@@ -160,7 +166,7 @@ def run_script_job(script: str, out_root: str, pages_per_day: float = 5, locatio
         if eng:
             log(f"Checking the breakdown against the script with {claude_api.engine_name()}, scene by scene...")
             draft = [bd.SceneBreakdown(**json.loads(json.dumps(x.__dict__))) for x in scenes]
-            changes = review_breakdown_with_claude(sp, scenes, batch=4 if eng == "local" else 12,
+            changes = review_breakdown_with_claude(sp, scenes, batch=None,
                                                    model=model, log=log)
             notes += [f"{claude_api.engine_name()[0].upper() + claude_api.engine_name()[1:]} read every scene "
                       "and corrected the breakdown. What changed:", ""]
@@ -192,7 +198,7 @@ def run_script_job(script: str, out_root: str, pages_per_day: float = 5, locatio
             if "Script by the numbers" not in md:
                 md += "\n\n" + cov.stats_markdown(st) + "\n"
             if eng == "local":
-                md = ("> Written by a local model on this computer, not by Claude. Check it before "
+                md = ("> Written by the free AI on this computer, not by Claude. Check it before "
                       "sending it to a client.\n\n" + md)
             (out / "Coverage.html").write_text(markdown_to_html(md, f"Coverage: {sp.title}"), encoding="utf-8")
             (out / "Coverage.md").write_text(md, encoding="utf-8")
@@ -203,7 +209,7 @@ def run_script_job(script: str, out_root: str, pages_per_day: float = 5, locatio
             (out / "Script numbers.html").write_text(markdown_to_html(md, f"Numbers: {sp.title}"),
                                                      encoding="utf-8")
             summary["files"]["numbers"] = str(out / "Script numbers.html")
-            log("Coverage report skipped (it needs Claude or the local model); the script's numbers are saved.")
+            log("Coverage report skipped (it needs Claude or the free AI); the script's numbers are saved.")
 
     _write_readme(out, summary, do_breakdown, do_coverage)
     (work / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
@@ -285,7 +291,7 @@ def _write_readme(out: Path, s: dict, did_bd: bool, did_cov: bool) -> None:
             t += ["Claude checked every scene of the breakdown against the script; see",
                   "'Breakdown notes.txt' for what changed. The app learned from those corrections."]
         elif s["engine"] == "local":
-            t += ["The local model checked every scene against the script; see 'Breakdown notes.txt'.",
+            t += ["The free AI on this computer checked every scene against the script; see 'Breakdown notes.txt'.",
                   "It is weaker than Claude: have the breakdown checked before it goes to a client."]
         else:
             t += ["This breakdown is the MACHINE DRAFT (no thinking engine was used). It finds most",
@@ -300,13 +306,13 @@ def _write_readme(out: Path, s: dict, did_bd: bool, did_cov: bool) -> None:
               "location access, weather cover and turnaround.", ""]
     if did_cov:
         if "coverage" in s["files"]:
-            who = "the local model on this computer" if s["engine"] == "local" else "Claude"
+            who = "the free AI on this computer" if s["engine"] == "local" else "Claude"
             t += ["Coverage.html - the reader's report (logline, synopsis, comments, grades and a",
                   f"                PASS / CONSIDER / RECOMMEND verdict), written by {who} after",
                   "                reading the whole script. Coverage.md is the same text for editing.", ""]
         else:
             t += ["Script numbers.html - length, scenes, locations and who carries the dialogue.",
-                  "The written coverage needs Claude or the local model.", ""]
+                  "The written coverage needs Claude or the free AI.", ""]
     t += ["The 'working files' folder holds CSV copies for scheduling software and the raw data."]
     (out / "READ ME FIRST.txt").write_text("\n".join(t) + "\n", encoding="utf-8")
 

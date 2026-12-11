@@ -98,7 +98,7 @@ def test_local_engine(monkeypatch):
         def do_GET(self):
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(json.dumps({"models": [{"name": "qwen3:8b"}]}).encode())
+            self.wfile.write(json.dumps({"models": [{"name": "test-model"}]}).encode())
 
         def do_POST(self):
             seen["body"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -108,14 +108,16 @@ def test_local_engine(monkeypatch):
 
     srv = HTTPServer(("127.0.0.1", 0), Fake)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    monkeypatch.setattr(claude_api, "OLLAMA", f"http://127.0.0.1:{srv.server_port}")
+    monkeypatch.setenv("OLLAMA_HOST", f"http://127.0.0.1:{srv.server_port}")
+    monkeypatch.setenv("TOOLKIT_LOCAL_MODEL", "test-model")
     monkeypatch.setenv("TOOLKIT_ENGINE", "local")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     assert claude_api.engine() == "local" and claude_api.local_status() == "ready"
     assert claude_api.ask("hello") == "[1]"
-    assert seen["body"]["model"] == "qwen3:8b" and seen["body"]["messages"][0]["content"] == "hello"
+    assert seen["body"]["model"] == "test-model" and seen["body"]["messages"][0]["content"] == "hello"
     srv.shutdown()
-    monkeypatch.setattr(claude_api, "OLLAMA", "http://127.0.0.1:9")
+    monkeypatch.setenv("OLLAMA_HOST", "http://127.0.0.1:9")
+    monkeypatch.setenv("PATH", "")
     assert claude_api.local_status() == "no-ollama"
 
 
