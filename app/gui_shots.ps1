@@ -37,12 +37,15 @@ Start-Sleep -Milliseconds 800
 [Native2]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 300
 1..10 | ForEach-Object { [Native2]::mouse_event(1, 12, 6, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }
 [Native2]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 500
+At 24.5
 Shot "MOVED"
 [Native2]::SetCursorPos(200 + 120 + 1280 - 4, 90 + 60 + 820 - 4) | Out-Null; Start-Sleep -Milliseconds 300
 [Native2]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 300
 1..10 | ForEach-Object { [Native2]::mouse_event(1, 14, 8, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }
 [Native2]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 600
+At 28.8
 Shot "RESIZED"
+"APP STILL RUNNING: $(-not $p.HasExited)"
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 "--- what the app printed"; Get-Content tour_out.txt -ErrorAction SilentlyContinue
 "--- errors"; Get-Content tour_err.txt -ErrorAction SilentlyContinue

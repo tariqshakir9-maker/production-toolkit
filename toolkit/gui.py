@@ -228,13 +228,13 @@ def main() -> None:
     def dialog(title: str, width: int = 460) -> tuple[tk.Toplevel, tk.Frame]:
         """A small window in the app's own style, centred on the main window. Returns it and its body."""
         w = tk.Toplevel(root, bg=B.CARD_EDGE)
+        w.withdraw()  # built and placed first, shown by place_now()
         w.title(title)
-        w.transient(root)
         w.resizable(False, False)
         if own_frame:
             chrome.frameless_dialog(w)
         else:
-            _windows_polish(w)
+            w.transient(root)
         shell = tk.Frame(w, bg=BG)
         shell.pack(fill="both", expand=True, padx=1, pady=1)  # the 1 px edge is the window's outline
         head = tk.Frame(shell, bg=BG)
@@ -254,6 +254,12 @@ def main() -> None:
             x = root.winfo_rootx() + (root.winfo_width() - w.winfo_reqwidth()) // 2
             y = root.winfo_rooty() + (root.winfo_height() - w.winfo_reqheight()) // 3
             w.geometry(f"+{max(0, x)}+{max(0, y)}")
+            w.deiconify()
+            chrome.move_to(w, max(0, x), max(0, y))
+            if own_frame:
+                chrome.round_corners(w)
+            else:
+                _windows_polish(w)
             w.lift()
             w.focus_force()
         w.place_now = place  # type: ignore[attr-defined]
@@ -1251,6 +1257,14 @@ def main() -> None:
                                    flush=True))):
             root.after(ms, lambda w=what, s=step: (say("before " + w), s()))
             root.after(ms + 900, lambda w=what: say("after " + w))
+
+        def where_is_dialog():
+            d = root.grab_current()
+            print(f"TOUR dialog at {d.winfo_rootx()},{d.winfo_rooty()} size {d.winfo_width()}x{d.winfo_height()}; "
+                  f"main window at {root.winfo_rootx()},{root.winfo_rooty()}" if d else "TOUR no dialog", flush=True)
+        root.after(17500, where_is_dialog)
+        root.after(24000, lambda: say("after being moved by the title bar"))
+        root.after(28000, lambda: say("after being resized by the corner"))
     if os.environ.get("TOOLKIT_GUI_SHOT"):  # used to check the design: save a picture and close
         def shot():
             from PIL import ImageGrab

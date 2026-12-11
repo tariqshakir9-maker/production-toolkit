@@ -67,23 +67,40 @@ def frameless(root) -> bool:
 
 
 def frameless_dialog(win) -> None:
-    """A small borderless window (the app's own dialogs)."""
+    """A small borderless window (the app's own dialogs). Call before the window is shown."""
     try:
         win.overrideredirect(True)
     except Exception:
-        return
-    round_corners(win)
+        pass
 
 
 def drag(win, part: int = CAPTION) -> None:
-    """Let Windows move (CAPTION) or resize (an edge code) the window while the mouse button is down."""
+    """Let Windows move (CAPTION) or resize (an edge code) the window while the mouse button is down.
+
+    The request is *posted*, not sent: Windows then runs its move/resize loop from Tk's own event
+    loop. Sending it from inside a Tk callback crashes Python as soon as Tk calls back into it.
+    """
     if not WINDOWS:
         return
     try:
         import ctypes
         user32 = ctypes.windll.user32
+        x, y = win.winfo_pointerx(), win.winfo_pointery()
         user32.ReleaseCapture()
-        user32.SendMessageW(_hwnd(win), 0x00A1, part, 0)  # WM_NCLBUTTONDOWN
+        user32.PostMessageW(_hwnd(win), 0x00A1, part, ((y & 0xFFFF) << 16) | (x & 0xFFFF))  # WM_NCLBUTTONDOWN
+    except Exception:
+        pass
+
+
+def move_to(win, x: int, y: int) -> None:
+    """Put a window's top-left corner at a screen position (for the app's own dialogs)."""
+    win.geometry(f"+{x}+{y}")
+    if not WINDOWS:
+        return
+    try:
+        import ctypes
+        win.update_idletasks()
+        ctypes.windll.user32.SetWindowPos(_hwnd(win), 0, int(x), int(y), 0, 0, 0x0001 | 0x0004 | 0x0010)
     except Exception:
         pass
 
