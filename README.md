@@ -13,16 +13,16 @@ fixing or translating.
 streamers ingest), a QC report for each language, a list of words to double-check,
 and translations that fit the same timing.
 
-**Windows app:** *Scriptline* does the whole job in a window. Subtitles tab:
+**Windows and Mac app:** *Scriptline* does the whole job in a window. Subtitles tab:
 pick a video, tick languages, press Start. Scripts tab: pick a screenplay and get the
 breakdown, stripboard, draft shooting schedule, Day Out of Days (Excel and a printable
 page) and coverage. The thinking steps run on Claude, on a free AI that the app sets up on the computer with one
 press (Qwen 3.5, an open model, run by the open-source Ollama engine; no account needed), or not at
 all, and the app learns from every correction so it relies on Claude less over time.
-Download `Scriptline-Setup.exe` from the latest
-GitHub release; see [INSTALL.md](INSTALL.md). The installer is built and tested on
-a real Windows machine by `.github/workflows/windows-app.yml` (push a `v*` tag to
-publish a new version).
+Download `Scriptline-Setup.exe` (Windows) or `Scriptline-Mac.dmg` (Mac with an Apple chip) from
+the latest GitHub release; see [INSTALL.md](INSTALL.md). The installer is built and tested on
+a real Windows machine by `.github/workflows/windows-app.yml` and the Mac disk image on a real
+Mac by `.github/workflows/mac-app.yml` (push a `v*` tag to publish a new version of both).
 
 See [`examples/tears_of_steel/`](examples/tears_of_steel/) for a real 12-minute
 film done start to finish: the automatic draft, the final English and Spanish

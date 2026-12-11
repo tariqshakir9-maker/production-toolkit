@@ -1,14 +1,32 @@
-# Scriptline for Windows: install and use
+# Scriptline for Windows and Mac: install and use
 
 One program with two tabs: **Subtitles** (from a video) and **Script breakdown,
 schedule & coverage** (from a screenplay).
 
-## Install (once)
+## Install on Windows (once)
 1. Download **Scriptline-Setup.exe** from the latest release on GitHub.
 2. Double-click it. Windows may say "Windows protected your PC" because the app is
    new and not from a big company: click **More info**, then **Run anyway**.
 3. Press **Install**, then **Open Scriptline** when it finishes. It adds **Scriptline**
    to the Start menu and the desktop.
+
+## Install on a Mac (once)
+For Macs with an Apple chip (M1 or newer, which is every Mac sold since 2020-2021).
+1. Download **Scriptline-Mac.dmg** from the latest release on GitHub and double-click it.
+2. In the window that opens, drag **Scriptline** onto **Applications**.
+3. Open **Scriptline** from Applications (or Launchpad). The first time, the Mac says it
+   *could not verify* the app, because it is new and not yet registered with Apple. Press
+   **Done**, then open **System Settings > Privacy & Security**, scroll down to *Security*
+   and press **Open Anyway** next to the line about Scriptline. Press **Open Anyway** once
+   more and type the Mac's password. This is needed only once.
+4. If the Mac instead says the app *is damaged and should be moved to the Trash*, it is not
+   damaged: it is the same check, worded differently on some Macs. Open **Terminal**, paste
+   `xattr -dr com.apple.quarantine /Applications/Scriptline.app`, press Return, and open
+   Scriptline again.
+
+On a Mac the Claude key is kept in the Mac's Keychain, the shortcuts use the Command key
+instead of Ctrl, and the app's own files are in `~/Library/Application Support/Scriptline`
+(where this guide says `%APPDATA%\Scriptline`).
 
 ## Subtitles
 1. Open **Scriptline** and stay on the **Subtitles** tab.

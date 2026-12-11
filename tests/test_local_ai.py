@@ -222,3 +222,18 @@ def test_breakdown_check_takes_only_corrections(engine):
     assert first.elements["cast"] == before["cast"] and gone in first.elements["cast"]   # never loses all its cast
     assert all(first.elements[k] == v for k, v in before.items() if k not in ("props", "cast"))
     assert all(len(c["messages"][0]["content"]) and c["options"]["num_predict"] <= 2100 for c in Engine.chats)
+
+
+def test_free_ai_may_correct_a_line_but_not_rewrite_it(engine, tmp_path):
+    """Seen in a real run: the small model 'corrected' "You're a jerk, Tom." into "Oh, I'm sorry."."""
+    from toolkit import review
+    Engine.models.add("qwen3.5:4b-q4_K_M")
+    srt = tmp_path / "in.srt"
+    srt.write_text("1\n00:00:01,000 --> 00:00:04,000\nShould it you be down there?\n\n"
+                   "2\n00:00:05,000 --> 00:00:08,000\nYou're a jerk, Tom.\n", encoding="utf-8")
+    Engine.reply = json.dumps({"items": [
+        {"number": 1, "text": "Should you be down there?", "reason": "extra word", "guess": False},
+        {"number": 2, "text": "Oh, I'm sorry.", "reason": "misheard", "guess": False}]})
+    _, changes = review.review_with_claude(str(srt), str(tmp_path / "out.srt"), "en")
+    assert [(c["number"], c["after"]) for c in changes] == [(1, "Should you be down there?")]
+    assert "You're a jerk, Tom." in (tmp_path / "out.srt").read_text(encoding="utf-8")

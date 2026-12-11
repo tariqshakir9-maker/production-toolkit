@@ -46,6 +46,12 @@ CHANGE = {"type": "object", "required": ["number", "text", "reason", "guess"],
                          "reason": {"type": "string"}, "guess": {"type": "boolean"}}}
 
 
+def _alike(a: str, b: str) -> float:
+    """How alike two lines are, 0 to 1. A real correction changes a word or two: 0.8 and up."""
+    import difflib
+    return difflib.SequenceMatcher(None, a.lower(), b.lower()).ratio()
+
+
 def review_with_claude(srt: str, out_srt: str, lang: str, review_json: str | None = None, cast: str = "",
                        kids: bool = False, sdh: bool = False, model: str | None = None,
                        batch: int | None = None) -> tuple[Path, list[dict]]:
@@ -69,13 +75,14 @@ def review_with_claude(srt: str, out_srt: str, lang: str, review_json: str | Non
                       "too_fast": st.reading_speed(ev, rules) > rules["cps_limit"] + 0.05,
                       "unsure_words": unsure.get(n, [])})
     changes: list[dict] = []
+    local = claude_api.engine() == "local"
     for start in range(0, len(items), batch):
         chunk = items[start:start + batch]
         prompt = PROMPT.format(lang=rules["name"], dash="a hyphen" + (" and a space" if rules.get("dash", "-") != "-"
                                                                       else " with no space") + " before each line",
                                chars=rules["chars"], cast=cast.strip() or "(none given)",
                                payload=json.dumps(chunk, ensure_ascii=False))
-        if claude_api.engine() == "local":   # a small model tends to copy every line back: that is slow
+        if local:   # a small model tends to copy every line back: that is slow
             prompt += ('\nMost subtitles are already right: leave those out of your reply completely. For example, '
                        'if only subtitle 12 has a mistake, your whole reply is {"items": [{"number": 12, "text": '
                        '"the corrected text", "reason": "misheard word", "guess": false}]}. Keep each reason to a '
@@ -92,6 +99,8 @@ def review_with_claude(srt: str, out_srt: str, lang: str, review_json: str | Non
                 new = str(f["text"]).strip()
                 if new == before:
                     continue
+                if local and not chunk[n - start - 1]["too_fast"] and _alike(before, new) < 0.5:
+                    continue   # a small model sometimes rewrites a whole line: that is not a correction
                 lines = [x.strip() for x in new.split("\n") if x.strip()]
                 if len(lines) <= st.MAX_LINES and all(st.char_count(x, rules) <= rules["chars"] for x in lines):
                     ev.text = "\\N".join(lines)

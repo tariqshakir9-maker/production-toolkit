@@ -1766,10 +1766,11 @@ def main() -> None:
         if ps:
             more[what][:] = list(ps[1:])
             var.set(ps[0])
-    root.bind_all("<Control-o>", shortcut_open)
-    root.bind_all("<Control-Return>", lambda e: on_start())
+    mod = "Command" if MAC else "Control"   # a Mac's shortcuts use the Command key
+    root.bind_all(f"<{mod}-o>", shortcut_open)
+    root.bind_all(f"<{mod}-Return>", lambda e: on_start())
     for n_, page_ in enumerate(("subtitles", "scripts", "settings"), 1):
-        root.bind_all(f"<Control-Key-{n_}>", lambda e, p=page_: go(p))
+        root.bind_all(f"<{mod}-Key-{n_}>", lambda e, p=page_: go(p))
 
     def on_close():
         if state["proc"] is not None:

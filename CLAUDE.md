@@ -23,8 +23,16 @@ re-tints the Sun Valley theme to midnight (bump `LOOK` there when that recolouri
 `app/installer_art.py` and driven by `app/installer.iss`. To see either on real Windows from a cloud
 session, push to a `claude/` branch: the `gui-preview` and `installer-preview` workflows print
 screenshots into their logs (base64 between `NAME_PNG_BASE64_START/END`).
-To release: a tag `vX.Y.Z` starts the windows-app workflow, which builds, self-tests both
-tabs and attaches `Scriptline-Setup.exe` to the release. Cloud sessions cannot push
+**Mac app**: the same code, built by the `mac-app` workflow on an Apple-chip runner into
+`Scriptline-Mac.dmg` (`app/mac/`: test clip, pictures, disk image picture and check). On a Mac the
+window keeps the Mac's own title bar (the custom frame in `chrome.py` is Windows only), ffmpeg comes
+from the `imageio-ffmpeg` package (there is no ffprobe: `media.py` reads the video with PyAV instead),
+settings live in `~/Library/Application Support/Scriptline` and the key in the Keychain. The app has no
+Apple Developer ID, so a Mac asks before first opening it (steps in INSTALL.md); removing that needs
+Apple's developer programme (99 dollars a year), which is riq's call. Push a change under `app/mac/`
+to a `claude/` branch to build and see pictures (`MAC..._PNG_BASE64_START/END` in the log).
+To release: a tag `vX.Y.Z` starts the windows-app and mac-app workflows, which build, self-test both
+tabs and attach `Scriptline-Setup.exe` and `Scriptline-Mac.dmg` to the release. Cloud sessions cannot push
 tags or create releases, so give riq the prefilled link
 `https://github.com/tariqshakir9-maker/production-toolkit/releases/new?tag=vX.Y.Z&target=main&title=Scriptline+vX.Y.Z`
 (one click on Publish release); the installer appears on it about 10 minutes later.
