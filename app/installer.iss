@@ -328,10 +328,13 @@ begin
     exit;
   if CurPageID = wpWelcome then
     SetStage(0)
-  else if CurPageID = wpInstalling then
-    SetStage(1)
   else if CurPageID = wpFinished then
     SetStage(2)
+  else if (CurPageID = wpInstalling) or (CurPageID = wpPreparing) or (CurPageID = wpReady) then
+  begin
+    if Stage <> 1 then
+      SetStage(1);  { "preparing" passes in a moment; it looks the same as installing }
+  end
   else
   begin
     ShowPlainWizard;

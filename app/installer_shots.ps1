@@ -54,6 +54,7 @@ function MoveTo($dx, $dy) { $r = WinRect; [Native]::SetCursorPos($r.L + $dx, $r.
 function Click { [Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
 
 $installed = Join-Path $env:LOCALAPPDATA "Programs\Production Toolkit"
+Remove-Item (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Production Toolkit.lnk') -ErrorAction SilentlyContinue
 $proc = Start-Process $Setup -PassThru
 Start-Sleep -Seconds 7
 $sh = New-Object -ComObject WScript.Shell
@@ -72,8 +73,9 @@ Shot "INSTALLING"
 Start-Sleep -Milliseconds 1200
 Shot "INSTALLING_LATER"
 $t = 0
-while ($t -lt $MaxInstallSeconds -and -not (Test-Path (Join-Path $installed "unins000.exe"))) { Start-Sleep -Seconds 2; $t += 2 }
-Start-Sleep -Seconds 6
+$shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Production Toolkit.lnk'   # made after the files
+while ($t -lt $MaxInstallSeconds -and -not (Test-Path $shortcut)) { Start-Sleep -Seconds 1; $t += 1 }
+Start-Sleep -Seconds 5
 [Native]::SetCursorPos(5, 5) | Out-Null
 Shot "DONE"
 if ($Mouse) {
