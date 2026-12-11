@@ -12,7 +12,7 @@ permissions:
   contents: write
 jobs:
   build:
-    runs-on: macos-14   # Apple chip (M1 and later)
+    runs-on: macos-15   # Apple chip (M1 and later)
     timeout-minutes: 60
     env:
       APP_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.0.0-test' }}
