@@ -165,6 +165,27 @@ def _is_dual_speaker(lines: list[str]) -> bool:
     return len(lines) == 2 and all(ln.startswith("-") for ln in lines)
 
 
+def _starts_sentence(events: list, i: int) -> bool:
+    """True when subtitle i starts a new sentence (first one, or the one before ends one)."""
+    if i == 0:
+        return True
+    prev = " ".join(plain_lines(events[i - 1])).rstrip(" \"'”’»)]")
+    return prev.endswith((".", "?", "!", "…")) and not prev.endswith("...")
+
+
+def _small_first_letter(text: str) -> int:
+    """Index of the first letter of the text (outside {tags}) if it is lower case, else -1."""
+    depth = 0
+    for k, ch in enumerate(text):
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth = max(0, depth - 1)
+        elif depth == 0 and ch.isalpha():
+            return k if ch.islower() and ch.upper() != ch else -1
+    return -1
+
+
 def qc(subs: pysubs2.SSAFile, lang: str = "en", fps: float = 24.0, kids: bool = False,
        sdh: bool = False) -> list[Issue]:
     r = rules_for(lang, kids, sdh)
@@ -202,6 +223,8 @@ def qc(subs: pysubs2.SSAFile, lang: str = "en", fps: float = 24.0, kids: bool = 
             add("Unneeded line break",
                 "Fits on one line; Netflix says text should usually stay on one line unless it's too long",
                 True, "warning")
+        if not _is_dual_speaker(lines) and _starts_sentence(events, i) and _small_first_letter(ev.text) >= 0:
+            add("Small first letter", "Starts a sentence with a small letter", True, "warning")
         if ev.duration <= 0:
             add("Ends before it starts", f"Out-time is not after in-time ({ev.duration} ms)", False)
             continue
@@ -294,6 +317,11 @@ def autofix(subs: pysubs2.SSAFile, lang: str = "en", fps: float = 24.0, kids: bo
         elif any(ln != ln.strip() or "  " in ln for ln in raw_lines(ev)):
             ev.text = "\\N".join(re.sub(r" {2,}", " ", ln.strip()) for ln in ev.text.replace("\\n", "\\N").split("\\N"))
             changes.append(f"#{n}: removed extra spaces")
+        # A new sentence starts with a capital letter.
+        k = _small_first_letter(ev.text)
+        if k >= 0 and not _is_dual_speaker(plain_lines(ev)) and _starts_sentence(events, i):
+            ev.text = ev.text[:k] + ev.text[k].upper() + ev.text[k + 1:]
+            changes.append(f"#{n}: capital letter at the start of the sentence")
         # Two speakers: hyphen style for this language.
         if r.get("dash") and _is_dual_speaker(plain_lines(ev)) and not TAG_RE.search(ev.text):
             new = "\\N".join(r["dash"] + ln.lstrip("-").strip() for ln in plain_lines(ev))

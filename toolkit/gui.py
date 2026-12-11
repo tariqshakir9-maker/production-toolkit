@@ -75,6 +75,19 @@ def app_version() -> str:
         return "dev"
 
 
+def _fit_geometry(saved: str | None, root) -> str:
+    """The window's last size and place, if it still fits on the screen; otherwise a centred default."""
+    import re
+    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+    m = re.fullmatch(r"(\d+)x(\d+)([+-]-?\d+)([+-]-?\d+)", saved or "")
+    if m:
+        w, h, x, y = int(m[1]), int(m[2]), int(m[3]), int(m[4])
+        if 0 <= x < sw - 100 and 0 <= y < sh - 100 and w <= sw and h <= sh:
+            return saved
+    w, h = min(1280, sw - 40), min(820, sh - 80)
+    return f"{max(w, 1140)}x{max(h, 720)}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 3)}"
+
+
 def _ui_fonts(tkfont) -> tuple[str, str, str]:
     have = set(tkfont.families())
     pick = lambda *names: next((n for n in names if n in have), "TkDefaultFont")  # noqa: E731
@@ -123,8 +136,10 @@ def main() -> None:
     except Exception:
         root = tk.Tk()
     root.title(APP_NAME)
-    root.geometry(os.environ.get("TOOLKIT_GUI_SIZE", "1280x820"))
     root.minsize(1140, 720)
+    root.geometry(os.environ.get("TOOLKIT_GUI_SIZE") or _fit_geometry(settings.get("geometry"), root))
+    if settings.get("zoomed") and sys.platform.startswith("win") and not os.environ.get("TOOLKIT_GUI_SIZE"):
+        root.state("zoomed")
     style = ttk.Style()
     try:  # Sun Valley (Windows 11 look) recoloured to the brand accent
         tcl = B.themed_sv_ttk(SETTINGS.parent)
@@ -259,6 +274,8 @@ def main() -> None:
     sdh = tk.BooleanVar(value=settings.get("sdh", False))
     kids = tk.BooleanVar(value=False)
 
+    more: dict[str, list[str]] = {"video": [], "script": []}  # extra files queued after the first
+
     def file_card(parent, title, var, kinds, what, hint):
         c = card(parent, title)
         row = ttk.Frame(c.body)
@@ -269,16 +286,26 @@ def main() -> None:
         where.pack(anchor="w", pady=(2, 0))
 
         def choose():
-            p = filedialog.askopenfilename(title=f"Choose the {what}", filetypes=kinds)
-            if p:
-                var.set(p)
+            ps = filedialog.askopenfilenames(title=f"Choose the {what} (several are done one after another)",
+                                             filetypes=kinds)
+            if ps:
+                more[what][:] = list(ps[1:])
+                var.set(ps[0])
 
         def shown(*_):
             p = Path(var.get())
             if p.is_file():
                 size = p.stat().st_size
-                name.configure(text="✓  " + p.name)
-                where.configure(text=f"{p.parent}  ·  {size / 1e6:,.1f} MB" if size > 1e6 else str(p.parent))
+                extra = len(more[what])
+                name.configure(text="✓  " + p.name + (f"   + {extra} more" if extra else ""))
+                if extra:
+                    where.configure(text=f"{extra + 1} {what}s will be done one after another, with the same "
+                                         "settings.")
+                else:
+                    where.configure(text=f"{p.parent}  ·  {size / 1e6:,.1f} MB" if size > 1e6 else str(p.parent))
+            else:
+                name.configure(text=f"Choose or drop a {what}")
+                where.configure(text=hint)
         var.trace_add("write", shown)
         ttk.Button(row, text=f"Choose {what}...", command=choose).pack(side="right")
         return c
@@ -361,10 +388,12 @@ def main() -> None:
     teach_btn.pack(anchor="w")
 
     # ---------------- Settings page
-    key = tk.StringVar(value=settings.get("api_key", ""))
+    from . import keystore
+    key = tk.StringVar(value=keystore.load_key(settings))
+    save_settings(settings)  # a key from an older version is now in the safe store, not the file
     outdir = tk.StringVar(value=settings.get("outdir") or str(Path.home() / "Documents" / "Production Toolkit"))
-    ENGINES = [("claude", "Claude", "Best results. Needs a Claude API key; a script or an episode usually "
-                                    "costs well under a few dollars."),
+    ENGINES = [("claude", "Claude", "Best results. Connect Claude once (on the right); a script or an episode "
+                                    "usually costs well under a few dollars of API credit."),
                ("local", "Local model on this computer", "Free and offline, using the Ollama program. Weaker "
                                                          "than Claude and slow without a graphics card."),
                ("none", "None", "Machine drafts plus the lessons the app has learned.")]
@@ -376,11 +405,12 @@ def main() -> None:
         ttk.Radiobutton(c.body, text=label, value=val, variable=engine).pack(anchor="w", pady=(6, 0))
         note(c.body, desc, padx=(28, 0))
     link(c.body, "Get Ollama (free)", "https://ollama.com/download").pack(anchor="w", padx=(28, 0), pady=(8, 0))
-    c = key_card = card(pages["settings"], "Claude API key")
+    c = key_card = card(pages["settings"], "Connect Claude",
+                        "Uses the API credit on your Claude account. Done once; the app remembers it.")
     c.grid(row=0, column=1, sticky="nsew", padx=(6, 0), pady=(0, 12))
+    conn_lbl = tk.Label(c.body, bg=BG, fg=B.INK, font=F["bold"], anchor="w", justify="left")
+    conn_lbl.pack(anchor="w", pady=(0, 8))
     ttk.Entry(c.body, textvariable=key, show="•").pack(fill="x")
-    link(c.body, "Get a key at console.anthropic.com",
-         "https://console.anthropic.com/settings/keys").pack(anchor="w", pady=(8, 0))
     c = card(pages["settings"], "Results folder")
     c.grid(row=1, column=1, sticky="nsew", padx=(6, 0), pady=(0, 12))
     ttk.Entry(c.body, textvariable=outdir).pack(fill="x")
@@ -551,6 +581,7 @@ def main() -> None:
         tag = ("bad" if "went wrong" in low or "fail" in low or "cancelled" in low else
                "good" if low.startswith(("done", "your files")) or "pass" in msg else
                "head" if low.startswith("starting") else "")
+        state["lines"].append(time.strftime("%H:%M:%S  ") + msg)
         logbox.configure(state="normal")
         logbox.insert("end", time.strftime("%H:%M  "), "time")
         logbox.insert("end", msg + "\n", tag)
@@ -558,7 +589,8 @@ def main() -> None:
         logbox.configure(state="disabled")
 
     # ---------------- step tracker
-    state: dict = {"proc": None, "q": None, "t0": 0.0, "steps": [], "active": -1, "kind": "", "name": ""}
+    state: dict = {"proc": None, "q": None, "t0": 0.0, "steps": [], "active": -1, "kind": "", "name": "",
+                   "queue": [], "lines": [], "batch": 0, "done_in_batch": 0}
     MARK = {"todo": ("○", B.MUTE), "run": ("●", B.ACCENT), "done": ("✓", B.GOOD), "fail": ("✕", "#ff6b6b"),
             "skip": ("–", B.MUTE)}
 
@@ -629,6 +661,10 @@ def main() -> None:
         for w in res_btns.winfo_children():
             w.destroy()
         res_card.grid(row=2, column=0, sticky="ew", pady=(12, 0))
+        if error.startswith("Cancelled"):
+            res_head.configure(text="Cancelled", fg=B.WARN)
+            res_text.configure(text=error)
+            return "cancelled"
         if error:
             res_head.configure(text="Stopped", fg="#ff6b6b")
             res_text.configure(text=error)
@@ -657,6 +693,11 @@ def main() -> None:
             file_button("Script numbers", folder / "Script numbers.html")
             file_button("Open folder", folder)
             return (f"{verdict.title()} · " if verdict else "") + f"{s.get('scenes', 0)} scenes"
+        if kind == "subtitles" and s.get("error"):
+            res_head.configure(text="No speech found", fg=B.WARN)
+            res_text.configure(text="The video seems to have no dialogue track. Check it plays with sound.")
+            file_button("Open folder", folder)
+            return "no speech found"
         if kind == "subtitles":
             left = s.get("problems", 0)
             res_head.configure(text="All files pass" if not left else f"{left} line(s) to check",
@@ -694,9 +735,13 @@ def main() -> None:
         ctx = mp.get_context("spawn")
         qq = ctx.Queue()
         proc = ctx.Process(target=_child, args=(kind, a, env, qq), daemon=True)
-        state.update(proc=proc, q=qq, t0=time.time(), kind=kind, name=name, active=-1, plan=plan(kind, a))
+        state.update(proc=proc, q=qq, t0=time.time(), kind=kind, name=name, active=-1, plan=plan(kind, a),
+                     lines=[])
         state["steps"] = [(label, "todo") for label, _ in state["plan"]]
-        steps_title.configure(text=name if len(name) < 30 else name[:28] + "...")
+        label = name if len(name) < 30 else name[:28] + "..."
+        if state["batch"] > 1:
+            label = f"{state['done_in_batch'] + 1} of {state['batch']}: " + label
+        steps_title.configure(text=label)
         draw_steps()
         set_running(True)
         status.configure(text="Working. You can keep using the computer.")
@@ -711,6 +756,10 @@ def main() -> None:
         if proc is not None:
             proc.join(timeout=1)
         if error:
+            if not any(st == "run" for _, st in state["steps"]):  # failed before the first step began
+                k = next((i for i, (_, st) in enumerate(state["steps"]) if st == "todo"), None)
+                if k is not None:
+                    state["steps"][k] = (state["steps"][k][0], "run")
             state["steps"] = [(lbl, "fail" if st == "run" else st) for lbl, st in state["steps"]]
         else:
             state["steps"] = [(lbl, "done" if st in ("run", "todo") else st) for lbl, st in state["steps"]]
@@ -721,7 +770,10 @@ def main() -> None:
         if not error:
             steps_card.grid_remove()  # every step is ticked; the results card takes its place
         headline = show_results(kind, result, error)
-        root.after_idle(lambda: logbox.see("end"))
+        root.after(120, lambda: logbox.see("end"))
+        if state["batch"] > 1 and not state["queue"]:
+            res_text.configure(text=res_text.cget("text") + f"\n\nAll {state['batch']} done; each one is under "
+                                                           "Recent jobs.")
         status.configure(text=(f"Finished in {sec // 60} min {sec % 60} s." if sec >= 60 else
                                f"Finished in {max(sec, 1)} s.") if not error else "Stopped.")
         if result and kind != "teach":
@@ -731,7 +783,21 @@ def main() -> None:
             settings["recent"] = rec[:12]
             save_settings(settings)
             render_recent()
+        if result and result.get("folder"):
+            try:
+                log_path = Path(result["folder"]) / "working files" / "Activity log.txt"
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                log_path.write_text("\n".join(state["lines"]) + "\n", encoding="utf-8")
+            except OSError:
+                pass
         refresh_status()
+        state["done_in_batch"] += 1
+        if state["queue"] and not error.startswith("Cancelled"):
+            nk, na, nn = state["queue"].pop(0)
+            write_log(f"Next in the queue ({len(state['queue']) + 1} left).")
+            root.after(400, lambda: launch(nk, na, nn))
+            return
+        state["queue"] = []
         notify_done()
 
     def notify_done():
@@ -782,6 +848,7 @@ def main() -> None:
         if proc is not None and messagebox.askyesno(APP_NAME, "Stop this job? Files already written are kept."):
             proc.terminate()
             state["q"] = None
+            state["queue"] = []
             write_log("Cancelled.")
             finish(None, "Cancelled. Files already written are kept.")
 
@@ -791,9 +858,22 @@ def main() -> None:
         except ValueError:
             return default
 
+    def busy() -> bool:
+        if state["proc"] is not None:
+            messagebox.showinfo(APP_NAME, "A job is running. Wait for it to finish, or press Cancel.")
+            return True
+        return False
+
+    def start_batch(kind: str, jobs: list[tuple[dict, str]]):
+        state.update(batch=len(jobs), done_in_batch=0, queue=[(kind, a, n) for a, n in jobs[1:]])
+        launch(kind, *jobs[0])
+
     def on_start():
+        if busy():
+            return
         api_key = key.get().strip()
-        settings.update(outdir=outdir.get(), api_key=api_key, engine=engine.get())
+        settings.update(outdir=outdir.get(), engine=engine.get())
+        keystore.save_key(settings, api_key)
         page = current.get()
         if page == "settings":
             save_settings(settings)
@@ -802,8 +882,8 @@ def main() -> None:
             status.configure(text="Settings saved.")
             return
         if engine.get() == "claude" and not api_key:
-            messagebox.showwarning(APP_NAME, "Claude needs an API key. Paste one in under Settings, or "
-                                             "choose another engine.")
+            messagebox.showwarning(APP_NAME, "Connect Claude first (Settings, Get my key, then Paste key; "
+                                             "you only do this once), or choose another engine.")
             go("settings")
             return
         if page == "subtitles":
@@ -820,7 +900,8 @@ def main() -> None:
                  "kids": kids.get(), "cast": cast.get("1.0", "end").strip(),
                  "spoken": None if spoken.get() == "Detect automatically" else langs[spoken.get()]}
             settings.update(spoken=spoken.get(), sdh=sdh.get(), targets=targets)
-            launch("subtitles", a, Path(a["video"]).name)
+            files = [video.get()] + [f for f in more["video"] if Path(f).is_file()]
+            start_batch("subtitles", [({**a, "video": f}, Path(f).name) for f in files])
         else:
             if not Path(script.get()).is_file():
                 messagebox.showwarning(APP_NAME, "Choose a script file first, or drop one on the window.")
@@ -832,33 +913,77 @@ def main() -> None:
                  "lpd": int(number(lpd, 3)), "bd": do_bd.get(), "cov": do_cov.get()}
             settings.update(do_breakdown=a["bd"], do_coverage=a["cov"], pages_per_day=a["ppd"],
                             locations_per_day=a["lpd"])
-            launch("scripts", a, Path(a["script"]).name)
+            files = [script.get()] + [f for f in more["script"] if Path(f).is_file()]
+            start_batch("scripts", [({**a, "script": f}, Path(f).name) for f in files])
 
     def on_teach():
+        if busy():
+            return
         folder = filedialog.askdirectory(title="Choose the results folder you corrected")
         if folder:
-            launch("teach", {"folder": folder}, "Learning from " + Path(folder).name)
+            start_batch("teach", [({"folder": folder}, "Learning from " + Path(folder).name)])
 
     # ---------------- settings: test buttons
-    def check_in_background(fn, lbl):
+    def check_in_background(fn, lbl, then=None):
         lbl.configure(text="Checking...", fg=B.MUTE)
 
         def run_check():
             try:
                 ok, msg = fn()
             except Exception as e:  # shown next to the button
-                ok, msg = False, str(e)[:120]
+                ok, msg = False, friendly_error(e)[:160]
             root.after(0, lambda: lbl.configure(text=("✓ " if ok else "✕ ") + msg,
                                                 fg=B.GOOD if ok else "#ff6b6b"))
+            if then is not None:
+                root.after(0, lambda: then(ok))
         threading.Thread(target=run_check, daemon=True).start()
 
-    def test_key():
-        k = key.get().strip()
+    def test_key(k: str | None = None):
+        k = (k if k is not None else key.get()).strip()
         if not k:
             return False, "Paste a key first."
+        if not keystore.looks_like_key(k):
+            return False, "That isn't a Claude API key (they start with sk-ant-). Copy it again."
         import anthropic
         anthropic.Anthropic(api_key=k).models.list(limit=1)
-        return True, "The key works."
+        return True, "Connected. Claude is ready."
+
+    KEY_PAGE = "https://platform.claude.com/keys/api-keys"
+
+    def connect(k: str, lbl, done=None):
+        """Check a key; if Claude accepts it, keep it safely and switch the engine to Claude."""
+        k = k.strip()
+
+        def after(ok: bool):
+            if ok:
+                key.set(k)
+                keystore.save_key(settings, k)
+                engine.set("claude")
+                settings["engine"] = "claude"
+                save_settings(settings)
+                refresh_status()
+                if done:
+                    done()
+        check_in_background(lambda: test_key(k), lbl, after)
+
+    def paste_key(lbl, done=None):
+        try:
+            k = root.clipboard_get()
+        except tk.TclError:
+            k = ""
+        if not k.strip():
+            lbl.configure(text="✕ Nothing copied yet. Copy the key on the key page first.", fg="#ff6b6b")
+            return
+        connect(k, lbl, done)
+
+    def disconnect():
+        key.set("")
+        keystore.save_key(settings, "")
+        if engine.get() == "claude":
+            engine.set("none")
+        settings["engine"] = engine.get()
+        save_settings(settings)
+        key_msg.configure(text="Disconnected. The key was removed from this computer.", fg=B.MUTE)
 
     def test_local():
         from . import claude_api
@@ -869,9 +994,63 @@ def main() -> None:
 
     key_row = ttk.Frame(key_card.body)
     key_row.pack(fill="x", pady=(10, 0))
-    key_msg = tk.Label(key_card.body, bg=BG, fg=B.MUTE, font=F["small"], anchor="w")
-    ttk.Button(key_row, text="Test key", command=lambda: check_in_background(test_key, key_msg)).pack(side="left")
+    key_msg = tk.Label(key_card.body, bg=BG, fg=B.MUTE, font=F["small"], anchor="w", justify="left",
+                       wraplength=260)
+    ttk.Button(key_row, text="Get my key", command=lambda: webbrowser.open(KEY_PAGE)).pack(side="left")
+    ttk.Button(key_row, text="Paste key", style="Accent.TButton",
+               command=lambda: paste_key(key_msg)).pack(side="left", padx=(8, 0))
+    ttk.Button(key_row, text="Test", command=lambda: connect(key.get(), key_msg)).pack(side="left", padx=(8, 0))
+    disc = ttk.Button(key_row, text="Disconnect", command=disconnect)
     key_msg.pack(anchor="w", pady=(6, 0))
+
+    def show_connection(*_):
+        if key.get().strip():
+            where = "Windows Credential Manager" if keystore.secure_store_available() else "this computer"
+            conn_lbl.configure(text=f"✓  Connected  ·  key kept in {where}", fg=B.GOOD)
+            disc.pack(side="left", padx=(8, 0))
+        else:
+            conn_lbl.configure(text="Not connected", fg=B.MUTE)
+            disc.pack_forget()
+    key.trace_add("write", show_connection)
+    show_connection()
+
+    # ---------------- first start: connect Claude once
+    def welcome():
+        settings["welcomed"] = True
+        save_settings(settings)
+        w = tk.Toplevel(root, bg=BG, padx=32, pady=26)
+        w.title("Connect Claude")
+        w.transient(root)
+        w.resizable(False, False)
+        tk.Label(w, text="Connect Claude (one time)", bg=BG, fg=B.INK, font=F["h1"]).pack(anchor="w")
+        tk.Label(w, text="The app uses the API credit on your Claude account to review, translate and write "
+                         "coverage. You do this once; the app keeps the key safely on this computer.",
+                 bg=BG, fg=B.MUTE, font=F["body"], justify="left", wraplength=460).pack(anchor="w", pady=(6, 16))
+        for n_, text_ in enumerate(("Press Get my key. Your browser opens your Claude key page.",
+                                    "Sign in if asked, press Create key (if it asks how to connect, choose Continue with an API key), name it Production Toolkit, then Copy.",
+                                    "Come back here and press Paste key and connect."), 1):
+            rowf = tk.Frame(w, bg=BG)
+            rowf.pack(anchor="w", pady=3)
+            tk.Label(rowf, text=str(n_), bg=B.ACCENT, fg="#111", font=F["bold"], width=2).pack(side="left")
+            tk.Label(rowf, text=text_, bg=BG, fg=B.INK, font=F["body"], justify="left",
+                     wraplength=420).pack(side="left", padx=(10, 0))
+        btns = tk.Frame(w, bg=BG)
+        btns.pack(anchor="w", pady=(18, 0))
+        msg = tk.Label(w, bg=BG, fg=B.MUTE, font=F["small"], justify="left", wraplength=460, anchor="w")
+        ttk.Button(btns, text="Get my key", command=lambda: webbrowser.open(KEY_PAGE)).pack(side="left")
+        ttk.Button(btns, text="Paste key and connect", style="Accent.TButton",
+                   command=lambda: paste_key(msg, lambda: w.after(1200, w.destroy))).pack(side="left", padx=(8, 0))
+        ttk.Button(btns, text="Not now", command=w.destroy).pack(side="left", padx=(8, 0))
+        msg.pack(anchor="w", pady=(12, 0))
+        tk.Label(w, text="No Claude? Choose the free local model or no engine later in Settings.", bg=BG,
+                 fg="#5d636b", font=F["small"]).pack(anchor="w", pady=(14, 0))
+        w.update_idletasks()
+        w.geometry(f"+{root.winfo_rootx() + 200}+{root.winfo_rooty() + 120}")
+        w.grab_set()
+    if not key.get().strip() and not settings.get("welcomed") and not os.environ.get("TOOLKIT_GUI_SHOT"):
+        root.after(600, welcome)
+    if os.environ.get("TOOLKIT_GUI_WELCOME"):
+        root.after(400, welcome)
     local_row = ttk.Frame(engine_card.body)
     local_row.pack(fill="x", padx=(28, 0), pady=(8, 0))
     local_msg = tk.Label(engine_card.body, bg=BG, fg=B.MUTE, font=F["small"], anchor="w", justify="left",
@@ -885,16 +1064,20 @@ def main() -> None:
     SCRIPT_EXT = {e.strip("*") for e in SCRIPT_TYPES[0][1].split()}
 
     def dropped(event):
+        got: dict[str, list[str]] = {"video": [], "script": []}
         for f in root.tk.splitlist(event.data):
             ext = Path(f).suffix.lower()
             if ext in VIDEO_EXT:
-                video.set(f)
-                go("subtitles")
+                got["video"].append(f)
             elif ext in SCRIPT_EXT:
-                script.set(f)
-                go("scripts")
+                got["script"].append(f)
             else:
                 write_log(f"Can't use {Path(f).name}: drop a video or a script.")
+        for what, var, page in (("video", video, "subtitles"), ("script", script, "scripts")):
+            if got[what]:
+                more[what][:] = got[what][1:]
+                var.set(got[what][0])
+                go(page)
         return event.action
     if hasattr(root, "drop_target_register"):
         try:
@@ -903,6 +1086,35 @@ def main() -> None:
             root.dnd_bind("<<Drop>>", dropped)
         except Exception:
             pass
+
+    # ---------------- keyboard shortcuts and closing the window
+    def shortcut_open(_=None):
+        if current.get() == "settings":
+            return
+        what, var = ("video", video) if current.get() == "subtitles" else ("script", script)
+        kinds = VIDEO_TYPES if what == "video" else SCRIPT_TYPES
+        ps = filedialog.askopenfilenames(title=f"Choose the {what}", filetypes=kinds)
+        if ps:
+            more[what][:] = list(ps[1:])
+            var.set(ps[0])
+    root.bind_all("<Control-o>", shortcut_open)
+    root.bind_all("<Control-Return>", lambda e: on_start())
+    for n_, page_ in enumerate(("subtitles", "scripts", "settings"), 1):
+        root.bind_all(f"<Control-Key-{n_}>", lambda e, p=page_: go(p))
+
+    def on_close():
+        if state["proc"] is not None:
+            if not messagebox.askyesno(APP_NAME, "A job is still running. Stop it and close the app?"):
+                return
+            state["queue"] = []
+            state["proc"].terminate()
+        keystore.save_key(settings, key.get())
+        settings.update(outdir=outdir.get(), engine=engine.get(),
+                        geometry=root.geometry() if root.state() == "normal" else settings.get("geometry"),
+                        zoomed=root.state() == "zoomed")
+        save_settings(settings)
+        root.destroy()
+    root.protocol("WM_DELETE_WINDOW", on_close)
 
     teach_btn.configure(command=on_teach)
     start.configure(command=on_start)
@@ -929,8 +1141,12 @@ def main() -> None:
         demo = os.environ.get("TOOLKIT_GUI_DEMO")  # a script to run, to see progress and results
         if demo:
             def run_demo():
-                script.set(demo)
-                go("scripts")
+                files = demo.split(os.pathsep)
+                what, var, page = (("video", video, "subtitles") if Path(files[0]).suffix.lower() in VIDEO_EXT
+                                   else ("script", script, "scripts"))
+                more[what][:] = files[1:]
+                var.set(files[0])
+                go(page)
                 on_start()
             root.after(500, run_demo)
         root.after(int(os.environ.get("TOOLKIT_GUI_SHOT_MS", 1500)), shot)
@@ -962,7 +1178,33 @@ def _child(kind: str, a: dict, env: dict, q) -> None:
         log(f"Your files are in: {s['folder']}")
         q.put(("done", s))
     except Exception as e:  # reported in the window
-        q.put(("error", str(e) or e.__class__.__name__, traceback.format_exc()))
+        q.put(("error", friendly_error(e), traceback.format_exc()))
+
+
+def friendly_error(e: Exception) -> str:
+    """What went wrong, in words someone who isn't technical can act on."""
+    text = str(e) or e.__class__.__name__
+    low, kind = text.lower(), e.__class__.__name__
+    if isinstance(e, PermissionError):
+        return ("A file the app needs to write is open in another program (often Excel) or is read-only. "
+                "Close it and press Start again.")
+    if kind == "AuthenticationError" or "invalid x-api-key" in low or "authentication_error" in low:
+        return "Claude refused the API key. Copy it again from your key page (Get my key), or create a new one."
+    if "credit balance is too low" in low or "billing" in low and "anthropic" in low:
+        return ("Your Claude API account is out of credit. Add credit (or claim your plan's monthly credit) at "
+                "platform.claude.com, then press Start again.")
+    if kind in ("RateLimitError", "OverloadedError", "InternalServerError") or "overloaded" in low:
+        return "Claude is busy right now. Wait a minute and press Start again."
+    if kind in ("APIConnectionError", "ConnectError", "ConnectionError") or "connection" in low and "refused" in low:
+        return ("Couldn't reach the thinking engine. Check the internet connection, or that Ollama is open if "
+                "you use the local model.")
+    if isinstance(e, FileNotFoundError) and "ffmpeg" in low:
+        return "The video tools are missing. Reinstall Production Toolkit."
+    if isinstance(e, FileNotFoundError):
+        return f"A file could not be found: {getattr(e, 'filename', None) or text}"
+    if kind == "PdfReadError" or "pdf" in low and ("encrypt" in low or "password" in low):
+        return "This PDF can't be read (it may be password protected). Export it again without a password."
+    return text
 
 
 def selftest(video: str, out: str, log_file: str) -> int:
@@ -994,6 +1236,17 @@ def selftest_script(script: str, out: str, log_file: str) -> int:
         try:
             from .learning import Lessons
             from .script_job import run_script_job
+            from . import keystore
+            if sys.platform.startswith("win"):  # the key must land in Windows Credential Manager
+                if not keystore.secure_store_available():
+                    raise RuntimeError("Windows Credential Manager is not available to the app")
+                import keyring
+                keyring.set_password(keystore.SERVICE, "selftest", "sk-ant-selftest")
+                ok_kr = keyring.get_password(keystore.SERVICE, "selftest") == "sk-ant-selftest"
+                keyring.delete_password(keystore.SERVICE, "selftest")
+                if not ok_kr:
+                    raise RuntimeError("could not read back a test key from Credential Manager")
+                log("Credential Manager: OK")
             lessons = Lessons.load()
             log(f"Shipped lessons found: {len(lessons.all['breakdown']['add'])} breakdown, "
                 f"{len(lessons.all['subtitles'].get('en', {}))} subtitle")

@@ -305,3 +305,16 @@ def test_town_areas_group_by_place():
     assert areas == {"KINGSGATE"}
     assert location_group("KINGSGATE - POLICE STATION", areas) == "POLICE STATION"
     assert location_group("HOSPITAL - ICU", areas) == "HOSPITAL"
+
+
+def test_capital_letter_at_sentence_start():
+    import pysubs2
+    from toolkit import subtitles as st
+    subs = pysubs2.SSAFile()
+    for i, text in enumerate(["Hello there.", "where are you from?", "I think", "we should go.", "{\\i1}run!{\\i0}"]):
+        subs.events.append(pysubs2.SSAEvent(start=i * 3000, end=i * 3000 + 2000, text=text))
+    rules = [x.rule for x in st.qc(subs)]
+    assert rules.count("Small first letter") == 2  # "we should go." continues the sentence
+    st.autofix(subs)
+    texts = [e.text for e in subs.events]
+    assert texts[1] == "Where are you from?" and texts[3] == "we should go." and texts[4] == "{\\i1}Run!{\\i0}"

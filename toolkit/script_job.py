@@ -176,6 +176,7 @@ def run_script_job(script: str, out_root: str, pages_per_day: float = 5, locatio
         days = bd.draft_schedule(scenes, int(pages_per_day * 8), locations_per_day)
         summary.update(shoot_days=len(days), cast=len(bd.cast_ids(scenes)))
         if "xlsx" in paths:
+            _keep_edited_workbook(out, log)
             shutil.copy(paths["xlsx"], out / "Breakdown and schedule.xlsx")
         shutil.copy(paths["html"], out / "Breakdown and schedule.html")
         summary["files"]["breakdown"] = str(out / "Breakdown and schedule.html")
@@ -208,6 +209,16 @@ def run_script_job(script: str, out_root: str, pages_per_day: float = 5, locatio
     (work / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     log("Done.")
     return summary
+
+
+def _keep_edited_workbook(out: Path, log: Log) -> None:
+    """Running a script again must not wipe a workbook someone corrected by hand: keep a copy."""
+    xlsx, made = out / "Breakdown and schedule.xlsx", out / "working files" / "summary.json"
+    if xlsx.is_file() and made.is_file() and xlsx.stat().st_mtime > made.stat().st_mtime + 2:
+        import time
+        keep = out / f"Breakdown and schedule (your edits {time.strftime('%Y-%m-%d %H%M')}).xlsx"
+        shutil.copy2(xlsx, keep)
+        log(f"  Your edited workbook was kept as '{keep.name}' (teach the app from it if you haven't).")
 
 
 def read_corrected_workbook(path: Path) -> dict[str, dict[str, list[str]]]:
@@ -289,8 +300,9 @@ def _write_readme(out: Path, s: dict, did_bd: bool, did_cov: bool) -> None:
               "location access, weather cover and turnaround.", ""]
     if did_cov:
         if "coverage" in s["files"]:
+            who = "the local model on this computer" if s["engine"] == "local" else "Claude"
             t += ["Coverage.html - the reader's report (logline, synopsis, comments, grades and a",
-                  "                PASS / CONSIDER / RECOMMEND verdict), written by Claude after",
+                  f"                PASS / CONSIDER / RECOMMEND verdict), written by {who} after",
                   "                reading the whole script. Coverage.md is the same text for editing.", ""]
         else:
             t += ["Script numbers.html - length, scenes, locations and who carries the dialogue.",

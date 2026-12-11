@@ -17,10 +17,11 @@ schedule & coverage** (from a screenplay).
    if it is for kids (slower reading speeds).
 5. **Translate into**: tick the languages you need (needs a Claude API key).
 6. **Character names**: type the cast's names so they are spelled right (needs a key).
-7. **Claude API key**: optional. With it, Claude reviews every line and translates.
-   Without it you get the machine draft and its check report.
-   Get a key at console.anthropic.com (Settings, API keys). It usually costs a few
-   cents to a dollar per episode, depending on length and languages.
+7. **Connect Claude** (one time, under Settings): press **Get my key**, create a key on the
+   page that opens (name it Production Toolkit), copy it, then press **Paste key**. The app
+   checks it, keeps it in Windows Credential Manager and switches to Claude; it never asks
+   again. Usage comes out of your Claude account's API credit (Max plans include monthly
+   credit). Without Claude you get the machine draft and its check report.
 8. **Save to**: the folder for the results. Click **Start**.
 
 The first run downloads the speech models (about 2 GB), so it is slower. After that,
@@ -82,3 +83,12 @@ location access or weather.
 ## If something goes wrong
 The window shows what happened, and the details are saved in
 `%APPDATA%\ProductionToolkit\last_error.txt`. Send that file to Claude.
+
+## Handy extras
+
+- **Several files at once**: choose or drop several videos or scripts; they run one after
+  another with the same settings, and each appears under **Recent jobs**.
+- **Shortcuts**: Ctrl+O choose a file, Ctrl+Enter start, Ctrl+1/2/3 switch pages.
+- **Cancel** stops a job straight away; files already written are kept.
+- Running a script again keeps a copy of a workbook you corrected by hand.
+- Each results folder has `working files/Activity log.txt` if something needs explaining.

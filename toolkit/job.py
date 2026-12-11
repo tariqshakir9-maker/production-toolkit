@@ -25,7 +25,8 @@ def _qc_until_pass(srt: Path, lang: str, fps: float, shots: Path, reports: Path,
     for attempt in range(2):
         if not left or not use_claude:
             break
-        log(f"  {len(left)} line(s) still break the rules; asking Claude to condense them...")
+        from .claude_api import engine_name
+        log(f"  {len(left)} line(s) still break the rules; asking {engine_name()} to condense them...")
         from .review import review_with_claude
         current, _ = review_with_claude(str(current), str(current), lang, cast=cast, kids=kids, sdh=sdh)
         r = st.run_qc(str(current), lang, fps, kids, str(reports / f"qc_{tag}"), fix=True, sdh=sdh,

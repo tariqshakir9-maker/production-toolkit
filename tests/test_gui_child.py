@@ -50,3 +50,26 @@ def test_child_works_in_a_spawned_process(tmp_path):
         got.append(q.get(timeout=120))
     p.join(30)
     assert got[-1][0] == "done", got[-1]
+
+
+def test_friendly_errors():
+    assert "Excel" in gui.friendly_error(PermissionError(13, "Permission denied", "x.xlsx"))
+    AuthenticationError = type("AuthenticationError", (Exception,), {})
+    assert "API key" in gui.friendly_error(AuthenticationError("Error code: 401 invalid x-api-key"))
+    assert "credit" in gui.friendly_error(Exception("Your credit balance is too low to access the Anthropic API"))
+    assert gui.friendly_error(ValueError("something odd")) == "something odd"
+
+
+def test_rerun_keeps_hand_edited_workbook(tmp_path):
+    import os
+    import time
+    from toolkit.script_job import run_script_job
+    run_script_job(str(SAMPLE), str(tmp_path), do_coverage=False, log=lambda m: None)
+    xlsx = tmp_path / "low_tide" / "Breakdown and schedule.xlsx"
+    later = time.time() + 60
+    os.utime(xlsx, (later, later))  # someone corrected it in Excel
+    run_script_job(str(SAMPLE), str(tmp_path), do_coverage=False, log=lambda m: None)
+    kept = list((tmp_path / "low_tide").glob("Breakdown and schedule (your edits *).xlsx"))
+    assert len(kept) == 1
+    run_script_job(str(SAMPLE), str(tmp_path), do_coverage=False, log=lambda m: None)  # untouched: no new copy
+    assert len(list((tmp_path / "low_tide").glob("*your edits*"))) == 1
