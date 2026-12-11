@@ -88,7 +88,13 @@ tags or create releases, so give riq the prefilled link
 
 **Learning (so the app needs Claude less over time)**
 `toolkit/learning.py` turns corrections into lessons; `toolkit/claude_api.py` picks the engine
-(Claude, local Ollama model, or none). After every job you correct in a chat session, teach the
+(Claude, the free AI on the computer, or none). The free AI is the default when no Claude key is
+connected: `toolkit/local_ai.py` downloads only the needed parts of Ollama's Windows zip (pinned
+`OLLAMA_VERSION`; the NVIDIA libraries only for an NVIDIA card), runs it on its own port (11435),
+picks a Qwen 3.5 size for the computer (`MODELS`, `pick`) and downloads it. Small-model rules live
+in `claude_api.ask_list/batch/workers`: small batches, a JSON schema, one retry. Cloud sessions
+cannot reach ollama.com, so try the real thing with the `free-ai-test` workflow (push to a `claude/`
+branch; it prints what the AI wrote into its log) and check there is no newer Ollama or Qwen first. After every job you correct in a chat session, teach the
 shipped lessons and commit `toolkit/lessons/claude.json` so the next release knows them:
 - breakdown: `python -m toolkit learn-breakdown input/<script> output/<job>/breakdown/breakdown.json --into toolkit/lessons/claude.json`
 - subtitles: `python -m toolkit learn-subs <machine draft srt> <final srt> -l <lang> --job <name> --into toolkit/lessons/claude.json`

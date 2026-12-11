@@ -16,13 +16,13 @@ schedule & coverage** (from a screenplay).
 3. **Spoken language**: leave on *Detect automatically*, or pick it.
 4. Tick **Also make SDH** for a deaf and hard of hearing version, and **Children's content**
    if it is for kids (slower reading speeds).
-5. **Translate into**: tick the languages you need (needs a Claude API key).
-6. **Character names**: type the cast's names so they are spelled right (needs a key).
+5. **Translate into**: tick the languages you need (needs Claude or the free AI).
+6. **Character names**: type the cast's names so they are spelled right (needs Claude or the free AI).
 7. **Connect Claude** (one time, under Settings): press **Get my key**, create a key on the
    page that opens (name it Scriptline), copy it, then press **Paste key**. The app
    checks it, keeps it in Windows Credential Manager and switches to Claude; it never asks
    again. Usage comes out of your Claude account's API credit (Max plans include monthly
-   credit). Without Claude you get the machine draft and its check report.
+   credit). No Claude account? Press **Set up free AI** instead: see *Thinking engine* below.
 8. **Save to**: the folder for the results. Click **Start**.
 
 The first run downloads the speech models (about 2 GB), so it is slower. After that,
@@ -43,9 +43,11 @@ shouted over music or action, and Claude cannot hear the audio.
 At the bottom of the window, **Thinking engine** chooses who does the reviewing and writing:
 - **Claude** (best): needs the Claude API key. A feature script or an episode usually costs well
   under a few dollars.
-- **Local model on this computer** (free, works offline): install the free **Ollama** program
-  (click *Get Ollama*), open it once, then press Start. The first run downloads the model
-  (about 5 GB). It is weaker than Claude and slow without a graphics card, so check its work.
+- **Free AI on this computer** (no account, no cost, works offline): press **Set up free AI**
+  once, on the first-start screen or under Settings. The app downloads it by itself (about
+  3.4 GB on most computers, more with an NVIDIA graphics card, which makes it much faster) and
+  from then on it just works. It is the engine the app uses when no Claude key is connected.
+  It is slower and less sharp than Claude, so check its work. Remove it again under Settings.
 - **None**: the machine drafts only.
 
 **The app learns.** Every time Claude corrects a breakdown or a subtitle draft, the app saves
@@ -63,7 +65,7 @@ the lessons Claude has learned on our own jobs.
    the coverage, or both.
 4. **Pages per shoot day**: TV drama is usually 5 to 8, feature films 2 to 4. Use the
    client's number if they gave one. **Locations per day** limits company moves (3 is normal).
-5. **Thinking engine**: Claude or the local model checks the breakdown scene by scene against
+5. **Thinking engine**: Claude or the free AI checks the breakdown scene by scene against
    the script and writes the coverage. With *None* you get the machine breakdown (plus learned
    lessons) and the script's numbers only.
 6. Click **Start**. With no engine it takes seconds; with Claude, a few minutes.

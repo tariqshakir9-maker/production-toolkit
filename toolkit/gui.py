@@ -302,6 +302,26 @@ def main() -> None:
                 self.after_cancel(self.job)
                 self.job = None
 
+    class Meter(tk.Canvas):
+        """A thin progress line filled with the brand colours (set(0..1))."""
+
+        def __init__(self, parent, height: int = 6):
+            super().__init__(parent, height=px(height), bg=BG, highlightthickness=0, bd=0)
+            self.part, self.pic = 0.0, None
+            self.item = self.create_image(0, 0, anchor="nw")
+            self.bind("<Configure>", lambda e: self.paint())
+
+        def set(self, part: float) -> None:
+            if abs(part - self.part) >= 0.002 or part in (0.0, 1.0):
+                self.part = part
+                self.paint()
+
+        def paint(self) -> None:
+            w = self.winfo_width()
+            if w >= 20:
+                self.pic = ImageTk.PhotoImage(art.filled(w, int(self["height"]), BG, self.part))
+                self.itemconfigure(self.item, image=self.pic)
+
     def hairline(parent) -> tk.Canvas:
         """A thin line of the brand gradient (the top edge of the app's own pop-ups)."""
         c = tk.Canvas(parent, height=max(2, px(3)), bg=BG, highlightthickness=0, bd=0)
@@ -568,7 +588,7 @@ def main() -> None:
         pages[name] = f
     TITLES = {"subtitles": ("Subtitles", "From the video to timed, checked subtitles in SRT, WebVTT and TTML."),
               "scripts": ("Scripts", "Breakdown, stripboard, shooting schedule, Day Out of Days and coverage."),
-              "settings": ("Settings", "Thinking engine, Claude key, results folder and what the app has learned.")}
+              "settings": ("Settings", "Thinking engine, free AI, Claude key, results folder and what the app has learned.")}
 
     # ---------------- Subtitles page
     video = tk.StringVar()
@@ -746,17 +766,161 @@ def main() -> None:
     outdir = tk.StringVar(value=settings.get("outdir") or str(Path.home() / "Documents" / APP_NAME))
     ENGINES = [("claude", "Claude", "Best results. Connect Claude once (on the right); a script or an episode "
                                     "usually costs well under a few dollars of API credit."),
-               ("local", "Local model on this computer", "Free and offline, using the Ollama program. Weaker "
-                                                         "than Claude and slow without a graphics card."),
+               ("local", "Free AI on this computer", "No account and no cost, and nothing leaves this computer. "
+                                                     "Slower and less sharp than Claude; fastest with a graphics "
+                                                     "card."),
                ("none", "None", "Machine drafts plus the lessons the app has learned.")]
-    engine = tk.StringVar(value=settings.get("engine") or ("claude" if key.get() else "none"))
+    # with no Claude key the free AI is the engine, so everything works without an account
+    engine = tk.StringVar(value=settings.get("engine") or ("claude" if key.get() else "local"))
     c = engine_card = card(pages["settings"], "Thinking engine",
                            "Who reviews the subtitles, translates, checks the breakdown and writes the coverage.")
     c.grid(row=0, column=0, sticky="nsew", padx=(0, 6), pady=(0, 12), rowspan=2)
     for val, label, desc in ENGINES:
         ttk.Radiobutton(c.body, text=label, value=val, variable=engine).pack(anchor="w", pady=(6, 0))
         note(c.body, desc, padx=(28, 0))
-    link(c.body, "Get Ollama (free)", "https://ollama.com/download").pack(anchor="w", padx=(28, 0), pady=(8, 0))
+        if val == "local":
+            ai_slot = ttk.Frame(c.body)
+            ai_slot.pack(fill="x", padx=(28, 0), pady=(8, 2))
+
+    # ---------------- the free AI: one press sets it up (engine + model download), with progress
+    ai: dict = {"state": "unknown", "running": False, "stage": "", "part": 0.0, "detail": "", "error": "",
+                "gb": 0.0, "model": "", "watch": []}
+    STAGES = {"engine": "Downloading the engine", "start": "Starting the free AI",
+              "model": "Downloading the model", "done": "Ready"}
+
+    def ai_changed() -> None:
+        for fn in list(ai["watch"]):
+            try:
+                fn()
+            except tk.TclError:   # that window has been closed
+                ai["watch"].remove(fn)
+
+    def ai_line() -> str:
+        """What the free AI is doing, in a few words."""
+        if ai["running"]:
+            pct = f" {int(ai['part'] * 100)}%" if ai["stage"] in ("engine", "model") else ""
+            return f"{STAGES.get(ai['stage'], 'Starting')}...{pct}   {ai['detail']}".rstrip()
+        if ai["error"]:
+            return ai["error"]
+        if ai["state"] == "ready":
+            return "✓  Ready on this computer"
+        if ai["state"] == "unknown":
+            return "Checking..."
+        return f"Not set up yet: a one-time download of about {ai['gb']:g} GB."
+
+    def ai_check(then=None) -> None:
+        """Look (off the window's thread) at whether the free AI is here; then update whoever shows it."""
+        fake = os.environ.get("TOOLKIT_GUI_AI")   # for pictures of each state: ready, offer or a percentage
+        if fake:
+            ai.update(state="ready" if fake == "ready" else "no-engine", gb=3.4, model="qwen3.5:4b-q4_K_M")
+            if fake.isdigit():
+                ai.update(running=True, stage="model", part=int(fake) / 100,
+                          detail=f"{3.3 * int(fake) / 100:.1f} of 3.3 GB")
+            ai_changed()
+            return
+
+        def work():
+            from . import local_ai
+            try:
+                got = {"state": local_ai.status(), "gb": local_ai.download_gb(), "model": local_ai.model()}
+            except Exception:
+                got = {"state": "no-engine", "gb": 3.4, "model": ""}
+            ai["checked"] = got
+        threading.Thread(target=work, daemon=True).start()
+
+        def wait():
+            if "checked" not in ai:
+                root.after(150, wait)
+                return
+            ai.update(ai.pop("checked"))
+            ai_changed()
+            if then:
+                then()
+        wait()
+
+    def ai_setup(then=None) -> None:
+        """Download and start the free AI in the background; the app stays usable meanwhile."""
+        if ai["running"]:
+            return
+        ai.update(running=True, stage="", part=0.0, detail="", error="", result=None)
+        ai_changed()
+
+        def work():
+            from . import local_ai
+            try:
+                local_ai.setup(lambda stage, part, detail: ai.update(stage=stage, part=part, detail=detail))
+                ai["result"] = ""
+            except Exception as e:
+                ai["result"] = friendly_error(e)[:220] or "The free AI could not be set up."
+        threading.Thread(target=work, daemon=True).start()
+
+        def watch():
+            if ai.get("result") is None:
+                ai_changed()
+                root.after(250, watch)
+                return
+            ai.update(running=False, error=ai["result"], state="unknown" if ai["result"] else "ready")
+            if not ai["result"]:
+                engine.set("local")
+                settings["engine"] = "local"
+                save_settings(settings)
+                write_log("The free AI is ready on this computer.")
+            ai_check(then)
+        watch()
+
+    def ai_remove() -> None:
+        if not ask("Remove the free AI from this computer? This frees the disk space; you can set it up again "
+                   "any time.", "Remove it", "Keep it"):
+            return
+
+        def work():
+            from . import local_ai
+            try:
+                local_ai.start()
+            except Exception:
+                pass
+            local_ai.remove()
+            ai["removed"] = True
+        ai.update(state="unknown")
+        ai_changed()
+        threading.Thread(target=work, daemon=True).start()
+
+        def wait():
+            if not ai.pop("removed", False):
+                root.after(200, wait)
+                return
+            ai_check()
+        wait()
+
+    ai_lbl = tk.Label(ai_slot, bg=BG, fg=B.MUTE, font=F["small"], anchor="w", justify="left", wraplength=px(300))
+    ai_lbl.pack(fill="x", anchor="w")
+    ai_lbl.bind("<Configure>", lambda e: ai_lbl.configure(wraplength=max(120, e.width - 4)))
+    ai_meter = Meter(ai_slot)
+    ai_btns = ttk.Frame(ai_slot)
+    ai_btns.pack(anchor="w", pady=(8, 0))
+    ai_go = ttk.Button(ai_btns, text="Set up free AI", style="Accent.TButton", command=ai_setup)
+    ai_del = ttk.Button(ai_btns, text="Remove", command=ai_remove)
+
+    def ai_show() -> None:
+        ai_lbl.configure(text=ai_line(), fg="#ff6b6b" if ai["error"] and not ai["running"] else
+                         B.GOOD if ai["state"] == "ready" and not ai["running"] else B.MUTE)
+        if ai["running"]:
+            ai_meter.set(ai["part"])
+            ai_meter.pack(fill="x", pady=(8, 0), before=ai_btns)
+        else:
+            ai_meter.pack_forget()
+        ai_go.pack_forget()
+        ai_del.pack_forget()
+        if not ai["running"]:
+            if ai["state"] == "ready":
+                ai_del.pack(side="left")
+            elif ai["state"] != "unknown":
+                ai_go.configure(text="Try again" if ai["error"] else "Set up free AI")
+                ai_go.pack(side="left")
+        refresh_status()
+    ai["watch"].append(ai_show)
+    note(c.body, "The free AI is Qwen 3.5, an open model, run by the open-source Ollama engine.", padx=(28, 0),
+         pady=(10, 0))
     c = key_card = card(pages["settings"], "Connect Claude",
                         "Uses the API credit on your Claude account. Done once; the app remembers it.")
     c.grid(row=0, column=1, sticky="nsew", padx=(6, 0), pady=(0, 12))
@@ -885,11 +1049,16 @@ def main() -> None:
 
     def refresh_status(*_):
         e = engine.get()
-        label = {"claude": "Engine: Claude", "local": "Engine: local model", "none": "Engine: none"}[e]
-        ok = (e == "claude" and key.get().strip()) or e == "local"
-        colour = B.GOOD if ok else (B.WARN if e == "claude" else B.MUTE)
+        label = {"claude": "Engine: Claude", "local": "Engine: free AI", "none": "Engine: none"}[e]
+        ok = (e == "claude" and key.get().strip()) or (e == "local" and ai["state"] == "ready")
+        colour = B.GOOD if ok else (B.WARN if e in ("claude", "local") else B.MUTE)
         if e == "claude" and not key.get().strip():
             label += " (no key)"
+        if ai["running"]:
+            label = f"Free AI: downloading {int(ai['part'] * 100)}%"
+            colour = B.ACCENT_2
+        elif e == "local" and ai["state"] not in ("ready", "unknown"):
+            label += " (not set up)"
         rail.itemconfigure("eng", text=label)
         rail.itemconfigure("dot", fill=colour)
         n = lessons_known()
@@ -995,8 +1164,10 @@ def main() -> None:
 
     def plan(kind: str, a: dict) -> list[tuple[str, list[str]]]:
         eng = engine.get() != "none"
+        get_ai = ([("Get the free AI ready", ["getting the free ai ready"])]
+                  if engine.get() == "local" and ai["state"] != "ready" else [])
         if kind == "subtitles":
-            p = [("Listen and find shot changes", ["listening to the soundtrack"])]
+            p = get_ai + [("Listen and find shot changes", ["listening to the soundtrack"])]
             if eng:
                 p.append(("Review every line", ["reviewing every line"]))
             p.append(("Check against streaming rules", ["checking every subtitle"]))
@@ -1006,7 +1177,7 @@ def main() -> None:
                 p.append(("Translate and check", ["translating into"]))
             return p + [("Write SRT, WebVTT and TTML", ["done."])]
         if kind == "scripts":
-            p = [("Read the script", ["reading the script"])]
+            p = get_ai + [("Read the script", ["reading the script"])]
             if a.get("bd"):
                 p.append(("Break down every scene", ["breaking down every scene"]))
                 if eng:
@@ -1167,6 +1338,8 @@ def main() -> None:
     def finish(result: dict | None, error: str = ""):
         import time
         kind, proc = state["kind"], state["proc"]
+        if engine.get() == "local" and ai["state"] != "ready":
+            ai_check()   # the job may just have set the free AI up
         state["proc"] = None
         if proc is not None:
             proc.join(timeout=1)
@@ -1301,6 +1474,15 @@ def main() -> None:
                  "choose another engine.")
             go("settings")
             return
+        if engine.get() == "local" and ai["running"]:
+            tell("The free AI is still downloading. Press Start again when it is ready (the bottom left corner "
+                 "shows how far it is), or choose None as the engine in Settings for this job.")
+            return
+        if engine.get() == "local" and ai["state"] != "ready":
+            if not ask(f"The free AI is not on this computer yet. It is a one-time download of about "
+                       f"{ai['gb'] or 3.4:g} GB; the job starts with it and carries on by itself.",
+                       "Download and start", "Not now"):
+                return
         if page == "subtitles":
             if not Path(video.get()).is_file():
                 tell("Choose a video file first, or drop one on the window.")
@@ -1400,13 +1582,6 @@ def main() -> None:
         save_settings(settings)
         key_msg.configure(text="Disconnected. The key was removed from this computer.", fg=B.MUTE)
 
-    def test_local():
-        from . import claude_api
-        st = claude_api.local_status()
-        return {"ready": (True, f"Ready ({claude_api.local_model()})."),
-                "no-model": (True, "Ollama runs; the model downloads on the first job (about 5 GB)."),
-                "no-ollama": (False, "Ollama isn't running. Install it, open it, then check again.")}[st]
-
     key_row = ttk.Frame(key_card.body)
     key_row.pack(fill="x", pady=(10, 0))
     key_msg = tk.Label(key_card.body, bg=BG, fg=B.MUTE, font=F["small"], anchor="w", justify="left",
@@ -1429,11 +1604,9 @@ def main() -> None:
     key.trace_add("write", show_connection)
     show_connection()
 
-    # ---------------- first start: connect Claude once
-    def welcome():
-        settings["welcomed"] = True
-        save_settings(settings)
-        win, w = dialog("First-time setup", 520)
+    # ---------------- connecting Claude (a key, pasted once)
+    def connect_dialog():
+        win, w = dialog("Connect Claude", 520)
         tk.Label(w, text="Connect Claude (one time)", bg=BG, fg=B.INK, font=F["h1"]).pack(anchor="w")
         tk.Label(w, text="The app uses the API credit on your Claude account to review, translate and write "
                          "coverage. You do this once; the app keeps the key safely on this computer.",
@@ -1454,26 +1627,85 @@ def main() -> None:
                   command=lambda: paste_key(msg, lambda: win.after(1200, win.destroy))).pack(side="left")
         ttk.Button(btns, text="Not now", command=win.destroy).pack(side="left")
         msg.pack(anchor="w", pady=(12, 0))
-        tk.Label(w, text="No Claude? Choose the free local model or no engine later in Settings.", bg=BG,
-                 fg="#5d636b", font=F["small"]).pack(anchor="w", pady=(14, 0))
+        win.place_now()
+        win.grab_set()
+
+    # ---------------- first start: choose the AI (free on this computer, or Claude)
+    def welcome():
+        settings["welcomed"] = settings["welcomed_ai"] = True
+        save_settings(settings)
+        win, w = dialog("Welcome to " + APP_NAME, 560)
+        tk.Label(w, text="Choose your AI", bg=BG, fg=B.INK, font=F["h1"]).pack(anchor="w")
+        tk.Label(w, text="It reviews the subtitles, translates, checks the breakdown and writes the coverage. "
+                         "You can change it in Settings at any time.",
+                 bg=BG, fg=B.MUTE, font=F["body"], justify="left", wraplength=500).pack(anchor="w", pady=(6, 14))
+
+        def panel(title: str, tag: str, text: str) -> tk.Frame:
+            box = tk.Frame(w, bg=BG, highlightthickness=1, highlightbackground=B.CARD_EDGE)
+            box.pack(fill="x", pady=(0, 10))
+            inner = tk.Frame(box, bg=BG)
+            inner.pack(fill="x", padx=16, pady=14)
+            top = tk.Frame(inner, bg=BG)
+            top.pack(fill="x")
+            tk.Label(top, text=title, bg=BG, fg=B.INK, font=F["h2"]).pack(side="left")
+            tk.Label(top, text=tag, bg=BG, fg=B.ACCENT_2, font=F["small"]).pack(side="left", padx=(10, 0), pady=(3, 0))
+            tk.Label(inner, text=text, bg=BG, fg=B.MUTE, font=F["body"], justify="left",
+                     wraplength=468).pack(anchor="w", pady=(4, 10))
+            return inner
+
+        free = panel("Free AI on this computer", "NO ACCOUNT NEEDED",
+                     "Free and private: it runs on this computer and nothing is sent anywhere. Slower and less "
+                     "sharp than Claude, and fastest with a graphics card.")
+        size = tk.Label(free, bg=BG, fg=B.MUTE, font=F["small"], anchor="w", justify="left", wraplength=468)
+        meter = Meter(free)
+        go_free = ArtButton(free, text="Set up free AI", height=34, fit=True,
+                            command=lambda: ai_setup(lambda: win.after(1400, win.destroy)
+                                                     if ai["state"] == "ready" and win.winfo_exists() else None))
+        size.pack(fill="x", anchor="w")
+        go_free.pack(anchor="w", pady=(6, 0))
+        claude = panel("Claude", "BEST RESULTS",
+                       "The sharpest reviews, translations and coverage. Uses the API credit on your Claude "
+                       "account: you paste a key once.")
+
+        def to_claude():
+            win.destroy()
+            connect_dialog()
+        ttk.Button(claude, text="Connect Claude", command=to_claude).pack(anchor="w")
+        foot = tk.Frame(w, bg=BG)
+        foot.pack(fill="x", pady=(4, 0))
+        later = ttk.Button(foot, text="Not now", command=win.destroy)
+        later.pack(side="left")
+        tk.Label(foot, text="While it downloads you can close this and keep working.", bg=BG, fg="#5d636b",
+                 font=F["small"]).pack(side="left", padx=(12, 0))
+
+        def show():
+            size.configure(text=ai_line(), fg="#ff6b6b" if ai["error"] and not ai["running"] else
+                           B.GOOD if ai["state"] == "ready" and not ai["running"] else B.MUTE)
+            if ai["running"]:
+                meter.set(ai["part"])
+                meter.pack(fill="x", pady=(8, 2), after=size)
+                go_free.pack_forget()
+                later.configure(text="Close")
+            else:
+                meter.pack_forget()
+                if ai["state"] == "ready":
+                    go_free.pack_forget()
+                    later.configure(text="Done")
+                else:
+                    go_free.configure(text="Try again" if ai["error"] else "Set up free AI")
+                    go_free.pack(anchor="w", pady=(6, 0))
+        ai["watch"].append(show)
+        show()
         win.place_now()
         win.grab_set()
     shown_jobs: list = []  # (delay, what to do) once the window is on screen, after the opening card
 
     def when_shown(ms: int, job) -> None:
         shown_jobs.append((ms, job))
-    if not key.get().strip() and not settings.get("welcomed") and not os.environ.get("TOOLKIT_GUI_SHOT"):
-        when_shown(600, welcome)
+    if not key.get().strip() and not settings.get("welcomed_ai") and not os.environ.get("TOOLKIT_GUI_SHOT"):
+        when_shown(600, welcome)   # also once for people who had the app before it had a free AI
     if os.environ.get("TOOLKIT_GUI_WELCOME"):
         when_shown(400, welcome)
-    local_row = ttk.Frame(engine_card.body)
-    local_row.pack(fill="x", padx=(28, 0), pady=(8, 0))
-    local_msg = tk.Label(engine_card.body, bg=BG, fg=B.MUTE, font=F["small"], anchor="w", justify="left",
-                         wraplength=260)
-    ttk.Button(local_row, text="Check local model",
-               command=lambda: check_in_background(test_local, local_msg)).pack(side="left")
-    local_msg.pack(anchor="w", padx=(28, 0), pady=(6, 0))
-
     # ---------------- drag and drop files onto the window
     VIDEO_EXT = {e.strip("*") for e in VIDEO_TYPES[0][1].split()}
     SCRIPT_EXT = {e.strip("*") for e in SCRIPT_TYPES[0][1].split()}
@@ -1536,6 +1768,11 @@ def main() -> None:
                         else settings.get("geometry"),
                         zoomed=frame.maximised if own_frame else root.state() == "zoomed")
         save_settings(settings)
+        try:   # the free AI's engine was started by the app: it goes when the app goes
+            from . import local_ai
+            local_ai.stop()
+        except Exception:
+            pass
         root.destroy()
     root.protocol("WM_DELETE_WINDOW", on_close)
     quit_app["do"] = on_close
@@ -1549,6 +1786,7 @@ def main() -> None:
     start.configure(command=on_start)
     cancel.configure(command=on_cancel)
     write_log("Ready.")
+    ai_check()
     render_recent()
     go(current.get())
     root.after(150, pump)
@@ -1812,6 +2050,17 @@ def selftest_script(script: str, out: str, log_file: str) -> int:
                 if not ok_kr:
                     raise RuntimeError("could not read back a test key from Credential Manager")
                 log("Credential Manager: OK")
+            if sys.platform.startswith("win"):  # the packaged app can fetch and run the free AI's engine
+                import urllib.request
+                from . import local_ai
+                os.environ["TOOLKIT_AI_DIR"] = str(Path(out).resolve() / "free ai")
+                engine_dir = local_ai.install(gpu=None)
+                size = sum(f.stat().st_size for f in engine_dir.rglob("*") if f.is_file()) / 1e6
+                with urllib.request.urlopen(local_ai.start() + "/api/version", timeout=10) as r:
+                    version = json.load(r).get("version")
+                local_ai.stop()
+                del os.environ["TOOLKIT_AI_DIR"]
+                log(f"Free AI engine: OK (version {version}, {size:.0f} MB downloaded, started and stopped)")
             lessons = Lessons.load()
             log(f"Shipped lessons found: {len(lessons.all['breakdown']['add'])} breakdown, "
                 f"{len(lessons.all['subtitles'].get('en', {}))} subtitle")

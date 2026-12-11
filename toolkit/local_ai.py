@@ -71,8 +71,17 @@ def _quiet() -> dict:
     return {"creationflags": 0x08000000} if sys.platform == "win32" else {}   # CREATE_NO_WINDOW
 
 
+_gpu: list = []   # asked once: the answer does not change while the app runs
+
+
 def nvidia() -> tuple[float, int] | None:
     """(memory of the biggest NVIDIA card in GB, driver's major version), or None."""
+    if not _gpu:
+        _gpu.append(_nvidia())
+    return _gpu[0]
+
+
+def _nvidia() -> tuple[float, int] | None:
     exe = shutil.which("nvidia-smi")
     if not exe:
         return None

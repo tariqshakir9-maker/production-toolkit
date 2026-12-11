@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["claude/**"]
-    paths: ["toolkit/local_ai.py", "toolkit/claude_api.py", "app/free_ai_test.py", ".github/workflows/free-ai-test.yml"]
+    paths: ["toolkit/local_ai.py", "toolkit/claude_api.py", "app/try_free_ai.py", ".github/workflows/free-ai-test.yml"]
 jobs:
   free-ai:
     runs-on: windows-latest
@@ -22,7 +22,7 @@ jobs:
         shell: pwsh
         env:
           PYTHONUTF8: "1"
-        run: python app/free_ai_test.py
+        run: python app/try_free_ai.py
       - name: Engine log
         if: always()
         shell: pwsh
