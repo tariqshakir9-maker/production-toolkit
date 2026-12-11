@@ -131,6 +131,13 @@ def _hue(hexcol: str) -> float:
 def save_icon(path: str | Path) -> Path:
     """Windows .ico with every size the shell asks for (used by the build)."""
     path = Path(path)
+    if path.suffix.lower() == ".icns":   # a Mac icon sits inside a margin, like the others in the Dock
+        from PIL import Image
+        canvas = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+        mark = logo(824).convert("RGBA")
+        canvas.paste(mark, (100, 100), mark)
+        canvas.save(path)
+        return path
     logo(256).save(path, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     return path
 
@@ -140,12 +147,16 @@ def _font(size: int, bold: bool = True):
     from PIL import ImageFont
 
     names = (["segoeuib.ttf", "C:/Windows/Fonts/segoeuib.ttf", "Inter-Bold.otf",
-              "/usr/share/fonts/opentype/inter/Inter-Bold.otf", "DejaVuSans-Bold.ttf"] if bold else
+              "/usr/share/fonts/opentype/inter/Inter-Bold.otf",
+              ("/System/Library/Fonts/HelveticaNeue.ttc", 1), "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+              "DejaVuSans-Bold.ttf"] if bold else
              ["segoeui.ttf", "C:/Windows/Fonts/segoeui.ttf", "Inter-Regular.otf",
-              "/usr/share/fonts/opentype/inter/Inter-Regular.otf", "DejaVuSans.ttf"])
+              "/usr/share/fonts/opentype/inter/Inter-Regular.otf",
+              ("/System/Library/Fonts/HelveticaNeue.ttc", 0), "/System/Library/Fonts/Supplemental/Arial.ttf",
+              "DejaVuSans.ttf"])
     for n in names:
         try:
-            return ImageFont.truetype(n, size)
+            return ImageFont.truetype(n[0], size, index=n[1]) if isinstance(n, tuple) else ImageFont.truetype(n, size)
         except OSError:
             continue
     return ImageFont.load_default(size)

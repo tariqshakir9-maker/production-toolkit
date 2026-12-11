@@ -55,13 +55,39 @@ def load_audio(video: str | Path) -> np.ndarray:
     return np.frombuffer(out.stdout, dtype=np.float32)
 
 
+def _probe(video: str | Path) -> tuple[bool, float | None]:
+    """(has a picture, frames a second) read with PyAV, for where ffprobe is not installed (the Mac app)."""
+    import av
+
+    with av.open(str(video)) as c:
+        if not c.streams.video:
+            return False, None
+        v = c.streams.video[0]
+        rate = v.base_rate or v.average_rate or v.guessed_rate
+        return True, (round(float(rate), 3) if rate else None)
+
+
 def has_video(video: str | Path) -> bool:
+    import shutil
+
+    if not shutil.which("ffprobe"):
+        try:
+            return _probe(video)[0]
+        except Exception:
+            return False
     out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_type",
                           "-of", "csv=p=0", str(video)], capture_output=True, text=True)
     return "video" in out.stdout
 
 
 def video_fps(video: str | Path) -> float:
+    import shutil
+
+    if not shutil.which("ffprobe"):
+        try:
+            return _probe(video)[1] or 24.0
+        except Exception:
+            return 24.0
     out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                           "stream=r_frame_rate", "-of", "csv=p=0", str(video)], capture_output=True, text=True)
     try:

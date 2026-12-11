@@ -1,4 +1,4 @@
-"""Scriptline: the Windows app window.
+"""Scriptline: the app window (Windows and Mac).
 
 A dark editing-suite window (tkinter with the Sun Valley theme): a navigation rail
 on the left (Subtitles, Scripts, Settings), the job's options in the middle, and a
@@ -90,16 +90,27 @@ def _fit_geometry(saved: str | None, root) -> str:
     return f"{max(w, 1140)}x{max(h, 720)}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 3)}"
 
 
+MAC = sys.platform == "darwin"
+
+
 def _ui_fonts(tkfont) -> tuple[str, str, str]:
     have = set(tkfont.families())
     pick = lambda *names: next((n for n in names if n in have), "TkDefaultFont")  # noqa: E731
-    return (pick("Segoe UI Variable Text", "Segoe UI", "Inter", "Noto Sans", "DejaVu Sans"),
-            pick("Segoe UI Variable Display", "Segoe UI Semibold", "Segoe UI", "Inter", "Noto Sans", "DejaVu Sans"),
-            pick("Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Courier New"))
+    return (pick("Segoe UI Variable Text", "Segoe UI", "Inter", "SF Pro Text", "Helvetica Neue", "Noto Sans",
+                 "DejaVu Sans"),
+            pick("Segoe UI Variable Display", "Segoe UI Semibold", "Segoe UI", "Inter", "SF Pro Display",
+                 "Helvetica Neue", "Noto Sans", "DejaVu Sans"),
+            pick("Cascadia Mono", "Consolas", "SF Mono", "Menlo", "DejaVu Sans Mono", "Courier New"))
 
 
 def _windows_polish(root) -> None:
-    """Dark title bar on Windows 10/11 (cosmetic; ignored elsewhere)."""
+    """Dark title bar on Windows 10/11 and on a Mac (cosmetic; ignored elsewhere)."""
+    if MAC:
+        try:  # the Mac's own title bar in its dark look, whatever the Mac is set to
+            root.tk.call("::tk::unsupported::MacWindowStyle", "appearance", root._w, "darkaqua")
+        except Exception:
+            pass
+        return
     if not sys.platform.startswith("win"):
         return
     try:
@@ -140,6 +151,8 @@ def main() -> None:
     except Exception:
         root = tk.Tk()
     root.title(APP_NAME)
+    if MAC:  # a Mac counts in points (72 to the inch): draw everything the size it is on Windows
+        root.tk.call("tk", "scaling", 96 / 72)
     root.minsize(1140, 720)
     root.geometry(os.environ.get("TOOLKIT_GUI_SIZE") or _fit_geometry(settings.get("geometry"), root))
     S = max(1.0, root.winfo_fpixels("1i") / 96)  # how much bigger than normal this screen draws things
@@ -576,7 +589,8 @@ def main() -> None:
 
     def wheel(e):
         if vbar.winfo_ismapped():
-            view.yview_scroll(int(-e.delta / 120) if e.delta else (1 if e.num == 5 else -1), "units")
+            step = (-e.delta if MAC else int(-e.delta / 120)) if e.delta else (1 if e.num == 5 else -1)
+            view.yview_scroll(step, "units")
     for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
         view.bind_all(seq, lambda e: wheel(e) if str(e.widget).startswith(str(content)) else None)
     pages: dict[str, ttk.Frame] = {}
@@ -1595,7 +1609,8 @@ def main() -> None:
 
     def show_connection(*_):
         if key.get().strip():
-            where = "Windows Credential Manager" if keystore.secure_store_available() else "this computer"
+            where = (("your Mac's Keychain" if MAC else "Windows Credential Manager")
+                     if keystore.secure_store_available() else "this computer")
             conn_lbl.configure(text=f"✓  Connected  ·  key kept in {where}", fg=B.GOOD)
             disc.pack(side="left", padx=(8, 0))
         else:
@@ -1776,10 +1791,16 @@ def main() -> None:
         root.destroy()
     root.protocol("WM_DELETE_WINDOW", on_close)
     quit_app["do"] = on_close
+    if MAC:  # Quit in the menu bar or the Dock closes the app the same careful way
+        try:
+            root.createcommand("tk::mac::Quit", on_close)
+            root.createcommand("tk::mac::ReopenApplication", lambda: (root.deiconify(), root.lift()))
+        except Exception:
+            pass
     if settings.get("zoomed") and not os.environ.get("TOOLKIT_GUI_SIZE"):
         if own_frame:
             when_shown(200, frame.toggle)
-        elif sys.platform.startswith("win"):
+        elif sys.platform.startswith("win") or MAC:
             root.state("zoomed")
 
     teach_btn.configure(command=on_teach)
@@ -2050,7 +2071,16 @@ def selftest_script(script: str, out: str, log_file: str) -> int:
                 if not ok_kr:
                     raise RuntimeError("could not read back a test key from Credential Manager")
                 log("Credential Manager: OK")
-            if sys.platform.startswith("win"):  # the packaged app can fetch and run the free AI's engine
+            if MAC:  # the Keychain is used when the Mac lets the app in; otherwise the key stays in settings
+                try:
+                    import keyring
+                    keyring.set_password(keystore.SERVICE, "selftest", "sk-ant-selftest")
+                    ok_kr = keyring.get_password(keystore.SERVICE, "selftest") == "sk-ant-selftest"
+                    keyring.delete_password(keystore.SERVICE, "selftest")
+                    log("Keychain: " + ("OK" if ok_kr else "could not read the test key back"))
+                except Exception as e:
+                    log(f"Keychain: not usable here ({type(e).__name__}: {e})")
+            if sys.platform.startswith("win") or MAC:  # the packaged app can fetch and run the free AI's engine
                 import urllib.request
                 from . import local_ai
                 os.environ["TOOLKIT_AI_DIR"] = str(Path(out).resolve() / "free ai")

@@ -29,6 +29,8 @@ from typing import Callable
 
 OLLAMA_VERSION = "v0.40.21"
 ZIP_URL = f"https://github.com/ollama/ollama/releases/download/{OLLAMA_VERSION}/ollama-windows-amd64.zip"
+MAC_URL = f"https://github.com/ollama/ollama/releases/download/{OLLAMA_VERSION}/ollama-darwin.tgz"
+MAC = sys.platform == "darwin"
 USER_URL = "http://127.0.0.1:11434"   # an Ollama the person installed themselves
 OWN_PORT = 11435                      # the app's own copy
 OWN_URL = f"http://127.0.0.1:{OWN_PORT}"
@@ -105,6 +107,8 @@ def pick(ram: float | None = None, gpu: tuple[float, int] | None | bool = False)
     gpu = nvidia() if gpu is False else gpu
     if gpu and gpu[0] >= 7.5:
         return "large"
+    if MAC and ram >= 23:   # an Apple chip's graphics share the computer's memory
+        return "large"
     return "standard" if ram >= 7 else "small"
 
 
@@ -146,11 +150,16 @@ def home() -> Path:
     if os.environ.get("TOOLKIT_AI_DIR"):
         return Path(os.environ["TOOLKIT_AI_DIR"])
     base = os.environ.get("LOCALAPPDATA")
+    if MAC:
+        return Path.home() / "Library" / "Application Support" / "Scriptline" / "ai"
     return (Path(base) if base else Path.home() / ".local" / "share") / "Scriptline" / "ai"
 
 
 def own_exe() -> Path:
-    return home() / "ollama" / ("ollama.exe" if sys.platform == "win32" else "ollama")
+    folder = home() / "ollama"
+    if sys.platform == "win32":
+        return folder / "ollama.exe"
+    return next((p for p in (folder / "ollama", folder / "bin" / "ollama") if p.is_file()), folder / "ollama")
 
 
 def find_exe() -> Path | None:
@@ -160,6 +169,10 @@ def find_exe() -> Path | None:
     theirs = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"
     if sys.platform == "win32" and theirs.is_file():
         return theirs
+    for theirs in (Path("/Applications/Ollama.app/Contents/Resources/ollama"), Path("/usr/local/bin/ollama"),
+                   Path("/opt/homebrew/bin/ollama")):
+        if MAC and theirs.is_file():
+            return theirs
     found = shutil.which("ollama")
     return Path(found) if found else None
 
@@ -234,19 +247,35 @@ def download_gb() -> float:
     """How much the one-time setup still has to download on this computer."""
     gb = 0.0
     if url() is None and find_exe() is None:
-        gb += ENGINE_GB + (1.0 if nvidia() else 0.0)
+        gb += 0.2 if MAC else ENGINE_GB + (1.0 if nvidia() else 0.0)
     if url() is None or not has_model():
         gb += model_gb()
     return round(gb, 1)
 
 
 # ------------------------------------------------------------------ the engine: download, start, stop
+def _web(req, timeout: float = 60):
+    """Open a web address. A packaged Mac app has no list of trusted sites of its own (Windows has
+    one built in), so there the list comes from the certifi package."""
+    context = None
+    if MAC:
+        try:
+            import ssl
+
+            import certifi
+            context = ssl.create_default_context(cafile=certifi.where())
+        except Exception:
+            context = None
+    return urllib.request.urlopen(req, timeout=timeout, context=context)  # noqa: S310 (fixed https addresses)
+
+
 class HttpFile(io.RawIOBase):
     """A file on the web read piece by piece (range requests), so one part of a big zip can be taken."""
 
     AHEAD = 4 << 20
 
-    def __init__(self, address: str, opener=urllib.request.urlopen):
+    def __init__(self, address: str, opener=None):
+        opener = opener or _web
         self._open = opener
         with self._open(urllib.request.Request(address, headers={"Range": "bytes=0-0"}), timeout=60) as r:
             self.address = r.geturl()     # the signed address behind the redirect
@@ -319,6 +348,8 @@ def install(progress: Progress = lambda *a: None, source=None, gpu: tuple[float,
     shutil.rmtree(part, ignore_errors=True)
     part.mkdir(parents=True, exist_ok=True)
     progress("engine", 0.0, "Connecting...")
+    if MAC and source is None:
+        return _install_mac(progress, dest, part)
     src = source if source is not None else io.BufferedReader(HttpFile(ZIP_URL), 1 << 20)
     with zipfile.ZipFile(src) as z:
         members = [i for i in z.infolist() if not i.is_dir() and wanted(i.filename, gpu)]
@@ -343,6 +374,32 @@ def install(progress: Progress = lambda *a: None, source=None, gpu: tuple[float,
             done += i.compress_size
     if sys.platform != "win32":
         (part / "ollama").chmod(0o755) if (part / "ollama").exists() else None
+    stop()
+    shutil.rmtree(dest, ignore_errors=True)
+    part.rename(dest)
+    (dest / "VERSION").write_text(OLLAMA_VERSION, encoding="utf-8")
+    progress("engine", 1.0, "")
+    return dest
+
+
+def _install_mac(progress: Progress, dest: Path, part: Path) -> Path:
+    """On a Mac the engine is one archive (about 190 MB): download it, then unpack it."""
+    import tarfile
+
+    if shutil.disk_usage(home()).free < (2 << 30):
+        raise OSError("There is not enough free disk space for the free AI.")
+    archive = home() / "ollama.tgz.part"
+    web = HttpFile(MAC_URL)
+    with open(archive, "wb") as w:
+        while web.pos < web.size:
+            w.write(web.read(min(web.AHEAD, web.size - web.pos)))
+            progress("engine", min(0.97, web.pos / web.size * 0.97), f"{web.pos / 1e6:.0f} of {web.size / 1e6:.0f} MB")
+    with tarfile.open(archive) as t:
+        t.extractall(part, filter="data")   # "data": nothing is written outside the folder
+    archive.unlink(missing_ok=True)
+    for exe in (part / "ollama", part / "bin" / "ollama"):
+        if exe.is_file():
+            exe.chmod(0o755)
     stop()
     shutil.rmtree(dest, ignore_errors=True)
     part.rename(dest)
@@ -425,7 +482,7 @@ def pull(tag: str | None = None, progress: Progress = lambda *a: None) -> None:
 def setup(progress: Progress = lambda *a: None) -> str:
     """The whole one-click setup: engine if needed, start it, model if needed. Returns the model's name."""
     if url(fresh=True) is None and find_exe() is None:
-        if sys.platform != "win32":
+        if sys.platform != "win32" and not MAC:
             raise NotSetUp("Install the free Ollama program from https://ollama.com/download, open it, "
                            "then try again.")
         install(progress)

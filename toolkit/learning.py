@@ -30,7 +30,9 @@ NOT_A_TRIGGER = {"a", "an", "the", "of", "and", "or", "in", "on", "at", "to", "h
 def app_home() -> Path:
     """The app's own folder for settings and lessons. The app used to be called Production Toolkit:
     the first time the renamed app runs, that older folder is copied over, so nothing is lost."""
-    base = Path(os.environ.get("APPDATA") or (Path.home() / ".config"))
+    import sys
+    base = Path(os.environ.get("APPDATA") or (Path.home() / "Library" / "Application Support"
+                                              if sys.platform == "darwin" else Path.home() / ".config"))
     home, old = base / "Scriptline", base / "ProductionToolkit"
     if old.is_dir() and not home.exists():
         import shutil
