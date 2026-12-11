@@ -17,7 +17,9 @@ Storyboards still work but are not offered; leave them be.
 `toolkit/script_job.py` (breakdown + Claude check, schedule, DOOD, xlsx, coverage).
 The look is all the app's own (riq: "I don't want it to even look like Windows"): `toolkit/chrome.py`
 takes the Windows frame off and the app draws its title bar, buttons and pop-ups (`dialog/ask/tell`
-in gui.py; never use `messagebox`). The installer is a borderless window made of pictures drawn by
+in gui.py; never use `messagebox`). `toolkit/art.py` draws every picture (light behind the title and
+rail, glowing buttons, drop areas, the opening splash); colours are in `toolkit/brand.py`, which also
+re-tints the Sun Valley theme to midnight (bump `LOOK` there when that recolouring changes). The installer is a borderless window made of pictures drawn by
 `app/installer_art.py` and driven by `app/installer.iss`. To see either on real Windows from a cloud
 session, push to a `claude/` branch: the `gui-preview` and `installer-preview` workflows print
 screenshots into their logs (base64 between `NAME_PNG_BASE64_START/END`).

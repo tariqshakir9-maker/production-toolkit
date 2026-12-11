@@ -4,7 +4,7 @@ name: gui-preview
 on:
   push:
     branches: ["claude/**"]
-    paths: ["toolkit/gui.py", "toolkit/chrome.py", "app/gui_shots.ps1", ".github/workflows/gui-preview.yml"]
+    paths: ["toolkit/gui.py", "toolkit/chrome.py", "toolkit/art.py", "toolkit/brand.py", "app/gui_shots.ps1", ".github/workflows/gui-preview.yml"]
 jobs:
   preview:
     runs-on: windows-latest
