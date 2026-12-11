@@ -159,10 +159,11 @@ def _frame(stage: str, dpi: int, hover: str = "", version: str = "", full_bar: b
         button("open", "Open Production Toolkit")
         button("later", "Close", glass=True)
     x0, y0, x1, y1 = _rect("wave", dpi)
+    sound = art.wave(x1 - x0, y1 - y0, wave / WAVES, s)
     if stage == "blank":
         img = img.crop((x0, y0, x1, y1))
         x0 = y0 = 0
-    img.alpha_composite(art.wave(x1 - x0, y1 - y0, wave / WAVES, s), (x0, y0))
+    img.alpha_composite(sound, (x0, y0))
     return img.convert("RGB")
 
 
