@@ -10,15 +10,28 @@ public class Native {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-  [DllImport("user32.dll")] public static extern IntPtr FindWindow(string cls, string title);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+  delegate bool EnumProc(IntPtr h, IntPtr l);
   public struct RECT { public int L, T, R, B; }
+  // The installer's real window: visible, with this title, and not the zero-height helper window.
+  public static IntPtr Find(string title) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows(delegate(IntPtr h, IntPtr l) {
+      var s = new System.Text.StringBuilder(256); GetWindowText(h, s, 256); RECT r;
+      if (s.ToString() == title && IsWindowVisible(h) && GetWindowRect(h, out r) && r.B - r.T > 100) { found = h; return false; }
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
 }
 "@
 $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $W = 720; $H = 440
 
 function WinRect {
-  $h = [Native]::FindWindow($null, "Setup - Production Toolkit")
+  $h = [Native]::Find("Setup - Production Toolkit")
   $r = New-Object Native+RECT
   if ($h -ne [IntPtr]::Zero -and [Native]::GetWindowRect($h, [ref]$r)) { return $r }
   $r.L = [int](($scr.Width - $W) / 2); $r.T = [int](($scr.Height - $H) / 2); $r.R = $r.L + $W; $r.B = $r.T + $H
