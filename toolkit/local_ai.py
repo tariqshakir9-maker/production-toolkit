@@ -41,6 +41,7 @@ MODELS = {
 }
 ENGINE_GB = 0.05          # the engine without the NVIDIA libraries
 Progress = Callable[[str, float, str], None]   # (stage, 0..1, detail)
+timings: list[dict] = []   # one entry per answer: tokens read and written, and the seconds each took
 
 
 class NotSetUp(RuntimeError):
@@ -163,7 +164,7 @@ def find_exe() -> Path | None:
     return Path(found) if found else None
 
 
-def _alive(url: str, timeout: float = 1.5) -> bool:
+def _alive(url: str, timeout: float = 0.8) -> bool:
     try:
         with urllib.request.urlopen(url + "/api/version", timeout=timeout) as r:  # noqa: S310 (this computer)
             return r.status == 200
@@ -172,18 +173,22 @@ def _alive(url: str, timeout: float = 1.5) -> bool:
 
 
 _url: str | None = None
+_looked = 0.0   # when no engine was found last: asking again at once only wastes seconds (Windows is slow to say no)
 
 
 def url(fresh: bool = False) -> str | None:
     """The address of a running engine, or None if none is running."""
-    global _url
+    global _url, _looked
     if os.environ.get("OLLAMA_HOST"):
         h = os.environ["OLLAMA_HOST"].rstrip("/")
         h = h if "://" in h else "http://" + h
         return h if _alive(h) else None
     if _url and not fresh and _alive(_url):
         return _url
+    if not fresh and time.time() - _looked < 4:
+        return None
     _url = next((u for u in (OWN_URL, USER_URL) if _alive(u)), None)
+    _looked = 0.0 if _url else time.time()
     return _url
 
 

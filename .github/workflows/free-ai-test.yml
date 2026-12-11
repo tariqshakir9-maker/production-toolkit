@@ -18,11 +18,22 @@ jobs:
           cache: pip
       - name: Install Python packages
         run: pip install -r requirements.txt
-      - name: Set up and try the free AI
-        shell: pwsh
-        env:
-          PYTHONUTF8: "1"
-        run: python app/try_free_ai.py
+      - name: Set the free AI up from nothing
+        env: {PYTHONUTF8: "1"}
+        run: python app/try_free_ai.py setup
+      - name: Review 50 machine-made subtitles
+        env: {PYTHONUTF8: "1"}
+        run: python app/try_free_ai.py review
+      - name: Translate 30 subtitles into Spanish
+        env: {PYTHONUTF8: "1"}
+        run: python app/try_free_ai.py translate
+      - name: Check a breakdown and write coverage
+        env: {PYTHONUTF8: "1"}
+        run: python app/try_free_ai.py script
+      - name: Stop the free AI
+        if: always()
+        env: {PYTHONUTF8: "1"}
+        run: python app/try_free_ai.py stop
       - name: Engine log
         if: always()
         shell: pwsh
