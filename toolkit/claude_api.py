@@ -160,7 +160,8 @@ def ask_local(prompt: str, schema: dict | None = None, answer: int = 4096) -> st
     local_ai.timings.append({"read": data.get("prompt_eval_count", 0), "wrote": data.get("eval_count", 0),
                              "read_s": data.get("prompt_eval_duration", 0) / 1e9,
                              "wrote_s": data.get("eval_duration", 0) / 1e9,
-                             "load_s": data.get("load_duration", 0) / 1e9, "context": ctx})
+                             "load_s": data.get("load_duration", 0) / 1e9, "context": ctx,
+                             "chars": len(data.get("message", {}).get("content", ""))})
     text = data.get("message", {}).get("content", "")
     if "</think>" in text:  # some models still write their thinking first
         text = text.split("</think>", 1)[1]

@@ -193,3 +193,32 @@ def test_long_script_is_read_in_parts(engine, tmp_path, monkeypatch):
                for c in Engine.chats)
     said = "".join(c["messages"][0]["content"] for c in parts)
     assert all(s.heading in said for s in sp.scenes)
+
+
+def test_breakdown_check_takes_only_corrections(engine):
+    """The free AI names what to add and remove; what the draft had right is kept as it was."""
+    from toolkit import breakdown as bd
+    from toolkit.script_job import review_breakdown_with_claude
+    Engine.models.add("qwen3.5:4b-q4_K_M")
+    sp = load("samples/low_tide.fountain")
+    scenes = bd.break_down(sp)
+    first = scenes[0]
+    before = {k: list(v) for k, v in first.elements.items()}
+    gone = before["cast"][0]
+
+    def reply(body):
+        text = body["messages"][0]["content"]
+        assert "corrections to the draft only" in text and "add" in body["format"]["properties"]["items"]["items"]["properties"]
+        labels = [s.label for s in scenes if f'"scene": "{s.label}"' in text]
+        return json.dumps({"items": [{"scene": lab, "synopsis": "Someone does something.",
+                                      "add": {"props": ["Zeppelin", "zeppelin"]} if lab == first.label else {},
+                                      "remove": {"cast": before["cast"]} if lab == first.label else {},
+                                      "changed": "added a torch" if lab == first.label else ""}
+                                     for lab in labels]})
+    Engine.reply = reply
+    changes = review_breakdown_with_claude(sp, scenes, log=lambda *_: None)
+    assert changes == [{"scene": first.label, "changed": "added a torch"}]
+    assert first.elements["props"] == before.get("props", []) + ["Zeppelin"]
+    assert first.elements["cast"] == before["cast"] and gone in first.elements["cast"]   # never loses all its cast
+    assert all(first.elements[k] == v for k, v in before.items() if k not in ("props", "cast"))
+    assert all(len(c["messages"][0]["content"]) and c["options"]["num_predict"] <= 2100 for c in Engine.chats)

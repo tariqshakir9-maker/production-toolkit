@@ -28,7 +28,7 @@ def timed(label: str, t0: float) -> None:
         read, wrote = sum(x["read"] for x in t), sum(x["wrote"] for x in t)
         read_s, wrote_s = sum(x["read_s"] for x in t), sum(x["wrote_s"] for x in t)
         print(f"SPEED {label}: {len(t)} answer(s); read {read} tokens at {read / max(read_s, 0.01):.0f}/s, "
-              f"wrote {wrote} tokens at {wrote / max(wrote_s, 0.01):.1f}/s; contexts {sorted({x['context'] for x in t})}; "
+              f"wrote {wrote} tokens ({sum(x['chars'] for x in t)} characters) at {wrote / max(wrote_s, 0.01):.1f}/s; contexts {sorted({x['context'] for x in t})}; "
               f"model loading {sum(x['load_s'] for x in t):.0f} s", flush=True)
 
 

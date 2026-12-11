@@ -45,14 +45,23 @@ Categories (use these keys only): {cats}
 
 Cast list (spell names like this): {cast}
 
-For every scene, reply with
-{{"scene": "<scene label>", "synopsis": "...", "elements": {{"<category>": ["item", ...], ...}},
-  "changed": "what you changed and why, in a few words, or empty if nothing"}}
-Reply with only a JSON list, one entry per scene, in the same order.
+{reply}
 
 Scenes:
 {payload}
 """
+REPLY_WHOLE = """For every scene, reply with
+{"scene": "<scene label>", "synopsis": "...", "elements": {"<category>": ["item", ...], ...},
+  "changed": "what you changed and why, in a few words, or empty if nothing"}
+Reply with only a JSON list, one entry per scene, in the same order."""
+# The free AI writes slowly and is less sure-footed: it gives only its corrections, which is quicker
+# and cannot wreck a scene the draft had right.
+REPLY_CHANGES = """For every scene, reply with your corrections to the draft only, never the whole breakdown:
+{"scene": "<scene label>", "synopsis": "one sentence",
+ "add": {"<category>": ["missing item", ...]}, "remove": {"<category>": ["wrong draft item, spelled as in the draft", ...]},
+ "changed": "what you changed and why, in a few words, or empty if nothing"}
+Leave "add" and "remove" empty when the draft is right, and never repeat an item the draft already has.
+Reply with only a JSON list, one entry per scene, in the same order."""
 
 
 def review_breakdown_with_claude(sp: Screenplay, scenes: list[bd.SceneBreakdown], batch: int | None = None,
@@ -61,11 +70,22 @@ def review_breakdown_with_claude(sp: Screenplay, scenes: list[bd.SceneBreakdown]
     from . import claude_api
 
     batch = batch or claude_api.batch(12, 3)
-    entry = {"type": "object", "required": ["scene", "synopsis", "elements", "changed"],
-             "properties": {"scene": {"type": "string"}, "synopsis": {"type": "string"},
-                            "elements": {"type": "object", "properties": {
-                                c: {"type": "array", "items": {"type": "string"}} for c in bd.CATEGORIES}},
-                            "changed": {"type": "string"}}}
+    lists = {"type": "object", "properties": {c: {"type": "array", "items": {"type": "string"}}
+                                              for c in bd.CATEGORIES}}
+    only_changes = claude_api.engine() == "local"
+    entry = {"type": "object", "properties": {"scene": {"type": "string"}, "synopsis": {"type": "string"},
+                                              "changed": {"type": "string"}}}
+    if only_changes:
+        entry.update(required=["scene", "synopsis", "add", "remove", "changed"])
+        entry["properties"].update(add=lists, remove=lists)
+    else:
+        entry.update(required=["scene", "synopsis", "elements", "changed"])
+        entry["properties"].update(elements=lists)
+
+    def tidy(found) -> dict[str, list[str]]:
+        got = {k: [str(x).strip() for x in v if str(x).strip()]
+               for k, v in (found or {}).items() if k in bd.CATEGORIES and isinstance(v, list)}
+        return {k: v for k, v in got.items() if v}
 
     cast: list[str] = []
     for s in scenes:
@@ -78,8 +98,9 @@ def review_breakdown_with_claude(sp: Screenplay, scenes: list[bd.SceneBreakdown]
                     "draft_synopsis": s.synopsis, "draft_elements": s.elements,
                     "lines_the_tool_was_unsure_of": s.flags} for s in chunk]
         prompt = REVIEW_PROMPT.format(cats=", ".join(bd.CATEGORIES), cast=", ".join(cast) or "(none found)",
+                                      reply=REPLY_CHANGES if only_changes else REPLY_WHOLE,
                                       payload=json.dumps(payload, ensure_ascii=False, indent=1))
-        return claude_api.ask_list(prompt, entry, model, answer=1500 * len(chunk))
+        return claude_api.ask_list(prompt, entry, model, answer=(700 if only_changes else 1500) * len(chunk))
 
     changes: list[dict] = []
     with ThreadPoolExecutor(max_workers=claude_api.workers(4)) as pool:
@@ -89,9 +110,16 @@ def review_breakdown_with_claude(sp: Screenplay, scenes: list[bd.SceneBreakdown]
                 f = by_label.get(s.label)
                 if not f:
                     continue
-                els = {k: [str(x).strip() for x in v if str(x).strip()]
-                       for k, v in (f.get("elements") or {}).items() if k in bd.CATEGORIES and isinstance(v, list)}
-                els = {k: v for k, v in els.items() if v}
+                if only_changes:
+                    drop = {k: {x.lower() for x in v} for k, v in tidy(f.get("remove")).items()}
+                    els = {k: [x for x in v if x.lower() not in drop.get(k, ())] for k, v in s.elements.items()}
+                    for k, v in tidy(f.get("add")).items():
+                        for x in v:
+                            if x.lower() not in {y.lower() for y in els.get(k, [])}:
+                                els[k] = els.get(k, []) + [x]
+                    els = {k: v for k, v in els.items() if v}
+                else:
+                    els = tidy(f.get("elements"))
                 if els.get("cast") or not s.elements.get("cast"):
                     s.elements = els
                 else:  # never lose the whole cast list to a bad answer

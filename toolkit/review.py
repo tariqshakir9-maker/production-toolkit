@@ -75,6 +75,11 @@ def review_with_claude(srt: str, out_srt: str, lang: str, review_json: str | Non
                                                                       else " with no space") + " before each line",
                                chars=rules["chars"], cast=cast.strip() or "(none given)",
                                payload=json.dumps(chunk, ensure_ascii=False))
+        if claude_api.engine() == "local":   # a small model tends to copy every line back: that is slow
+            prompt += ('\nMost subtitles are already right: leave those out of your reply completely. For example, '
+                       'if only subtitle 12 has a mistake, your whole reply is {"items": [{"number": 12, "text": '
+                       '"the corrected text", "reason": "misheard word", "guess": false}]}. Keep each reason to a '
+                       'few words.')
         found = claude_api.ask_list(prompt, CHANGE, model, answer=3500)
         for f in found:
             try:
