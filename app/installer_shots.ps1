@@ -37,6 +37,7 @@ function WinRect {
   $r.L = [int](($scr.Width - $W) / 2); $r.T = [int](($scr.Height - $H) / 2); $r.R = $r.L + $W; $r.B = $r.T + $H
   return $r
 }
+function HaveWindow { return ([Native]::Find("Setup - Scriptline") -ne [IntPtr]::Zero) }
 function Shot($name) {
   $r = WinRect
   "WINDOW ${name}: left=$($r.L) top=$($r.T) width=$($r.R - $r.L) height=$($r.B - $r.T)"
@@ -62,7 +63,15 @@ New-Item -ItemType Directory $oldDir -Force | Out-Null
 Set-Content (Join-Path $oldDir 'ProductionToolkit.exe') 'old'
 Set-Content $oldLink 'old'
 $proc = Start-Process $Setup -PassThru
-Start-Sleep -Seconds 7
+# a big installer can take a while to show (virus scan first): wait for its window at full size, not a fixed time
+$waited = 0
+while ($waited -lt 120) {
+  $r = WinRect
+  if ((HaveWindow) -and ($r.B - $r.T) -ge ($H - 4)) { break }
+  Start-Sleep -Seconds 1; $waited += 1
+}
+"INSTALLER WINDOW READY AFTER: $waited s"
+Start-Sleep -Seconds 3
 $sh = New-Object -ComObject WScript.Shell
 $null = $sh.AppActivate("Setup - Scriptline")
 Start-Sleep -Seconds 1
