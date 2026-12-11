@@ -120,10 +120,11 @@ def main() -> None:
         except Exception:
             pass
     import tkinter as tk
-    from tkinter import filedialog, messagebox, ttk
+    from tkinter import filedialog, ttk
     from tkinter import font as tkfont
 
     from . import brand as B
+    from . import chrome
     from .subtitles import LANGUAGE_RULES
 
     setup_bundled_tools()
@@ -138,8 +139,9 @@ def main() -> None:
     root.title(APP_NAME)
     root.minsize(1140, 720)
     root.geometry(os.environ.get("TOOLKIT_GUI_SIZE") or _fit_geometry(settings.get("geometry"), root))
-    if settings.get("zoomed") and sys.platform.startswith("win") and not os.environ.get("TOOLKIT_GUI_SIZE"):
-        root.state("zoomed")
+    # The app draws its own frame (no Windows title bar); elsewhere the normal frame stays.
+    own_frame = chrome.wanted() and (chrome.frameless(root) or not chrome.WINDOWS)
+    frame = chrome.Frame(root)
     style = ttk.Style()
     try:  # Sun Valley (Windows 11 look) recoloured to the brand accent
         tcl = B.themed_sv_ttk(SETTINGS.parent)
@@ -201,18 +203,124 @@ def main() -> None:
         lab.bind("<Button-1>", lambda e: webbrowser.open(url))
         return lab
 
+    # ------------------------------------------------------------ the app's own dialogs
+    def glyph(parent, kind: str, command, bg: str, hot: str = "#2a2c32", w: int = 46, h: int = 34) -> tk.Canvas:
+        """A window button drawn by the app: 'min', 'max' or 'close'."""
+        c = tk.Canvas(parent, width=w, height=h, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
+        cx, cy = w // 2, h // 2
+
+        def paint(colour: str, back: str):
+            c.configure(bg=back)
+            c.delete("all")
+            if kind == "min":
+                c.create_line(cx - 5, cy, cx + 6, cy, fill=colour)
+            elif kind == "max":
+                c.create_rectangle(cx - 5, cy - 5, cx + 5, cy + 5, outline=colour)
+            else:
+                c.create_line(cx - 5, cy - 5, cx + 6, cy + 6, fill=colour)
+                c.create_line(cx - 5, cy + 5, cx + 6, cy - 6, fill=colour)
+        paint("#9aa0a8", bg)
+        c.bind("<Enter>", lambda e: paint("#ffffff", hot))
+        c.bind("<Leave>", lambda e: paint("#9aa0a8", bg))
+        c.bind("<ButtonRelease-1>", lambda e: command())
+        return c
+
+    def dialog(title: str, width: int = 460) -> tuple[tk.Toplevel, tk.Frame]:
+        """A small window in the app's own style, centred on the main window. Returns it and its body."""
+        w = tk.Toplevel(root, bg=B.CARD_EDGE)
+        w.title(title)
+        w.transient(root)
+        w.resizable(False, False)
+        if own_frame:
+            chrome.frameless_dialog(w)
+        else:
+            _windows_polish(w)
+        shell = tk.Frame(w, bg=BG)
+        shell.pack(fill="both", expand=True, padx=1, pady=1)  # the 1 px edge is the window's outline
+        head = tk.Frame(shell, bg=BG)
+        head.pack(fill="x")
+        name = tk.Label(head, text=title, bg=BG, fg=B.INK, font=F["h2"], anchor="w")
+        name.pack(side="left", padx=(24, 0), pady=(16, 0))
+        if own_frame:
+            glyph(head, "close", w.destroy, BG).pack(side="right", padx=(0, 4), pady=(4, 0))
+            for part in (head, name):
+                part.bind("<ButtonPress-1>", lambda e: chrome.drag(w))
+        body = tk.Frame(shell, bg=BG)
+        body.pack(fill="both", expand=True, padx=24, pady=(10, 22))
+        w.bind("<Escape>", lambda e: w.destroy())
+
+        def place():
+            w.update_idletasks()
+            x = root.winfo_rootx() + (root.winfo_width() - w.winfo_reqwidth()) // 2
+            y = root.winfo_rooty() + (root.winfo_height() - w.winfo_reqheight()) // 3
+            w.geometry(f"+{max(0, x)}+{max(0, y)}")
+            w.lift()
+            w.focus_force()
+        w.place_now = place  # type: ignore[attr-defined]
+        return w, body
+
+    def ask(message: str, yes: str = "Yes", no: str = "No", title: str = APP_NAME) -> bool:
+        """A question with two buttons, in the app's own style. Enter = yes, Esc = no."""
+        answer = {"yes": False}
+        w, body = dialog(title)
+        tk.Label(body, text=message, bg=BG, fg="#c9ccd1", font=F["body"], justify="left",
+                 wraplength=400).pack(anchor="w")
+        row = tk.Frame(body, bg=BG)
+        row.pack(anchor="e", pady=(20, 0))
+
+        def done(value: bool):
+            answer["yes"] = value
+            w.destroy()
+        if no:
+            ttk.Button(row, text=no, command=lambda: done(False)).pack(side="right", padx=(8, 0))
+        ok = ttk.Button(row, text=yes, style="Accent.TButton", command=lambda: done(True))
+        ok.pack(side="right")
+        w.bind("<Return>", lambda e: done(True))
+        w.place_now()
+        ok.focus_set()
+        w.grab_set()
+        root.wait_window(w)
+        return answer["yes"]
+
+    def tell(message: str, title: str = APP_NAME) -> None:
+        ask(message, yes="OK", no="", title=title)
+
     # ------------------------------------------------------------ layout: rail | content | run panel
+    main_row = 1 if own_frame else 0
     root.columnconfigure(1, weight=1)
-    root.rowconfigure(0, weight=1)
+    root.rowconfigure(main_row, weight=1)
     rail = tk.Frame(root, bg=B.SIDEBAR, width=236)
-    rail.grid(row=0, column=0, sticky="nsw")
+    rail.grid(row=0, column=0, rowspan=main_row + 1, sticky="nsw")
     rail.grid_propagate(False)
-    content = ttk.Frame(root, padding=(28, 22, 18, 22))
-    content.grid(row=0, column=1, sticky="nsew")
+    content = ttk.Frame(root, padding=(28, 6 if own_frame else 22, 18, 22))
+    content.grid(row=main_row, column=1, sticky="nsew")
     content.columnconfigure(0, weight=1)
     content.rowconfigure(1, weight=1)
-    run = ttk.Frame(root, padding=(10, 22, 24, 22))
-    run.grid(row=0, column=2, sticky="nse")
+    run = ttk.Frame(root, padding=(10, 6 if own_frame else 22, 24, 22))
+    run.grid(row=main_row, column=2, sticky="nse")
+    quit_app = {"do": root.destroy}  # replaced below by the careful close (asks if a job is running)
+    if own_frame:
+        # the app's own title bar: drag it to move the window, double-click to fill the screen
+        bar_ = tk.Frame(root, bg=BG, height=38)
+        bar_.grid(row=0, column=1, columnspan=2, sticky="ew")
+        bar_.grid_propagate(False)
+        bar_.pack_propagate(False)
+        glyph(bar_, "close", lambda: quit_app["do"](), BG, hot="#e5484d").pack(side="right", fill="y")
+        glyph(bar_, "max", frame.toggle, BG).pack(side="right", fill="y")
+        glyph(bar_, "min", lambda: chrome.minimise(root), BG).pack(side="right", fill="y")
+        for part in (bar_, rail):
+            part.bind("<ButtonPress-1>", lambda e: None if frame.maximised else chrome.drag(root))
+            part.bind("<Double-Button-1>", lambda e: frame.toggle())
+        # edges and a corner to resize by
+        win_cursors = chrome.WINDOWS  # these cursor names exist on Windows only
+        for colour, code, cursor, other, where in (
+                (BG, chrome.RIGHT, "size_we", "sb_h_double_arrow", dict(relx=1, rely=0, anchor="ne", relheight=1, width=4, y=40)),
+                (B.SIDEBAR, chrome.LEFT, "size_we", "sb_h_double_arrow", dict(relx=0, rely=0, anchor="nw", relheight=1, width=4)),
+                (BG, chrome.BOTTOM, "size_ns", "sb_v_double_arrow", dict(relx=0, rely=1, anchor="sw", relwidth=1, height=4, x=236)),
+                (BG, chrome.BOTTOMRIGHT, "size_nw_se", "bottom_right_corner", dict(relx=1, rely=1, anchor="se", width=14, height=14))):
+            edge = tk.Frame(root, bg=colour, cursor=cursor if win_cursors else other)
+            edge.place(**where)
+            edge.bind("<ButtonPress-1>", lambda e, c=code: None if frame.maximised else chrome.drag(root, c))
 
     # brand
     top = tk.Frame(rail, bg=B.SIDEBAR)
@@ -223,6 +331,10 @@ def main() -> None:
     words.pack(side="left", padx=(10, 0))
     tk.Label(words, text="Production", font=F["brand"], fg=B.INK, bg=B.SIDEBAR).pack(anchor="w")
     tk.Label(words, text="Toolkit", font=F["brand"], fg=B.ACCENT, bg=B.SIDEBAR).pack(anchor="w")
+    if own_frame:
+        for part in [top, words] + top.winfo_children() + words.winfo_children():
+            part.bind("<ButtonPress-1>", lambda e: None if frame.maximised else chrome.drag(root))
+            part.bind("<Double-Button-1>", lambda e: frame.toggle())
 
     # pages
     header = ttk.Frame(content)
@@ -845,7 +957,7 @@ def main() -> None:
 
     def on_cancel():
         proc = state["proc"]
-        if proc is not None and messagebox.askyesno(APP_NAME, "Stop this job? Files already written are kept."):
+        if proc is not None and ask("Stop this job? Files already written are kept.", "Stop the job", "Keep going"):
             proc.terminate()
             state["q"] = None
             state["queue"] = []
@@ -860,7 +972,7 @@ def main() -> None:
 
     def busy() -> bool:
         if state["proc"] is not None:
-            messagebox.showinfo(APP_NAME, "A job is running. Wait for it to finish, or press Cancel.")
+            tell("A job is running. Wait for it to finish, or press Cancel.")
             return True
         return False
 
@@ -882,18 +994,18 @@ def main() -> None:
             status.configure(text="Settings saved.")
             return
         if engine.get() == "claude" and not api_key:
-            messagebox.showwarning(APP_NAME, "Connect Claude first (Settings, Get my key, then Paste key; "
-                                             "you only do this once), or choose another engine.")
+            tell("Connect Claude first (Settings, Get my key, then Paste key; you only do this once), or "
+                 "choose another engine.")
             go("settings")
             return
         if page == "subtitles":
             if not Path(video.get()).is_file():
-                messagebox.showwarning(APP_NAME, "Choose a video file first, or drop one on the window.")
+                tell("Choose a video file first, or drop one on the window.")
                 return
             targets = [c for c, v in tvars.items() if v.get()]
             if targets and engine.get() == "none":
-                if not messagebox.askyesno(APP_NAME, "Translation needs Claude or the local model. Continue "
-                                                     "without translations?"):
+                if not ask("Translation needs Claude or the local model. Continue without translations?",
+                           "Continue", "Go back"):
                     return
                 targets = []
             a = {"video": video.get(), "outdir": outdir.get(), "targets": targets, "sdh": sdh.get(),
@@ -904,10 +1016,10 @@ def main() -> None:
             start_batch("subtitles", [({**a, "video": f}, Path(f).name) for f in files])
         else:
             if not Path(script.get()).is_file():
-                messagebox.showwarning(APP_NAME, "Choose a script file first, or drop one on the window.")
+                tell("Choose a script file first, or drop one on the window.")
                 return
             if not (do_bd.get() or do_cov.get()):
-                messagebox.showwarning(APP_NAME, "Tick the breakdown, the coverage or both.")
+                tell("Tick the breakdown, the coverage or both.")
                 return
             a = {"script": script.get(), "outdir": outdir.get(), "ppd": number(ppd, 5),
                  "lpd": int(number(lpd, 3)), "bd": do_bd.get(), "cov": do_cov.get()}
@@ -1018,10 +1130,7 @@ def main() -> None:
     def welcome():
         settings["welcomed"] = True
         save_settings(settings)
-        w = tk.Toplevel(root, bg=BG, padx=32, pady=26)
-        w.title("Connect Claude")
-        w.transient(root)
-        w.resizable(False, False)
+        win, w = dialog("First-time setup", 520)
         tk.Label(w, text="Connect Claude (one time)", bg=BG, fg=B.INK, font=F["h1"]).pack(anchor="w")
         tk.Label(w, text="The app uses the API credit on your Claude account to review, translate and write "
                          "coverage. You do this once; the app keeps the key safely on this computer.",
@@ -1039,15 +1148,13 @@ def main() -> None:
         msg = tk.Label(w, bg=BG, fg=B.MUTE, font=F["small"], justify="left", wraplength=460, anchor="w")
         ttk.Button(btns, text="Get my key", command=lambda: webbrowser.open(KEY_PAGE)).pack(side="left")
         ttk.Button(btns, text="Paste key and connect", style="Accent.TButton",
-                   command=lambda: paste_key(msg, lambda: w.after(1200, w.destroy))).pack(side="left", padx=(8, 0))
-        ttk.Button(btns, text="Not now", command=w.destroy).pack(side="left", padx=(8, 0))
+                   command=lambda: paste_key(msg, lambda: win.after(1200, win.destroy))).pack(side="left", padx=(8, 0))
+        ttk.Button(btns, text="Not now", command=win.destroy).pack(side="left", padx=(8, 0))
         msg.pack(anchor="w", pady=(12, 0))
         tk.Label(w, text="No Claude? Choose the free local model or no engine later in Settings.", bg=BG,
                  fg="#5d636b", font=F["small"]).pack(anchor="w", pady=(14, 0))
-        w.update_idletasks()
-        w.geometry(f"+{root.winfo_rootx() + 200}+{root.winfo_rooty() + 120}")
-        _windows_polish(w)  # dark title bar like the main window
-        w.grab_set()
+        win.place_now()
+        win.grab_set()
     if not key.get().strip() and not settings.get("welcomed") and not os.environ.get("TOOLKIT_GUI_SHOT"):
         root.after(600, welcome)
     if os.environ.get("TOOLKIT_GUI_WELCOME"):
@@ -1105,17 +1212,24 @@ def main() -> None:
 
     def on_close():
         if state["proc"] is not None:
-            if not messagebox.askyesno(APP_NAME, "A job is still running. Stop it and close the app?"):
+            if not ask("A job is still running. Stop it and close the app?", "Stop and close", "Keep it running"):
                 return
             state["queue"] = []
             state["proc"].terminate()
         keystore.save_key(settings, key.get())
         settings.update(outdir=outdir.get(), engine=engine.get(),
-                        geometry=root.geometry() if root.state() == "normal" else settings.get("geometry"),
-                        zoomed=root.state() == "zoomed")
+                        geometry=frame.geometry() if own_frame or root.state() == "normal"
+                        else settings.get("geometry"),
+                        zoomed=frame.maximised if own_frame else root.state() == "zoomed")
         save_settings(settings)
         root.destroy()
     root.protocol("WM_DELETE_WINDOW", on_close)
+    quit_app["do"] = on_close
+    if settings.get("zoomed") and not os.environ.get("TOOLKIT_GUI_SIZE"):
+        if own_frame:
+            root.after(200, frame.toggle)
+        elif sys.platform.startswith("win"):
+            root.state("zoomed")
 
     teach_btn.configure(command=on_teach)
     start.configure(command=on_start)
@@ -1125,6 +1239,18 @@ def main() -> None:
     go(current.get())
     root.after(150, pump)
     _windows_polish(root)
+    if os.environ.get("TOOLKIT_GUI_TOUR"):  # the build checks the window frame with this: see gui-preview.yml
+        def say(what: str):
+            print(f"TOUR {what}: geometry={root.geometry()} maximised={frame.maximised} "
+                  f"shown={root.winfo_viewable()}", flush=True)
+        for ms, what, step in ((5000, "maximise", frame.toggle), (9000, "back to normal", frame.toggle),
+                               (10000, "minimise", lambda: chrome.minimise(root)),
+                               (13000, "restore", lambda: chrome.restore(root)),
+                               (16000, "question", lambda: print("TOUR answer:", ask(
+                                   "Stop this job? Files already written are kept.", "Stop the job", "Keep going"),
+                                   flush=True))):
+            root.after(ms, lambda w=what, s=step: (say("before " + w), s()))
+            root.after(ms + 900, lambda w=what: say("after " + w))
     if os.environ.get("TOOLKIT_GUI_SHOT"):  # used to check the design: save a picture and close
         def shot():
             from PIL import ImageGrab

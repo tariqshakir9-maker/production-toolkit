@@ -1,0 +1,49 @@
+# Starts the app from source on the build machine, lets it run its window "tour" (TOOLKIT_GUI_TOUR)
+# and prints screenshots into the log, so the custom window frame can be checked without a PC.
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public class Native2 {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
+}
+"@
+function Shot($name) {
+  $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+  $g = [System.Drawing.Graphics]::FromImage($img)
+  $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+  $small = New-Object System.Drawing.Bitmap $img, ([int]($b.Width * 0.6)), ([int]($b.Height * 0.6))
+  $file = Join-Path $PWD "gui_$name.png"
+  $small.Save($file)
+  "SCREEN ${name}: $($b.Width)x$($b.Height)"
+  "${name}_PNG_BASE64_START"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($file)); "${name}_PNG_BASE64_END"
+}
+$env:TOOLKIT_GUI_TOUR = "1"
+$env:TOOLKIT_GUI_SIZE = "1280x820+200+90"
+$env:PYTHONUNBUFFERED = "1"
+$p = Start-Process python -ArgumentList '-c', '"from toolkit import gui; gui.main()"' -PassThru -RedirectStandardOutput tour_out.txt -RedirectStandardError tour_err.txt
+$t0 = Get-Date
+function At($sec) { $wait = $sec - ((Get-Date) - $t0).TotalSeconds; if ($wait -gt 0) { Start-Sleep -Milliseconds ([int]($wait * 1000)) } }
+At 3.5; Shot "NORMAL"
+At 7; Shot "MAXIMISED"
+At 11.8; Shot "MINIMISED"
+At 15; Shot "RESTORED"
+At 18.5; Shot "QUESTION"
+# answer the question with the keyboard, then move the window by its title bar and resize it by its corner
+(New-Object -ComObject WScript.Shell).SendKeys("{ESC}")
+Start-Sleep -Milliseconds 800
+[Native2]::SetCursorPos(900, 108) | Out-Null; Start-Sleep -Milliseconds 300
+[Native2]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 300
+1..10 | ForEach-Object { [Native2]::mouse_event(1, 12, 6, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }
+[Native2]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 500
+Shot "MOVED"
+[Native2]::SetCursorPos(200 + 120 + 1280 - 4, 90 + 60 + 820 - 4) | Out-Null; Start-Sleep -Milliseconds 300
+[Native2]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 300
+1..10 | ForEach-Object { [Native2]::mouse_event(1, 14, 8, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }
+[Native2]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 600
+Shot "RESIZED"
+Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+"--- what the app printed"; Get-Content tour_out.txt -ErrorAction SilentlyContinue
+"--- errors"; Get-Content tour_err.txt -ErrorAction SilentlyContinue
+exit 0

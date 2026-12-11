@@ -1,0 +1,23 @@
+# Quick look at the app's own window frame on Windows (about 2 minutes): runs the app from
+# source, maximises, minimises, restores, moves and resizes it, and prints screenshots.
+name: gui-preview
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["toolkit/gui.py", "toolkit/chrome.py", "app/gui_shots.ps1", ".github/workflows/gui-preview.yml"]
+jobs:
+  preview:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pillow sv-ttk pysubs2 tkinterdnd2 keyring
+      - name: Bigger screen
+        shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - name: Screenshots
+        shell: pwsh
+        run: .\app\gui_shots.ps1

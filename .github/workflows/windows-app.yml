@@ -91,7 +91,7 @@ jobs:
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" app\installer.iss
       - name: Screenshot of the installer
         shell: pwsh
-        run: .\app\installer_shots.ps1 -MaxInstallSeconds 300
+        run: .\app\installer_shots.ps1 -Mouse -MaxInstallSeconds 300
       - uses: actions/upload-artifact@v4
         if: always()
         with:
