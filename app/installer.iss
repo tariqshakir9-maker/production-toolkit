@@ -1,6 +1,12 @@
 ; Inno Setup script for Production Toolkit (built in GitHub Actions).
-; The pictures in app\art and the icon are drawn by `python -m toolkit.brand app/icon.ico app/art`.
+;
+; The installer does not look like a Windows wizard: it is one borderless window made of
+; pictures drawn by `python app/installer_art.py app/art` (which also writes layout.iss with
+; the sizes used below). Inno Setup still does the real work underneath: copying files,
+; shortcuts, the uninstaller. The standard wizard pages exist but stay hidden under our window.
 #define AppVersion GetEnv("APP_VERSION")
+#include "art\setup\layout.iss"
+
 [Setup]
 AppName=Production Toolkit
 AppVersion={#AppVersion}
@@ -8,40 +14,374 @@ AppVerName=Production Toolkit {#AppVersion}
 AppPublisher=Production Toolkit
 DefaultDirName={localappdata}\Programs\Production Toolkit
 DefaultGroupName=Production Toolkit
-DisableProgramGroupPage=yes
-DisableDirPage=auto
-DisableWelcomePage=no
 PrivilegesRequired=lowest
 OutputDir=..\dist
 OutputBaseFilename=ProductionToolkit-Setup
+#ifdef Preview
+Compression=none
+#else
 Compression=lzma2
 SolidCompression=yes
-; Dark, like the app, with a dark title bar
-WizardStyle=modern dark includetitlebar
-WizardImageFile=art\wizard-202.bmp,art\wizard-269.bmp,art\wizard-336.bmp,art\wizard-430.bmp
-WizardSmallImageFile=art\small-58.png,art\small-73.png,art\small-87.png,art\small-102.png,art\small-116.png
-WizardImageStretch=yes
+#endif
+WizardStyle=modern
+WizardResizable=no
+DisableWelcomePage=no
+DisableDirPage=yes
+DisableProgramGroupPage=yes
+DisableReadyPage=yes
+DisableFinishedPage=no
+ShowLanguageDialog=no
+CloseApplications=no
 SetupIconFile=icon.ico
 UninstallDisplayIcon={app}\ProductionToolkit.exe
 UninstallDisplayName=Production Toolkit
-CloseApplications=yes
-
-[Messages]
-WelcomeLabel1=Welcome to Production Toolkit
-WelcomeLabel2=This installs Production Toolkit {#AppVersion} on this computer: subtitles from your videos, and script breakdowns, shooting schedules and coverage from your scripts.%n%nIt takes about a minute and needs no administrator rights.
-FinishedHeadingLabel=Production Toolkit is ready
-FinishedLabel=Production Toolkit is installed. Open it from the Start menu or the desktop shortcut.%n%nThe first time it opens, it shows how to connect Claude (one time only).
-ClickFinish=Click Finish to close this window.
-
-[Tasks]
-Name: "desktopicon"; Description: "Put a shortcut on the desktop"; GroupDescription: "Shortcuts:"
 
 [Files]
+Source: "art\setup\*.bmp"; Flags: dontcopy
 Source: "..\dist\ProductionToolkit\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
 Name: "{group}\Production Toolkit"; Filename: "{app}\ProductionToolkit.exe"
-Name: "{userdesktop}\Production Toolkit"; Filename: "{app}\ProductionToolkit.exe"; Tasks: desktopicon
+Name: "{userdesktop}\Production Toolkit"; Filename: "{app}\ProductionToolkit.exe"
 
 [Run]
 Filename: "{app}\ProductionToolkit.exe"; Description: "Open Production Toolkit now"; Flags: nowait postinstall skipifsilent
+
+[Code]
+const
+  LOGPIXELSX = 88;
+  WM_NCLBUTTONDOWN = $00A1;
+  HTCAPTION = 2;
+  VK_LBUTTON = 1;
+  GA_ROOTOWNER = 3;
+
+type
+  TPt = record
+    X, Y: Integer;
+  end;
+
+function GetDC(Wnd: HWND): LongWord; external 'GetDC@user32.dll stdcall';
+function ReleaseDC(Wnd: HWND; DC: LongWord): Integer; external 'ReleaseDC@user32.dll stdcall';
+function GetDeviceCaps(DC: LongWord; Index: Integer): Integer; external 'GetDeviceCaps@gdi32.dll stdcall';
+function GetSystemMetrics(Index: Integer): Integer; external 'GetSystemMetrics@user32.dll stdcall';
+function GetCursorPos(var P: TPt): BOOL; external 'GetCursorPos@user32.dll stdcall';
+function ScreenToClient(Wnd: HWND; var P: TPt): BOOL; external 'ScreenToClient@user32.dll stdcall';
+function GetAsyncKeyState(Key: Integer): SmallInt; external 'GetAsyncKeyState@user32.dll stdcall';
+function GetForegroundWindow: HWND; external 'GetForegroundWindow@user32.dll stdcall';
+function GetAncestor(Wnd: HWND; Flags: LongWord): HWND; external 'GetAncestor@user32.dll stdcall';
+function ReleaseCapture: BOOL; external 'ReleaseCapture@user32.dll stdcall';
+function SetTimer(Wnd: HWND; IDEvent, Elapse, TimerFunc: LongWord): LongWord; external 'SetTimer@user32.dll stdcall';
+function KillTimer(Wnd: HWND; IDEvent: LongWord): BOOL; external 'KillTimer@user32.dll stdcall';
+function DwmSetWindowAttribute(Wnd: HWND; Attr: LongWord; var Value: Integer; Size: LongWord): Integer;
+  external 'DwmSetWindowAttribute@dwmapi.dll stdcall delayload';
+
+var
+  Dpi, ArtDpi, Stage, OrigW, OrigH: Integer;   { Stage: 0 welcome, 1 installing, 2 done }
+  Host, BarClip: TPanel;
+  Back, BarFill: TBitmapImage;
+  BtnInstall, BtnInstallHot, BtnOpen, BtnOpenHot, BtnLater, BtnLaterHot, BtnClose, BtnCloseHot: TBitmapImage;
+  Percent: TLabel;
+  TimerId: LongWord;
+  InTick, WasDown: Boolean;
+
+function P(V: Integer): Integer;
+begin
+  Result := (V * Dpi) div 96;
+end;
+
+function Art(Name: String): String;
+begin
+  Result := Name + '-' + IntToStr(ArtDpi) + '.bmp';
+  if not FileExists(ExpandConstant('{tmp}\') + Result) then
+    ExtractTemporaryFile(Result);
+  Result := ExpandConstant('{tmp}\') + Result;
+end;
+
+function Pic(Name: String; X, Y, W, H: Integer): TBitmapImage;
+begin
+  Result := TBitmapImage.Create(WizardForm);
+  Result.Parent := Host;
+  Result.SetBounds(P(X), P(Y), P(X + W) - P(X), P(Y + H) - P(Y));
+  Result.Stretch := True;
+  Result.Bitmap.LoadFromFile(Art(Name));
+end;
+
+procedure RoundCorners;
+var
+  V: Integer;
+begin
+  V := 2;  { DWMWCP_ROUND: rounded corners and a shadow on Windows 11; ignored on older Windows }
+  try
+    DwmSetWindowAttribute(WizardForm.Handle, 33, V, 4);
+  except
+  end;
+end;
+
+procedure SetStage(S: Integer);
+begin
+  Stage := S;
+  if S = 0 then
+    Back.Bitmap.LoadFromFile(Art('welcome'))
+  else if S = 1 then
+    Back.Bitmap.LoadFromFile(Art('installing'))
+  else
+    Back.Bitmap.LoadFromFile(Art('done'));
+  BtnInstall.Visible := S = 0;
+  BtnOpen.Visible := S = 2;
+  BtnLater.Visible := S = 2;
+  BtnClose.Visible := S <> 1;
+  BtnInstallHot.Visible := False;
+  BtnOpenHot.Visible := False;
+  BtnLaterHot.Visible := False;
+  BtnCloseHot.Visible := False;
+  BarClip.Visible := S = 1;
+  Percent.Visible := S = 1;
+end;
+
+procedure GoNext;
+begin
+  WizardForm.NextButton.OnClick(WizardForm.NextButton);
+end;
+
+procedure InstallClick(Sender: TObject);
+begin
+  if Stage = 0 then
+    GoNext;
+end;
+
+procedure OpenClick(Sender: TObject);
+begin
+  if Stage = 2 then
+    GoNext;  { the hidden "Open Production Toolkit now" box is ticked, so Finish opens the app }
+end;
+
+procedure LaterClick(Sender: TObject);
+begin
+  if Stage = 2 then
+  begin
+    if WizardForm.RunList.Items.Count > 0 then
+      WizardForm.RunList.Checked[0] := False;
+    GoNext;
+  end;
+end;
+
+procedure CloseClick(Sender: TObject);
+begin
+  if Stage = 0 then
+    WizardForm.Close
+  else if Stage = 2 then
+    LaterClick(Sender);
+end;
+
+function Over(B: TBitmapImage; Pt: TPt): Boolean;
+begin
+  Result := False;
+  if B.Visible then
+    if (Pt.X >= B.Left) and (Pt.X < B.Left + B.Width) then
+      if (Pt.Y >= B.Top) and (Pt.Y < B.Top + B.Height) then
+        Result := True;
+end;
+
+procedure Light(B: TBitmapImage; Want: Boolean);
+begin
+  if B.Visible <> Want then
+    B.Visible := Want;
+end;
+
+{ Runs many times a second: lights up the button under the mouse, and lets the window be dragged
+  by any empty part of it (it has no title bar). }
+procedure Tick(Wnd: HWND; Msg, Id, Time: LongWord);
+var
+  Pt: TPt;
+  Inside, Down: Boolean;
+  Hot: Integer;
+begin
+  if InTick or (Host = nil) then
+    exit;
+  InTick := True;
+  try
+    GetCursorPos(Pt);
+    ScreenToClient(WizardForm.Handle, Pt);
+    Inside := False;
+    if (Pt.X >= 0) and (Pt.Y >= 0) and (Pt.X < Host.Width) and (Pt.Y < Host.Height) then
+      if GetAncestor(GetForegroundWindow, GA_ROOTOWNER) = GetAncestor(WizardForm.Handle, GA_ROOTOWNER) then
+        Inside := True;
+    Hot := 0;
+    if Inside then
+    begin
+      if Over(BtnClose, Pt) then Hot := 1
+      else if Over(BtnInstall, Pt) then Hot := 2
+      else if Over(BtnOpen, Pt) then Hot := 3
+      else if Over(BtnLater, Pt) then Hot := 4;
+    end;
+    Light(BtnCloseHot, Hot = 1);
+    Light(BtnInstallHot, Hot = 2);
+    Light(BtnOpenHot, Hot = 3);
+    Light(BtnLaterHot, Hot = 4);
+    Down := GetAsyncKeyState(VK_LBUTTON) < 0;
+    if Down and (not WasDown) and Inside and (Hot = 0) then
+    begin
+      WasDown := True;
+      ReleaseCapture;
+      SendMessage(WizardForm.Handle, WM_NCLBUTTONDOWN, HTCAPTION, 0);  { returns when the drag ends }
+      Down := False;
+    end;
+    WasDown := Down;
+  finally
+    InTick := False;
+  end;
+end;
+
+procedure InitializeWizard;
+var
+  DC: LongWord;
+begin
+  if WizardSilent then
+    exit;
+  DC := GetDC(0);
+  Dpi := GetDeviceCaps(DC, LOGPIXELSX);
+  ReleaseDC(0, DC);
+  if Dpi < 96 then Dpi := 96;
+  if Dpi >= 192 then ArtDpi := 192
+  else if Dpi >= 168 then ArtDpi := 168
+  else if Dpi >= 144 then ArtDpi := 144
+  else if Dpi >= 120 then ArtDpi := 120
+  else ArtDpi := 96;
+
+  OrigW := WizardForm.ClientWidth;
+  OrigH := WizardForm.ClientHeight;
+  WizardForm.BorderStyle := bsNone;
+  WizardForm.ClientWidth := P({#UiW});
+  WizardForm.ClientHeight := P({#UiH});
+  WizardForm.Left := (GetSystemMetrics(0) - WizardForm.Width) div 2;
+  WizardForm.Top := (GetSystemMetrics(1) - WizardForm.Height) div 2;
+
+  Host := TPanel.Create(WizardForm);
+  Host.Parent := WizardForm;
+  Host.BevelOuter := bvNone;
+  Host.ParentBackground := False;
+  Host.Color := $0E0C0B;
+  Host.SetBounds(0, 0, P({#UiW}), P({#UiH}));
+
+  Back := Pic('welcome', 0, 0, {#UiW}, {#UiH});
+  BtnInstall := Pic('install', {#InstallX}, {#InstallY}, {#InstallW}, {#InstallH});
+  BtnInstallHot := Pic('install-hover', {#InstallX}, {#InstallY}, {#InstallW}, {#InstallH});
+  BtnOpen := Pic('open', {#OpenX}, {#OpenY}, {#OpenW}, {#OpenH});
+  BtnOpenHot := Pic('open-hover', {#OpenX}, {#OpenY}, {#OpenW}, {#OpenH});
+  BtnLater := Pic('later', {#LaterX}, {#LaterY}, {#LaterW}, {#LaterH});
+  BtnLaterHot := Pic('later-hover', {#LaterX}, {#LaterY}, {#LaterW}, {#LaterH});
+  BtnClose := Pic('close', {#CloseX}, {#CloseY}, {#CloseW}, {#CloseH});
+  BtnCloseHot := Pic('close-hover', {#CloseX}, {#CloseY}, {#CloseW}, {#CloseH});
+  BtnInstall.OnClick := @InstallClick;
+  BtnInstallHot.OnClick := @InstallClick;
+  BtnOpen.OnClick := @OpenClick;
+  BtnOpenHot.OnClick := @OpenClick;
+  BtnLater.OnClick := @LaterClick;
+  BtnLaterHot.OnClick := @LaterClick;
+  BtnClose.OnClick := @CloseClick;
+  BtnCloseHot.OnClick := @CloseClick;
+  BtnInstallHot.Cursor := crHand;
+  BtnOpenHot.Cursor := crHand;
+  BtnLaterHot.Cursor := crHand;
+  BtnCloseHot.Cursor := crHand;
+
+  BarClip := TPanel.Create(WizardForm);
+  BarClip.Parent := Host;
+  BarClip.BevelOuter := bvNone;
+  BarClip.ParentBackground := False;
+  BarClip.Color := $2E2826;
+  BarClip.SetBounds(P({#BarX}), P({#BarY}), 0, P({#BarY} + {#BarH}) - P({#BarY}));
+  BarFill := TBitmapImage.Create(WizardForm);
+  BarFill.Parent := BarClip;
+  BarFill.SetBounds(0, 0, P({#BarX} + {#BarW}) - P({#BarX}), P({#BarY} + {#BarH}) - P({#BarY}));
+  BarFill.Stretch := True;
+  BarFill.Bitmap.LoadFromFile(Art('barfull'));
+
+  Percent := TLabel.Create(WizardForm);
+  Percent.Parent := Host;
+  Percent.AutoSize := False;
+  Percent.Transparent := True;
+  Percent.Font.Name := 'Segoe UI';
+  Percent.Font.Size := 9;
+  Percent.Font.Color := $8C837D;
+  Percent.Caption := 'Starting...';
+  Percent.SetBounds(P({#PercentX}), P({#PercentY}), P({#PercentW}), P({#PercentH}));
+
+  SetStage(0);
+  Host.BringToFront;
+  RoundCorners;
+  TimerId := SetTimer(0, 0, 30, CreateCallback(@Tick));
+end;
+
+procedure ShowPlainWizard;
+begin
+  { Something needs the user's answer on a standard page: show the normal wizard again. }
+  Host.Visible := False;
+  WizardForm.BorderStyle := bsDialog;
+  WizardForm.ClientWidth := OrigW;
+  WizardForm.ClientHeight := OrigH;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if Host = nil then
+    exit;
+  if CurPageID = wpWelcome then
+    SetStage(0)
+  else if CurPageID = wpInstalling then
+    SetStage(1)
+  else if CurPageID = wpFinished then
+    SetStage(2)
+  else
+  begin
+    ShowPlainWizard;
+    exit;
+  end;
+  Host.BringToFront;
+  RoundCorners;
+end;
+
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+var
+  Pm: Integer;
+begin
+  if (Host = nil) or (MaxProgress <= 0) then
+    exit;
+  if MaxProgress > 100000 then
+    Pm := CurProgress div (MaxProgress div 1000)
+  else
+    Pm := (CurProgress * 1000) div MaxProgress;
+  if Pm > 1000 then Pm := 1000;
+  if Pm < 0 then Pm := 0;
+  BarClip.Width := (BarFill.Width * Pm) div 1000;
+  Percent.Caption := IntToStr(Pm div 10) + '%';
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID <> wpWelcome) and (PageID <> wpFinished);
+end;
+
+procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
+begin
+  if Host = nil then
+    exit;
+  Confirm := False;                  { no "Exit Setup?" box: the cross simply closes }
+  if CurPageID = wpInstalling then
+    Cancel := False;                 { never stop half-way through copying }
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  R: Integer;
+begin
+  { An older copy that is still open would block its own files: close it first. }
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM ProductionToolkit.exe', '', SW_HIDE, ewWaitUntilTerminated, R);
+  Result := '';
+end;
+
+procedure DeinitializeSetup;
+begin
+  if TimerId <> 0 then
+    KillTimer(0, TimerId);
+end;

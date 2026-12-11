@@ -1,0 +1,38 @@
+# Quick look at the installer window (about 3 minutes): builds it around a dummy app and prints
+# screenshots of every stage into the log. Runs when the installer's own files change.
+name: installer-preview
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["app/installer.iss", "app/installer_art.py", "app/installer_shots.ps1", ".github/workflows/installer-preview.yml"]
+jobs:
+  preview:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      APP_VERSION: "1.2.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pictures
+        shell: bash
+        run: |
+          pip install pillow
+          python -m toolkit.brand app/icon.ico
+          python app/installer_art.py app/art
+      - name: Dummy app to install
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist\ProductionToolkit\_internal -Force | Out-Null
+          Copy-Item C:\Windows\System32\charmap.exe dist\ProductionToolkit\ProductionToolkit.exe
+          $r = New-Object Random
+          1..150 | ForEach-Object { $b = New-Object byte[] 4MB; $r.NextBytes($b); [IO.File]::WriteAllBytes("$PWD\dist\ProductionToolkit\_internal\f$_.bin", $b) }
+      - name: Make the installer
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DPreview app\installer.iss
+      - name: Screenshots
+        shell: pwsh
+        run: .\app\installer_shots.ps1 -Mouse -MaxInstallSeconds 120
