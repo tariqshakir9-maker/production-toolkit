@@ -115,6 +115,74 @@ def save_icon(path: str | Path) -> Path:
     return path
 
 
+def _font(size: int, bold: bool = True):
+    """The app's typeface where it exists (Segoe UI on Windows, Inter elsewhere)."""
+    from PIL import ImageFont
+
+    names = (["segoeuib.ttf", "C:/Windows/Fonts/segoeuib.ttf", "Inter-Bold.otf",
+              "/usr/share/fonts/opentype/inter/Inter-Bold.otf", "DejaVuSans-Bold.ttf"] if bold else
+             ["segoeui.ttf", "C:/Windows/Fonts/segoeui.ttf", "Inter-Regular.otf",
+              "/usr/share/fonts/opentype/inter/Inter-Regular.otf", "DejaVuSans.ttf"])
+    for n in names:
+        try:
+            return ImageFont.truetype(n, size)
+        except OSError:
+            continue
+    return ImageFont.load_default(size)
+
+
+def installer_panel(width: int = 202):
+    """The tall picture on the installer's first and last pages (Inno Setup keeps 164:314)."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    k = width / 202
+    w, h = width, round(width * 314 / 164)
+    img = Image.new("RGB", (w, h), _rgb("#0b0c0e"))
+    top = Image.new("RGB", (w, h), _rgb("#17181c"))
+    img = Image.composite(top, img, Image.linear_gradient("L").rotate(180).resize((w, h)))
+    glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse((-w * 0.9, h * 0.62, w * 0.9, h * 1.45), fill=_rgb(ACCENT) + (95,))
+    gd.ellipse((w * 0.55, -h * 0.18, w * 1.6, h * 0.22), fill=_rgb(ACCENT_2) + (38,))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=48 * k))
+    img = Image.alpha_composite(img.convert("RGBA"), glow)
+    # film-strip holes down the right edge (drawn on their own layer so they blend in softly)
+    holes = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    hd = ImageDraw.Draw(holes)
+    x0, hole_w, hole_h, step = w - 15 * k, 7 * k, 10 * k, 19 * k
+    y = 8 * k
+    while y < h - hole_h:
+        hd.rounded_rectangle((x0, y, x0 + hole_w, y + hole_h), radius=2 * k, fill=(255, 255, 255, 22))
+        y += step
+    img = Image.alpha_composite(img, holes)
+    d = ImageDraw.Draw(img)
+    mark = logo(round(60 * k))
+    img.alpha_composite(mark, (round(22 * k), round(34 * k)))
+    big, small = _font(round(25 * k)), _font(round(11.5 * k), bold=False)
+    d.text((22 * k, 108 * k), "Production", font=big, fill=_rgb(INK))
+    d.text((22 * k, 138 * k), "Toolkit", font=big, fill=_rgb(ACCENT))
+    d.rounded_rectangle((22 * k, 178 * k, 52 * k, 181 * k), radius=1.5 * k, fill=_rgb(ACCENT_2))
+    for i, line in enumerate(("Subtitles and SDH", "Script breakdowns", "Schedules", "Coverage")):
+        yy = 198 * k + i * 22 * k
+        d.ellipse((23 * k, yy + 5 * k, 29 * k, yy + 11 * k), fill=_rgb(ACCENT))
+        d.text((37 * k, yy), line, font=small, fill=_rgb("#c9ccd1"))
+    return img.convert("RGB")
+
+
+def save_installer_art(folder: str | Path) -> list[Path]:
+    """Pictures for the installer, at the sizes Inno Setup picks from for each screen scale."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    out = []
+    for wdt in (202, 269, 336, 430):
+        out.append(folder / f"wizard-{wdt}.bmp")
+        installer_panel(wdt).save(out[-1])
+    for s in (58, 73, 87, 102, 116):
+        out.append(folder / f"small-{s}.png")
+        logo(s).save(out[-1])
+    return out
+
+
 def _rgb(h: str) -> tuple[int, int, int]:
     h = h.lstrip("#")
     return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))  # type: ignore[return-value]
@@ -124,3 +192,5 @@ if __name__ == "__main__":
     import sys
 
     save_icon(sys.argv[1] if len(sys.argv) > 1 else "icon.ico")
+    if len(sys.argv) > 2:  # folder for the installer's pictures
+        save_installer_art(sys.argv[2])

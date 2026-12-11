@@ -34,7 +34,7 @@ jobs:
       - name: App icon and version
         shell: bash
         run: |
-          python -m toolkit.brand app/icon.ico
+          python -m toolkit.brand app/icon.ico app/art
           echo "__version__ = \"$APP_VERSION\"" > toolkit/_version.py
       - name: Build the app
         run: >
@@ -88,6 +88,29 @@ jobs:
         run: |
           choco install innosetup -y --no-progress
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" app\installer.iss
+      - name: Screenshot of the installer
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($img)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $img.Save("$PWD\$name.png")
+            "${name}_PNG_BASE64_START"; [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\$name.png")); "${name}_PNG_BASE64_END"
+          }
+          $p = Start-Process dist\ProductionToolkit-Setup.exe -PassThru
+          Start-Sleep -Seconds 8
+          $sh = New-Object -ComObject WScript.Shell
+          $null = $sh.AppActivate("Setup - Production Toolkit")
+          Start-Sleep -Seconds 1
+          Shot "INSTALLER_WELCOME"
+          $sh.SendKeys("{ENTER}")
+          Start-Sleep -Seconds 3
+          Shot "INSTALLER_NEXT"
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          Get-Process | Where-Object { $_.ProcessName -like "ProductionToolkit-Setup*" -or $_.ProcessName -like "is-*" } | Stop-Process -Force -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
         if: always()
         with:

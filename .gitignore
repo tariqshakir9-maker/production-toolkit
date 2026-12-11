@@ -8,3 +8,4 @@ output/
 *.placeholder
 toolkit/_version.py
 app/icon.ico
+app/art/
