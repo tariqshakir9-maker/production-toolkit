@@ -28,7 +28,7 @@ CloseApplications=yes
 
 [Messages]
 WelcomeLabel1=Welcome to Production Toolkit
-WelcomeLabel2=This installs Production Toolkit {#AppVersion} on this computer: subtitles from your videos, and script breakdowns, shooting schedules and coverage from your scripts.%n%nIt takes about a minute and needs no administrator rights. Click Next to continue.
+WelcomeLabel2=This installs Production Toolkit {#AppVersion} on this computer: subtitles from your videos, and script breakdowns, shooting schedules and coverage from your scripts.%n%nIt takes about a minute and needs no administrator rights.
 FinishedHeadingLabel=Production Toolkit is ready
 FinishedLabel=Production Toolkit is installed. Open it from the Start menu or the desktop shortcut.%n%nThe first time it opens, it shows how to connect Claude (one time only).
 ClickFinish=Click Finish to close this window.
