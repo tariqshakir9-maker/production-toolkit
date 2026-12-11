@@ -1,7 +1,7 @@
 # Runs the installer on the build machine and prints a picture of each stage into the build log
 # (between NAME_PNG_BASE64_START / _END lines), so the look can be checked without a Windows PC.
 #   -Mouse   also tests hovering, clicking the buttons and dragging the window with the mouse.
-param([string]$Setup = "dist\ProductionToolkit-Setup.exe", [int]$MaxInstallSeconds = 240, [switch]$Mouse)
+param([string]$Setup = "dist\Scriptline-Setup.exe", [int]$MaxInstallSeconds = 240, [switch]$Mouse)
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @"
@@ -31,7 +31,7 @@ $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $W = 800; $H = 480
 
 function WinRect {
-  $h = [Native]::Find("Setup - Production Toolkit")
+  $h = [Native]::Find("Setup - Scriptline")
   $r = New-Object Native+RECT
   if ($h -ne [IntPtr]::Zero -and [Native]::GetWindowRect($h, [ref]$r)) { return $r }
   $r.L = [int](($scr.Width - $W) / 2); $r.T = [int](($scr.Height - $H) / 2); $r.R = $r.L + $W; $r.B = $r.T + $H
@@ -53,12 +53,18 @@ function Shot($name) {
 function MoveTo($dx, $dy) { $r = WinRect; [Native]::SetCursorPos($r.L + $dx, $r.T + $dy) | Out-Null; Start-Sleep -Milliseconds 350 }
 function Click { [Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
 
-$installed = Join-Path $env:LOCALAPPDATA "Programs\Production Toolkit"
-Remove-Item (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Production Toolkit.lnk') -ErrorAction SilentlyContinue
+$installed = Join-Path $env:LOCALAPPDATA "Programs\Scriptline"
+Remove-Item (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Scriptline.lnk') -ErrorAction SilentlyContinue
+# pretend the app is already installed under its earlier name: the installer should clear that away
+$oldDir = Join-Path $env:LOCALAPPDATA "Programs\Production Toolkit"
+$oldLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Production Toolkit.lnk'
+New-Item -ItemType Directory $oldDir -Force | Out-Null
+Set-Content (Join-Path $oldDir 'ProductionToolkit.exe') 'old'
+Set-Content $oldLink 'old'
 $proc = Start-Process $Setup -PassThru
 Start-Sleep -Seconds 7
 $sh = New-Object -ComObject WScript.Shell
-$null = $sh.AppActivate("Setup - Production Toolkit")
+$null = $sh.AppActivate("Setup - Scriptline")
 Start-Sleep -Seconds 1
 [Native]::SetCursorPos(5, 5) | Out-Null
 Shot "WELCOME"
@@ -73,13 +79,13 @@ Shot "INSTALLING"
 Start-Sleep -Milliseconds 1200
 Shot "INSTALLING_LATER"   # the sound wave should have moved on between these two
 $t = 0
-$shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Production Toolkit.lnk'   # made after the files
+$shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Scriptline.lnk'   # made after the files
 while ($t -lt $MaxInstallSeconds -and -not (Test-Path $shortcut)) { Start-Sleep -Seconds 1; $t += 1 }
 Start-Sleep -Seconds 5
 [Native]::SetCursorPos(5, 5) | Out-Null
 Shot "DONE"
 if ($Mouse) {
-  MoveTo 483 286; Shot "DONE_HOVER"
+  MoveTo 453 286; Shot "DONE_HOVER"
   # drag the window by an empty part of it
   MoveTo 520 60
   [Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 300
@@ -87,14 +93,15 @@ if ($Mouse) {
   [Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 400
   [Native]::SetCursorPos(5, 5) | Out-Null
   Shot "DRAGGED"
-  MoveTo 483 286; Click   # Open Production Toolkit
+  MoveTo 453 286; Click   # Open Scriptline
   Start-Sleep -Seconds 4
   "SETUP STILL RUNNING AFTER OPEN: $(-not $proc.HasExited)"
-  "APP STARTED: $([bool](Get-Process ProductionToolkit -ErrorAction SilentlyContinue))"
+  "APP STARTED: $([bool](Get-Process Scriptline -ErrorAction SilentlyContinue))"
 }
-"INSTALLED FILES PRESENT: $(Test-Path (Join-Path $installed 'ProductionToolkit.exe'))"
-"DESKTOP SHORTCUT: $(Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Production Toolkit.lnk'))"
-Stop-Process -Name ProductionToolkit -Force -ErrorAction SilentlyContinue
+"OLD NAME CLEARED AWAY: $(-not (Test-Path $oldDir) -and -not (Test-Path $oldLink))"
+"INSTALLED FILES PRESENT: $(Test-Path (Join-Path $installed 'Scriptline.exe'))"
+"DESKTOP SHORTCUT: $(Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Scriptline.lnk'))"
+Stop-Process -Name Scriptline -Force -ErrorAction SilentlyContinue
 if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
-Get-Process | Where-Object { $_.ProcessName -like "ProductionToolkit-Setup*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-Process | Where-Object { $_.ProcessName -like "Scriptline-Setup*" } | Stop-Process -Force -ErrorAction SilentlyContinue
 exit 0

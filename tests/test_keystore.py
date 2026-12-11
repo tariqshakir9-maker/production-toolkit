@@ -35,3 +35,12 @@ def test_without_secure_store_uses_settings(monkeypatch):
 def test_looks_like_key():
     assert keystore.looks_like_key("sk-ant-api03-" + "x" * 40)
     assert not keystore.looks_like_key("hello") and not keystore.looks_like_key("sk-ant-short")
+
+
+def test_key_saved_under_the_old_app_name_is_moved_over(monkeypatch):
+    store = FakeStore()
+    store.set_password(keystore.OLD_SERVICE, keystore.ACCOUNT, "sk-ant-from-before")
+    monkeypatch.setattr(keystore, "_keyring", lambda: store)
+    assert keystore.load_key({}) == "sk-ant-from-before"
+    assert store.get_password(keystore.SERVICE, keystore.ACCOUNT) == "sk-ant-from-before"
+    assert store.get_password(keystore.OLD_SERVICE, keystore.ACCOUNT) is None

@@ -6,7 +6,8 @@ it falls back to the app's settings file. Nothing here ever sends the key anywhe
 """
 from __future__ import annotations
 
-SERVICE = "Production Toolkit"
+SERVICE = "Scriptline"
+OLD_SERVICE = "Production Toolkit"  # the app's earlier name: a key saved under it is moved over
 ACCOUNT = "Claude API key"
 
 
@@ -36,7 +37,13 @@ def load_key(settings: dict) -> str:
                 kr.set_password(SERVICE, ACCOUNT, old)
                 settings.pop("api_key", None)
                 return old
-            return kr.get_password(SERVICE, ACCOUNT) or ""
+            key = kr.get_password(SERVICE, ACCOUNT) or ""
+            if not key:
+                key = kr.get_password(OLD_SERVICE, ACCOUNT) or ""
+                if key:
+                    kr.set_password(SERVICE, ACCOUNT, key)
+                    kr.delete_password(OLD_SERVICE, ACCOUNT)
+            return key
         except Exception:
             pass
     return old

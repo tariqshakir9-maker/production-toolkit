@@ -1,17 +1,17 @@
-# Production Toolkit for Windows: install and use
+# Scriptline for Windows: install and use
 
 One program with two tabs: **Subtitles** (from a video) and **Script breakdown,
 schedule & coverage** (from a screenplay).
 
 ## Install (once)
-1. Download **ProductionToolkit-Setup.exe** from the latest release on GitHub.
+1. Download **Scriptline-Setup.exe** from the latest release on GitHub.
 2. Double-click it. Windows may say "Windows protected your PC" because the app is
    new and not from a big company: click **More info**, then **Run anyway**.
-3. Press **Install**, then **Open Production Toolkit** when it finishes. It adds **Production Toolkit**
+3. Press **Install**, then **Open Scriptline** when it finishes. It adds **Scriptline**
    to the Start menu and the desktop.
 
 ## Subtitles
-1. Open **Production Toolkit** and stay on the **Subtitles** tab.
+1. Open **Scriptline** and stay on the **Subtitles** tab.
 2. **Video**: click *Choose...* and pick the film or episode (`.mov`, `.mp4`, `.mxf` and others).
 3. **Spoken language**: leave on *Detect automatically*, or pick it.
 4. Tick **Also make SDH** for a deaf and hard of hearing version, and **Children's content**
@@ -19,7 +19,7 @@ schedule & coverage** (from a screenplay).
 5. **Translate into**: tick the languages you need (needs a Claude API key).
 6. **Character names**: type the cast's names so they are spelled right (needs a key).
 7. **Connect Claude** (one time, under Settings): press **Get my key**, create a key on the
-   page that opens (name it Production Toolkit), copy it, then press **Paste key**. The app
+   page that opens (name it Scriptline), copy it, then press **Paste key**. The app
    checks it, keeps it in Windows Credential Manager and switches to Claude; it never asks
    again. Usage comes out of your Claude account's API credit (Max plans include monthly
    credit). Without Claude you get the machine draft and its check report.
@@ -53,7 +53,7 @@ what was wrong and fixes it by itself next time, whatever engine you choose. You
 too: correct the *Breakdown* tab of a results Excel file, then click **Teach from my
 corrections...** on the Scripts tab and choose that results folder. A lesson is only used once
 it has been seen at least twice, so one odd correction never changes later jobs. Lessons are
-kept in `%APPDATA%\ProductionToolkit\lessons`, and each new version of the app ships with
+kept in `%APPDATA%\Scriptline\lessons`, and each new version of the app ships with
 the lessons Claude has learned on our own jobs.
 
 ## Script breakdown, schedule and coverage
@@ -83,7 +83,7 @@ location access or weather.
 
 ## If something goes wrong
 The window shows what happened, and the details are saved in
-`%APPDATA%\ProductionToolkit\last_error.txt`. Send that file to Claude.
+`%APPDATA%\Scriptline\last_error.txt`. Send that file to Claude.
 
 ## Handy extras
 

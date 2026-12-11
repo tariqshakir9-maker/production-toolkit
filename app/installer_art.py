@@ -21,8 +21,8 @@ WAVES = 12                           # pictures in the moving sound wave
 LAYOUT = {                           # x, y, width, height at 100% (buttons include room for their glow)
     "close": (754, 14, 32, 32),
     "install": (338, 250, 240, 72),
-    "open": (338, 250, 290, 72),
-    "later": (622, 250, 110, 72),
+    "open": (338, 250, 230, 72),
+    "later": (562, 250, 110, 72),
     "bar": (350, 238, 384, 10),
     "percent": (350, 256, 384, 22),
     "wave": (350, 356, 384, 56),
@@ -80,7 +80,7 @@ def _draw_stage(dpi: int, version: str):
     img = Image.alpha_composite(img, halo.filter(ImageFilter.GaussianBlur(20 * s)))
     mark = B.logo(size)
     img.alpha_composite(mark, (lx, ly))
-    name = art.wordmark(s, size=33)
+    name = art.wordmark(s, size=46)
     img.alpha_composite(name, (lx, ly + size + round(26 * s)))
     d = ImageDraw.Draw(img)
     top = ly + size + round(26 * s) + name.height + round(26 * s)
@@ -136,7 +136,7 @@ def _frame(stage: str, dpi: int, hover: str = "", version: str = "", full_bar: b
 
     if stage == "welcome":
         eyebrow("SETUP")
-        text(350, 98, "Install Production Toolkit", 27, B.INK)
+        text(350, 98, "Install Scriptline", 27, B.INK)
         text(350, 150, "Subtitles from your videos, and breakdowns,", 14.5, "#c9cbdb", bold=False)
         text(350, 174, "schedules and coverage from your scripts.", 14.5, "#c9cbdb", bold=False)
         text(350, 214, "About a minute  ·  No administrator password needed", 12, "#8d91a8", bold=False)
@@ -153,10 +153,10 @@ def _frame(stage: str, dpi: int, hover: str = "", version: str = "", full_bar: b
         medal = art.badge("check", round(54 * s), ("#3ecf8e", "#12b3a0"), pad=round(7 * s))
         img.alpha_composite(medal, (round(343 * s), round(92 * s)))
         text(404, 98, "Ready", 27, B.INK)
-        text(350, 158, "Production Toolkit is installed. You'll find it in", 14.5, "#c9cbdb", bold=False)
-        text(350, 182, "the Start menu and on the desktop.", 14.5, "#c9cbdb", bold=False)
+        text(350, 158, "Scriptline is installed. You'll find it in the", 14.5, "#c9cbdb", bold=False)
+        text(350, 182, "Start menu and on the desktop.", 14.5, "#c9cbdb", bold=False)
         text(350, 218, "The first time it opens, it shows how to connect Claude.", 12, "#8d91a8", bold=False)
-        button("open", "Open Production Toolkit")
+        button("open", "Open Scriptline")
         button("later", "Close", glass=True)
     x0, y0, x1, y1 = _rect("wave", dpi)
     sound = art.wave(x1 - x0, y1 - y0, wave / WAVES, s)

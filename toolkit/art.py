@@ -241,33 +241,25 @@ def nav_pill(w: int, h: int, s: float = 1.0, strong: bool = True):
     return img.resize((w, h), Image.LANCZOS)
 
 
-def wordmark(s: float = 1.0, size: int = 17, bg: str | None = None, one_line: bool = False):
-    """'Production' in white and 'Toolkit' in the brand gradient (two lines, or one)."""
+def wordmark(s: float = 1.0, size: int = 17, bg: str | None = None):
+    """The name: 'Script' in white and 'line' in the brand gradient, as one word."""
     from PIL import Image, ImageDraw
 
     font = B._font(int(size * s * K), bold=True)
     probe = ImageDraw.Draw(Image.new("L", (4, 4)))
-    a = probe.textbbox((0, 0), "Production", font=font)
-    b = probe.textbbox((0, 0), "Toolkit", font=font)
+    whole = probe.textlength("Scriptline", font=font)  # measured together, so the letters sit as in one word
     asc, desc = font.getmetrics()
-    line = int((asc + desc) * 1.02)
-    gap = int(font.size * 0.28)
-    if one_line:
-        W, H = a[2] + gap + b[2] + 4, line
-        at = (a[2] + gap, 0)
-    else:
-        W, H = max(a[2], b[2]) + 4, line * 2
-        at = (0, line)
+    W, H = int(whole) + 4, int((asc + desc) * 1.02)
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(img).text((0, 0), "Production", font=font, fill=B.INK)
+    ImageDraw.Draw(img).text((0, 0), "Script", font=font, fill=B.INK)
+    start = int(whole - probe.textlength("line", font=font))
     m = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(m).text(at, "Toolkit", font=font, fill=255)
+    ImageDraw.Draw(m).text((start, 0), "line", font=font, fill=255)
     hot = Image.new("RGB", (W, H))
-    hot.paste(ramp(b[2] + 4, H, (B.ACCENT_2, B.ACCENT, B.PINK)), (at[0], 0))
+    hot.paste(ramp(W - start, H, (B.ACCENT_2, B.ACCENT, B.PINK)), (start, 0))
     img.paste(hot, (0, 0), m)
     if bg:
-        flat = Image.new("RGBA", (W, H), bg)
-        img = Image.alpha_composite(flat, img)
+        img = Image.alpha_composite(Image.new("RGBA", (W, H), bg), img)
     return img.resize((max(1, W // K), max(1, H // K)), Image.LANCZOS)
 
 
@@ -389,7 +381,7 @@ def splash(w: int, h: int, version: str, s: float = 1.0):
                                              round(size * 0.22), fill=B._rgb(B.ACCENT) + (150,))
     img = Image.alpha_composite(img, shadow.filter(ImageFilter.GaussianBlur(22 * s)))
     img.paste(mark, (lx, ly), mark)
-    name = wordmark(s, size=34, one_line=True)
+    name = wordmark(s, size=44)
     img.paste(name, ((w - name.width) // 2, ly + size + round(26 * s)), name)
     d = ImageDraw.Draw(img)
     small = B._font(round(13 * s), bold=False)

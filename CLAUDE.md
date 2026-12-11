@@ -12,7 +12,7 @@ Services riq offers: **subtitles** (from the video, QC, SDH, translation) and, s
 2026-12-10, **script breakdown, shooting schedule / Day Out of Days and coverage**.
 Storyboards still work but are not offered; leave them be.
 
-**Windows app (Production Toolkit)**: `toolkit/gui.py` (window, two tabs), `toolkit/job.py`
+**Windows app (Scriptline; called Production Toolkit until v1.2, and the repository still is)**: `toolkit/gui.py` (window, two tabs), `toolkit/job.py`
 (whole subtitle job), `toolkit/review.py` (Claude subtitle review via API),
 `toolkit/script_job.py` (breakdown + Claude check, schedule, DOOD, xlsx, coverage).
 The look is all the app's own (riq: "I don't want it to even look like Windows"): `toolkit/chrome.py`
@@ -24,9 +24,9 @@ re-tints the Sun Valley theme to midnight (bump `LOOK` there when that recolouri
 session, push to a `claude/` branch: the `gui-preview` and `installer-preview` workflows print
 screenshots into their logs (base64 between `NAME_PNG_BASE64_START/END`).
 To release: a tag `vX.Y.Z` starts the windows-app workflow, which builds, self-tests both
-tabs and attaches `ProductionToolkit-Setup.exe` to the release. Cloud sessions cannot push
+tabs and attaches `Scriptline-Setup.exe` to the release. Cloud sessions cannot push
 tags or create releases, so give riq the prefilled link
-`https://github.com/tariqshakir9-maker/production-toolkit/releases/new?tag=vX.Y.Z&target=main&title=Production+Toolkit+vX.Y.Z`
+`https://github.com/tariqshakir9-maker/production-toolkit/releases/new?tag=vX.Y.Z&target=main&title=Scriptline+vX.Y.Z`
 (one click on Publish release); the installer appears on it about 10 minutes later.
 
 **Subtitles from a video** (the main job)

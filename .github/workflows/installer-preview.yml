@@ -25,10 +25,10 @@ jobs:
       - name: Dummy app to install
         shell: pwsh
         run: |
-          New-Item -ItemType Directory dist\ProductionToolkit\_internal -Force | Out-Null
-          Copy-Item C:\Windows\System32\charmap.exe dist\ProductionToolkit\ProductionToolkit.exe
+          New-Item -ItemType Directory dist\Scriptline\_internal -Force | Out-Null
+          Copy-Item C:\Windows\System32\charmap.exe dist\Scriptline\Scriptline.exe
           $r = New-Object Random
-          1..150 | ForEach-Object { $b = New-Object byte[] 4MB; $r.NextBytes($b); [IO.File]::WriteAllBytes("$PWD\dist\ProductionToolkit\_internal\f$_.bin", $b) }
+          1..150 | ForEach-Object { $b = New-Object byte[] 4MB; $r.NextBytes($b); [IO.File]::WriteAllBytes("$PWD\dist\Scriptline\_internal\f$_.bin", $b) }
       - name: Make the installer
         run: |
           choco install innosetup -y --no-progress

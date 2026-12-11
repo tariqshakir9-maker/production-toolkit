@@ -39,7 +39,7 @@ jobs:
           echo "__version__ = \"$APP_VERSION\"" > toolkit/_version.py
       - name: Build the app
         run: >
-          pyinstaller app/production_toolkit.py --name ProductionToolkit --icon app/icon.ico --console --hide-console hide-early --noconfirm
+          pyinstaller app/scriptline.py --name Scriptline --icon app/icon.ico --console --hide-console hide-early --noconfirm
           --add-binary "ffmpeg_bin/ffmpeg.exe;ffmpeg" --add-binary "ffmpeg_bin/ffprobe.exe;ffmpeg"
           --add-data "ffmpeg_bin/FFMPEG-LICENSE.txt;ffmpeg"
           --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers
@@ -55,7 +55,7 @@ jobs:
           $env:PATH = "$PWD\ffmpeg_bin;$env:PATH"
           ./app/make_test_clip.ps1 -Out test_clip.mp4
           Remove-Item Env:PATH -ErrorAction SilentlyContinue; $env:PATH = "C:\Windows\System32;C:\Windows"
-          & dist\ProductionToolkit\ProductionToolkit.exe --selftest test_clip.mp4 selftest_out selftest_log.txt 2>&1 | Out-Host
+          & dist\Scriptline\Scriptline.exe --selftest test_clip.mp4 selftest_out selftest_log.txt 2>&1 | Out-Host
           $code = $LASTEXITCODE
           Get-Content selftest_log.txt -ErrorAction SilentlyContinue
           Get-ChildItem -Recurse selftest_out | Select-Object FullName, Length
@@ -65,7 +65,7 @@ jobs:
         timeout-minutes: 5
         shell: pwsh
         run: |
-          & dist\ProductionToolkit\ProductionToolkit.exe --selftest-script samples\low_tide.pdf script_out script_log.txt 2>&1 | Out-Host
+          & dist\Scriptline\Scriptline.exe --selftest-script samples\low_tide.pdf script_out script_log.txt 2>&1 | Out-Host
           $code = $LASTEXITCODE
           Get-Content script_log.txt -ErrorAction SilentlyContinue
           Get-ChildItem -Recurse script_out | Select-Object FullName, Length
@@ -73,7 +73,7 @@ jobs:
       - name: Screenshot of the window
         shell: pwsh
         run: |
-          Start-Process dist\ProductionToolkit\ProductionToolkit.exe
+          Start-Process dist\Scriptline\Scriptline.exe
           Start-Sleep -Seconds 25
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -84,7 +84,7 @@ jobs:
           $small = New-Object System.Drawing.Bitmap $img, ([int]($b.Width/2)), ([int]($b.Height/2))
           $small.Save("$PWD\window_small.png")
           "WINDOW_PNG_BASE64_START"; [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\window_small.png")); "WINDOW_PNG_BASE64_END"
-          Stop-Process -Name ProductionToolkit -ErrorAction SilentlyContinue
+          Stop-Process -Name Scriptline -ErrorAction SilentlyContinue
       - name: Make the installer
         run: |
           choco install innosetup -y --no-progress
@@ -95,9 +95,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ProductionToolkit-${{ env.APP_VERSION }}
+          name: Scriptline-${{ env.APP_VERSION }}
           path: |
-            dist/ProductionToolkit-Setup.exe
+            dist/Scriptline-Setup.exe
             window.png
             selftest_log.txt
             selftest_out/**
@@ -111,7 +111,7 @@ jobs:
         run: |
           # The release may already exist (made on the GitHub website): then just attach the installer.
           if gh release view "${{ github.ref_name }}" > /dev/null 2>&1; then
-            gh release upload "${{ github.ref_name }}" dist/ProductionToolkit-Setup.exe --clobber
+            gh release upload "${{ github.ref_name }}" dist/Scriptline-Setup.exe --clobber
           else
-            gh release create ${{ github.ref_name }} dist/ProductionToolkit-Setup.exe --title "Production Toolkit ${{ github.ref_name }}" --notes "Download ProductionToolkit-Setup.exe and double-click it. See INSTALL.md."
+            gh release create ${{ github.ref_name }} dist/Scriptline-Setup.exe --title "Scriptline ${{ github.ref_name }}" --notes "Download Scriptline-Setup.exe and double-click it. See INSTALL.md."
           fi

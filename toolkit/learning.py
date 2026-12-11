@@ -27,11 +27,24 @@ NOT_A_TRIGGER = {"a", "an", "the", "of", "and", "or", "in", "on", "at", "to", "h
                  "with", "from", "for", "by", "into", "up", "down", "out", "off", "over", "some", "one", "two"}
 
 
+def app_home() -> Path:
+    """The app's own folder for settings and lessons. The app used to be called Production Toolkit:
+    the first time the renamed app runs, that older folder is copied over, so nothing is lost."""
+    base = Path(os.environ.get("APPDATA") or (Path.home() / ".config"))
+    home, old = base / "Scriptline", base / "ProductionToolkit"
+    if old.is_dir() and not home.exists():
+        import shutil
+        try:
+            shutil.copytree(old, home)
+        except Exception:  # a half copy would hide the old settings for good: start clean instead
+            shutil.rmtree(home, ignore_errors=True)
+    return home
+
+
 def store_dir() -> Path:
     if os.environ.get("TOOLKIT_LESSONS_DIR"):
         return Path(os.environ["TOOLKIT_LESSONS_DIR"])
-    base = os.environ.get("APPDATA") or (Path.home() / ".config")
-    return Path(base) / "ProductionToolkit" / "lessons"
+    return app_home() / "lessons"
 
 
 def _empty() -> dict:

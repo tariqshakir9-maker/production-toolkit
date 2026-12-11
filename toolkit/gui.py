@@ -1,4 +1,4 @@
-"""Production Toolkit: the Windows app window.
+"""Scriptline: the Windows app window.
 
 A dark editing-suite window (tkinter with the Sun Valley theme): a navigation rail
 on the left (Subtitles, Scripts, Settings), the job's options in the middle, and a
@@ -18,8 +18,10 @@ import webbrowser
 from pathlib import Path
 from typing import Callable
 
-APP_NAME = "Production Toolkit"
-SETTINGS = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "ProductionToolkit" / "settings.json"
+from .learning import app_home
+
+APP_NAME = "Scriptline"
+SETTINGS = app_home() / "settings.json"
 VIDEO_TYPES = [("Video or audio", "*.mov *.mp4 *.mxf *.mkv *.avi *.m4v *.wav *.mp3 *.m4a *.aac *.flac"),
                ("All files", "*.*")]
 SCRIPT_TYPES = [("Screenplay", "*.pdf *.fdx *.fountain *.spmd *.txt"), ("All files", "*.*")]
@@ -741,7 +743,7 @@ def main() -> None:
     from . import keystore
     key = tk.StringVar(value=keystore.load_key(settings))
     save_settings(settings)  # a key from an older version is now in the safe store, not the file
-    outdir = tk.StringVar(value=settings.get("outdir") or str(Path.home() / "Documents" / "Production Toolkit"))
+    outdir = tk.StringVar(value=settings.get("outdir") or str(Path.home() / "Documents" / APP_NAME))
     ENGINES = [("claude", "Claude", "Best results. Connect Claude once (on the right); a script or an episode "
                                     "usually costs well under a few dollars of API credit."),
                ("local", "Local model on this computer", "Free and offline, using the Ollama program. Weaker "
@@ -787,12 +789,13 @@ def main() -> None:
     nav_y = {name: NAV_Y + i * (NAV_H + NAV_GAP) for i, (name, _, _) in enumerate(NAV)}
     over = {"nav": None, "foot": False, "x": 99}  # what the mouse is on, in the rail
     keep["mark"] = ImageTk.PhotoImage(B.logo(px(44)))
-    keep["word"] = ImageTk.PhotoImage(art.wordmark(S, 15))
+    keep["word"] = ImageTk.PhotoImage(art.wordmark(S, 22))
     keep["pill"] = ImageTk.PhotoImage(art.nav_pill(RW - px(20), NAV_H, S))
     keep["pill_soft"] = ImageTk.PhotoImage(art.nav_pill(RW - px(20), NAV_H, S, strong=False))
     rail.create_image(0, 0, anchor="nw", tags="bg")
     rail.create_image(px(20), px(22), anchor="nw", image=keep["mark"])
-    rail.create_image(px(76), px(22) + px(22), anchor="w", image=keep["word"])
+    rail.create_image(px(76), px(38), anchor="w", image=keep["word"])
+    rail.create_text(px(77), px(59), anchor="w", text="Subtitles  ·  Scripts", fill="#a9adc2", font=F["small"])
     rail.create_image(px(10), -500, anchor="nw", image=keep["pill_soft"], tags="hover")
     rail.create_image(px(10), nav_y[current.get()], anchor="nw", image=keep["pill"], tags="pill")
     for name, t, sub in NAV:
@@ -1436,7 +1439,7 @@ def main() -> None:
                          "coverage. You do this once; the app keeps the key safely on this computer.",
                  bg=BG, fg=B.MUTE, font=F["body"], justify="left", wraplength=460).pack(anchor="w", pady=(6, 16))
         for n_, text_ in enumerate(("Press Get my key. Your browser opens your Claude key page.",
-                                    "Sign in if asked, press Create key (if it asks how to connect, choose Continue with an API key), name it Production Toolkit, then Copy.",
+                                    "Sign in if asked, press Create key (if it asks how to connect, choose Continue with an API key), name it Scriptline, then Copy.",
                                     "Come back here and press Paste key and connect."), 1):
             rowf = tk.Frame(w, bg=BG)
             rowf.pack(anchor="w", pady=3)
@@ -1761,7 +1764,7 @@ def friendly_error(e: Exception) -> str:
         return ("Couldn't reach the thinking engine. Check the internet connection, or that Ollama is open if "
                 "you use the local model.")
     if isinstance(e, FileNotFoundError) and "ffmpeg" in low:
-        return "The video tools are missing. Reinstall Production Toolkit."
+        return "The video tools are missing. Reinstall Scriptline."
     if isinstance(e, FileNotFoundError):
         return f"A file could not be found: {getattr(e, 'filename', None) or text}"
     if kind == "PdfReadError" or "pdf" in low and ("encrypt" in low or "password" in low):
@@ -1770,7 +1773,7 @@ def friendly_error(e: Exception) -> str:
 
 
 def selftest(video: str, out: str, log_file: str) -> int:
-    """Headless run used by the build check: `ProductionToolkit.exe --selftest video out log.txt`."""
+    """Headless run used by the build check: `Scriptline.exe --selftest video out log.txt`."""
     setup_bundled_tools()
     with open(log_file, "w", encoding="utf-8") as fh:
         def log(m: str) -> None:
@@ -1790,7 +1793,7 @@ def selftest(video: str, out: str, log_file: str) -> int:
 
 
 def selftest_script(script: str, out: str, log_file: str) -> int:
-    """Headless check of the Scripts tab: `ProductionToolkit.exe --selftest-script script out log.txt`."""
+    """Headless check of the Scripts tab: `Scriptline.exe --selftest-script script out log.txt`."""
     with open(log_file, "w", encoding="utf-8") as fh:
         def log(m: str) -> None:
             fh.write(m + "\n")

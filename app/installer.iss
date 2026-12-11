@@ -1,4 +1,4 @@
-; Inno Setup script for Production Toolkit (built in GitHub Actions).
+; Inno Setup script for Scriptline (built in GitHub Actions).
 ;
 ; The installer does not look like a Windows wizard: it is one borderless window made of
 ; pictures drawn by `python app/installer_art.py app/art` (which also writes layout.iss with
@@ -8,15 +8,20 @@
 #include "art\setup\layout.iss"
 
 [Setup]
-AppName=Production Toolkit
+AppName=Scriptline
+; The app was called Production Toolkit until version 1.2. Keeping that as the id makes this an
+; update of the same program (one entry in Windows' list of apps), now in a folder of its own name.
+AppId=Production Toolkit
+UsePreviousAppDir=no
+UsePreviousGroup=no
 AppVersion={#AppVersion}
-AppVerName=Production Toolkit {#AppVersion}
-AppPublisher=Production Toolkit
-DefaultDirName={localappdata}\Programs\Production Toolkit
-DefaultGroupName=Production Toolkit
+AppVerName=Scriptline {#AppVersion}
+AppPublisher=Scriptline
+DefaultDirName={localappdata}\Programs\Scriptline
+DefaultGroupName=Scriptline
 PrivilegesRequired=lowest
 OutputDir=..\dist
-OutputBaseFilename=ProductionToolkit-Setup
+OutputBaseFilename=Scriptline-Setup
 #ifdef Preview
 Compression=none
 #else
@@ -33,19 +38,25 @@ DisableFinishedPage=no
 ShowLanguageDialog=no
 CloseApplications=no
 SetupIconFile=icon.ico
-UninstallDisplayIcon={app}\ProductionToolkit.exe
-UninstallDisplayName=Production Toolkit
+UninstallDisplayIcon={app}\Scriptline.exe
+UninstallDisplayName=Scriptline
 
 [Files]
 Source: "art\setup\*.bmp"; Flags: dontcopy
-Source: "..\dist\ProductionToolkit\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "..\dist\Scriptline\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+
+[InstallDelete]
+; what the app left behind under its earlier name
+Type: filesandordirs; Name: "{localappdata}\Programs\Production Toolkit"
+Type: filesandordirs; Name: "{userprograms}\Production Toolkit"
+Type: files; Name: "{userdesktop}\Production Toolkit.lnk"
 
 [Icons]
-Name: "{group}\Production Toolkit"; Filename: "{app}\ProductionToolkit.exe"
-Name: "{userdesktop}\Production Toolkit"; Filename: "{app}\ProductionToolkit.exe"
+Name: "{group}\Scriptline"; Filename: "{app}\Scriptline.exe"
+Name: "{userdesktop}\Scriptline"; Filename: "{app}\Scriptline.exe"
 
 [Run]
-Filename: "{app}\ProductionToolkit.exe"; Description: "Open Production Toolkit now"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Scriptline.exe"; Description: "Open Scriptline now"; Flags: nowait postinstall skipifsilent
 
 [Code]
 const
@@ -156,7 +167,7 @@ end;
 procedure OpenClick(Sender: TObject);
 begin
   if Stage = 2 then
-    GoNext;  { the hidden "Open Production Toolkit now" box is ticked, so Finish opens the app }
+    GoNext;  { the hidden "Open Scriptline now" box is ticked, so Finish opens the app }
 end;
 
 procedure LaterClick(Sender: TObject);
@@ -404,6 +415,7 @@ var
   R: Integer;
 begin
   { An older copy that is still open would block its own files: close it first. }
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM Scriptline.exe', '', SW_HIDE, ewWaitUntilTerminated, R);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM ProductionToolkit.exe', '', SW_HIDE, ewWaitUntilTerminated, R);
   Result := '';
 end;
