@@ -123,6 +123,7 @@ def main() -> None:
     from tkinter import filedialog, ttk
     from tkinter import font as tkfont
 
+    from . import art
     from . import brand as B
     from . import chrome
     from .subtitles import LANGUAGE_RULES
@@ -139,8 +140,23 @@ def main() -> None:
     root.title(APP_NAME)
     root.minsize(1140, 720)
     root.geometry(os.environ.get("TOOLKIT_GUI_SIZE") or _fit_geometry(settings.get("geometry"), root))
+    S = max(1.0, root.winfo_fpixels("1i") / 96)  # how much bigger than normal this screen draws things
+
+    def px(n: float) -> int:
+        return round(n * S)
+    keep: dict = {}  # pictures the window is showing (Tk forgets a picture nobody holds on to)
+    # The opening card covers the moment the window is being built; previews and tests can skip it.
+    want_splash = os.environ.get("TOOLKIT_GUI_SPLASH", "0" if os.environ.get("TOOLKIT_GUI_SHOT") else "1") != "0"
+    splash = None
+    if want_splash:
+        try:
+            root.withdraw()
+            splash = _Splash(root, S)
+        except Exception:  # never let the opening card stop the app from opening
+            splash = None
+            root.deiconify()
     # The app draws its own frame (no Windows title bar); elsewhere the normal frame stays.
-    own_frame = chrome.wanted() and (chrome.frameless(root) or not chrome.WINDOWS)
+    own_frame = chrome.wanted() and (chrome.frameless(root, show=splash is None) or not chrome.WINDOWS)
     frame = chrome.Frame(root)
     style = ttk.Style()
     try:  # Sun Valley (Windows 11 look) recoloured to the brand accent
@@ -159,7 +175,7 @@ def main() -> None:
     BG = style.lookup("TFrame", "background") or B.BG
     root.configure(bg=BG)
     ui, display, mono = _ui_fonts(tkfont)
-    F = {"body": (ui, 10), "small": (ui, 9), "bold": (ui, 10, "bold"), "h1": (display, 20, "bold"),
+    F = {"body": (ui, 10), "small": (ui, 9), "bold": (ui, 10, "bold"), "h1": (display, 24, "bold"),
          "h2": (display, 12, "bold"), "brand": (display, 13, "bold"), "nav": (ui, 11), "navb": (ui, 11, "bold"),
          "mono": (mono, 9), "big": (display, 12, "bold")}
     for name in ("TLabel", "TCheckbutton", "TRadiobutton", "TButton", "TEntry", "TCombobox", "TSpinbox"):
@@ -172,13 +188,128 @@ def main() -> None:
     def mute_label(parent, **kw) -> tk.Label:
         return tk.Label(parent, **{"bg": BG, "fg": B.MUTE, "font": F["small"], "bd": 0, "anchor": "w", **kw})
     style.configure("Big.Accent.TButton", font=(display, 12, "bold"), padding=(20, 10))
-    try:
-        from PIL import ImageTk
-        icon_img = ImageTk.PhotoImage(B.logo(256))
-        root.iconphoto(True, icon_img)
-        mark_img = ImageTk.PhotoImage(B.logo(44))
-    except Exception:
-        icon_img = mark_img = None
+    from PIL import ImageTk
+    icon_img = ImageTk.PhotoImage(B.logo(256))
+    root.iconphoto(True, icon_img)
+    if splash:
+        splash.step(0.3)
+
+    def fade(win, a0: float, a1: float, ms: int = 180, then=None) -> None:
+        """Fade a window in or out (where the system can; otherwise it simply appears)."""
+        steps = max(1, ms // 16)
+
+        def go_(i=0):
+            try:
+                if not win.winfo_exists():
+                    return
+                win.attributes("-alpha", a0 + (a1 - a0) * (i / steps))
+            except Exception:
+                i = steps
+            if i < steps:
+                win.after(16, go_, i + 1)
+            elif then:
+                then()
+        go_()
+
+    class ArtButton(tk.Canvas):
+        """The app's glowing gradient button (text= and command= work like a normal button's)."""
+
+        def __init__(self, parent, text: str = "", command=None, height: int = 46, fit: bool = False):
+            self.pad, self.text, self.command, self.mode, self.pics = px(9), text, command, "normal", {}
+            self.tall = px(height) + 2 * self.pad
+            self.size = 15 if height >= 44 else 13
+            wide = px(120)  # only a minimum: the button fills its panel, unless it is made to fit its words
+            if fit:
+                wide = int(B._font(round(self.size * S), bold=True).getlength(text)) + 2 * self.pad + px(34)
+            super().__init__(parent, width=wide, height=self.tall, bg=BG, highlightthickness=0, bd=0,
+                             cursor="hand2")
+            self.item = self.create_image(0, 0, anchor="nw")
+            self.bind("<Configure>", lambda e: self.paint())
+            self.bind("<Enter>", lambda e: self.show("hover"))
+            self.bind("<Leave>", lambda e: self.show("normal"))
+            self.bind("<ButtonPress-1>", lambda e: self.show("down"))
+            self.bind("<ButtonRelease-1>", self.release)
+
+        def show(self, mode: str) -> None:
+            self.mode = mode
+            self.paint()
+
+        def release(self, e) -> None:
+            inside = 0 <= e.x <= self.winfo_width() and 0 <= e.y <= self.winfo_height()
+            self.show("hover" if inside else "normal")
+            if inside and self.command:
+                self.command()
+
+        def paint(self) -> None:
+            w = self.winfo_width()
+            if w < 40:
+                return
+            k = (w, self.text, self.mode)
+            if k not in self.pics:
+                if len(self.pics) > 24:
+                    self.pics.clear()
+                self.pics[k] = ImageTk.PhotoImage(art.button(w, self.tall, self.text, BG, self.mode, self.pad, S,
+                                                             size=self.size))
+            self.itemconfigure(self.item, image=self.pics[k])
+
+        def configure(self, cnf=None, **kw):
+            if "text" in kw:
+                self.text = kw.pop("text")
+            if "command" in kw:
+                self.command = kw.pop("command")
+            out = super().configure(cnf, **kw) if (cnf or kw) else None
+            if hasattr(self, "item"):
+                self.paint()
+            return out
+        config = configure
+
+    class Streak(tk.Canvas):
+        """The line of light that runs while a job is working (start() and stop())."""
+
+        def __init__(self, parent):
+            self.tall, self.job, self.x, self.pics = max(4, px(5)), None, 0, {}
+            super().__init__(parent, width=px(120), height=self.tall, bg=BG, highlightthickness=0, bd=0)
+            self.groove = self.create_image(0, 0, anchor="nw")
+            self.head = self.create_image(-2000, 0, anchor="nw")
+            self.bind("<Configure>", self.size)
+
+        def size(self, _=None) -> None:
+            w = self.winfo_width()
+            if w < 20:
+                return
+            self.pics = {"t": ImageTk.PhotoImage(art.track(w, self.tall, BG)),
+                         "c": ImageTk.PhotoImage(art.comet(max(60, w // 3), self.tall))}
+            self.itemconfigure(self.groove, image=self.pics["t"])
+            self.itemconfigure(self.head, image=self.pics["c"])
+
+        def start(self, *_) -> None:
+            self.stop()
+            self.x = -max(60, self.winfo_width() // 3)
+            self.run()
+
+        def run(self) -> None:
+            w = max(1, self.winfo_width())
+            self.x += max(3, w // 60)
+            if self.x > w:
+                self.x = -max(60, w // 3)
+            self.coords(self.head, self.x, 0)
+            self.job = self.after(16, self.run)
+
+        def stop(self) -> None:
+            if self.job:
+                self.after_cancel(self.job)
+                self.job = None
+
+    def hairline(parent) -> tk.Canvas:
+        """A thin line of the brand gradient (the top edge of the app's own pop-ups)."""
+        c = tk.Canvas(parent, height=max(2, px(3)), bg=BG, highlightthickness=0, bd=0)
+
+        def paint(e):
+            c.pic = ImageTk.PhotoImage(art.ramp(max(2, e.width), max(2, px(3)), art.HOT + (B.VIOLET,)))  # type: ignore[attr-defined]
+            c.delete("all")
+            c.create_image(0, 0, anchor="nw", image=c.pic)  # type: ignore[attr-defined]
+        c.bind("<Configure>", paint)
+        return c
 
     def note(parent, text: str, **pack) -> ttk.Label:
         """A grey explanation that wraps to whatever width its panel has."""
@@ -237,6 +368,7 @@ def main() -> None:
             w.transient(root)
         shell = tk.Frame(w, bg=BG)
         shell.pack(fill="both", expand=True, padx=1, pady=1)  # the 1 px edge is the window's outline
+        hairline(shell).pack(fill="x")
         head = tk.Frame(shell, bg=BG)
         head.pack(fill="x")
         name = tk.Label(head, text=title, bg=BG, fg=B.INK, font=F["h2"], anchor="w")
@@ -254,8 +386,26 @@ def main() -> None:
             x = root.winfo_rootx() + (root.winfo_width() - w.winfo_reqwidth()) // 2
             y = root.winfo_rooty() + (root.winfo_height() - w.winfo_reqheight()) // 3
             w.geometry(f"+{max(0, x)}+{max(0, y)}")
+            try:
+                w.attributes("-alpha", 0.0)
+            except Exception:
+                pass
+            if own_frame and chrome.WINDOWS:  # the window behind goes dim while the pop-up is up
+                try:
+                    shade = tk.Toplevel(root, bg="#000000")
+                    shade.overrideredirect(True)
+                    shade.attributes("-alpha", 0.0)
+                    shade.geometry(f"{root.winfo_width()}x{root.winfo_height()}+{root.winfo_rootx()}+{root.winfo_rooty()}")
+                    chrome.round_corners(shade, not frame.maximised)
+                    shade.bind("<Button-1>", lambda e: chrome.activate(w))
+                    w.bind("<Destroy>", lambda e: shade.destroy() if e.widget is w else None, add="+")
+                    fade(shade, 0.0, 0.5, 140)
+                except Exception:
+                    pass
             w.deiconify()
+            w.lift()
             chrome.move_to(w, max(0, x), max(0, y))
+            fade(w, 0.0, 1.0, 140)
             if own_frame:
                 chrome.round_corners(w)
             else:
@@ -277,8 +427,8 @@ def main() -> None:
             answer["yes"] = value
             w.destroy()
         if no:
-            ttk.Button(row, text=no, command=lambda: done(False)).pack(side="right", padx=(8, 0))
-        ok = ttk.Button(row, text=yes, style="Accent.TButton", command=lambda: done(True))
+            ttk.Button(row, text=no, command=lambda: done(False)).pack(side="right", padx=(4, 0))
+        ok = ArtButton(row, text=yes, command=lambda: done(True), height=34, fit=True)
         ok.pack(side="right")
         w.bind("<Return>", lambda e: done(True))
         w.place_now()
@@ -290,68 +440,101 @@ def main() -> None:
     def tell(message: str, title: str = APP_NAME) -> None:
         ask(message, yes="OK", no="", title=title)
 
-    # ------------------------------------------------------------ layout: rail | content | run panel
-    main_row = 1 if own_frame else 0
+    # ------------------------------------------------------------ layout: rail | title band, content | run panel
+    RW, HH = px(236), px(108)
     root.columnconfigure(1, weight=1)
-    root.rowconfigure(main_row, weight=1)
-    rail = tk.Frame(root, bg=B.SIDEBAR, width=236)
-    rail.grid(row=0, column=0, rowspan=main_row + 1, sticky="nsw")
-    rail.grid_propagate(False)
-    content = ttk.Frame(root, padding=(28, 6 if own_frame else 22, 18, 22))
-    content.grid(row=main_row, column=1, sticky="nsew")
+    root.rowconfigure(1, weight=1)
+    rail = tk.Canvas(root, width=RW, bg=B.SIDEBAR, highlightthickness=0, bd=0)
+    rail.grid(row=0, column=0, rowspan=2, sticky="nsw")
+    hero = tk.Canvas(root, height=HH, bg=BG, highlightthickness=0, bd=0)  # light behind the page title
+    hero.grid(row=0, column=1, columnspan=2, sticky="ew")
+    content = ttk.Frame(root, padding=(28, 4, 18, 22))
+    content.grid(row=1, column=1, sticky="nsew")
     content.columnconfigure(0, weight=1)
     content.rowconfigure(1, weight=1)
-    run = ttk.Frame(root, padding=(10, 6 if own_frame else 22, 24, 22))
-    run.grid(row=main_row, column=2, sticky="nse")
+    run = ttk.Frame(root, padding=(10, 4, 24, 22))
+    run.grid(row=1, column=2, sticky="nse")
     quit_app = {"do": root.destroy}  # replaced below by the careful close (asks if a job is running)
+    hero.create_image(0, 0, anchor="nw", tags="bg")
+    title_id = hero.create_text(px(28), px(30), anchor="nw", fill=B.INK, font=F["h1"])
+    sub_id = hero.create_text(px(30), px(74), anchor="nw", fill="#c9cbdb", font=F["body"])
+    clear = px(150) if own_frame else 0  # the top right stays plain for the window's own buttons
+
+    def paint_hero(_=None):
+        w = hero.winfo_width()
+        if w < 50:
+            return
+        hero.coords("wb", w, 0)
+        if keep.get("hero_w") != w:
+            keep["hero_w"] = w
+            keep["hero"] = ImageTk.PhotoImage(art.hero(w, HH, S, clear))
+            hero.itemconfigure("bg", image=keep["hero"])
+    hero.bind("<Configure>", paint_hero)
     if own_frame:
-        # the app's own title bar: drag it to move the window, double-click to fill the screen
-        bar_ = tk.Frame(root, bg=BG, height=38)
-        bar_.grid(row=0, column=1, columnspan=2, sticky="ew")
-        bar_.grid_propagate(False)
-        bar_.pack_propagate(False)
-        glyph(bar_, "close", lambda: quit_app["do"](), BG, hot="#e5484d").pack(side="right", fill="y")
-        glyph(bar_, "max", frame.toggle, BG).pack(side="right", fill="y")
-        glyph(bar_, "min", lambda: chrome.minimise(root), BG).pack(side="right", fill="y")
-        for part in (bar_, rail):
-            chrome.bind_drag(part, root, enabled=lambda: not frame.maximised)
-            part.bind("<Double-Button-1>", lambda e: frame.toggle())
-        # edges and a corner to resize by
+        # the band is also the app's own title bar: drag it to move the window, double-click to fill the screen
+        wb = tk.Frame(hero, bg=BG)
+        glyph(wb, "min", lambda: chrome.minimise(root), BG).pack(side="left")
+        glyph(wb, "max", frame.toggle, BG).pack(side="left")
+        glyph(wb, "close", lambda: quit_app["do"](), BG, hot="#e5484d").pack(side="left")
+        hero.create_window(0, 0, anchor="ne", window=wb, tags="wb")
+        chrome.bind_drag(hero, root, enabled=lambda: not frame.maximised)
+        hero.bind("<Double-Button-1>", lambda e: frame.toggle())
+        # edges and a corner to resize by (the left edge is handled by the rail itself)
         win_cursors = chrome.WINDOWS  # these cursor names exist on Windows only
-        for colour, code, cursor, other, where in (
-                (BG, chrome.RIGHT, "size_we", "sb_h_double_arrow", dict(relx=1, rely=0, anchor="ne", relheight=1, width=4, y=40)),
-                (B.SIDEBAR, chrome.LEFT, "size_we", "sb_h_double_arrow", dict(relx=0, rely=0, anchor="nw", relheight=1, width=4)),
-                (BG, chrome.BOTTOM, "size_ns", "sb_v_double_arrow", dict(relx=0, rely=1, anchor="sw", relwidth=1, height=4, x=236)),
-                (BG, chrome.BOTTOMRIGHT, "size_nw_se", "bottom_right_corner", dict(relx=1, rely=1, anchor="se", width=14, height=14))):
-            edge = tk.Frame(root, bg=colour, cursor=cursor if win_cursors else other)
+        for code, cursor, other, where in (
+                (chrome.RIGHT, "size_we", "sb_h_double_arrow", dict(relx=1, rely=0, anchor="ne", relheight=1, width=4, y=40)),
+                (chrome.BOTTOM, "size_ns", "sb_v_double_arrow", dict(relx=0, rely=1, anchor="sw", relwidth=1, height=4, x=RW)),
+                (chrome.BOTTOMRIGHT, "size_nw_se", "bottom_right_corner", dict(relx=1, rely=1, anchor="se", width=14, height=14))):
+            edge = tk.Frame(root, bg=BG, cursor=cursor if win_cursors else other)
             edge.place(**where)
             chrome.bind_drag(edge, root, code, enabled=lambda: not frame.maximised)
 
-    # brand
-    top = tk.Frame(rail, bg=B.SIDEBAR)
-    top.pack(fill="x", padx=18, pady=(22, 26))
-    if mark_img:
-        tk.Label(top, image=mark_img, bg=B.SIDEBAR).pack(side="left")
-    words = tk.Frame(top, bg=B.SIDEBAR)
-    words.pack(side="left", padx=(10, 0))
-    tk.Label(words, text="Production", font=F["brand"], fg=B.INK, bg=B.SIDEBAR).pack(anchor="w")
-    tk.Label(words, text="Toolkit", font=F["brand"], fg=B.ACCENT, bg=B.SIDEBAR).pack(anchor="w")
-    if own_frame:
-        for part in [top, words] + top.winfo_children() + words.winfo_children():
-            chrome.bind_drag(part, root, enabled=lambda: not frame.maximised)
-            part.bind("<Double-Button-1>", lambda e: frame.toggle())
-
     # pages
-    header = ttk.Frame(content)
-    header.grid(row=0, column=0, sticky="ew", pady=(0, 16))
-    title_lbl = ttk.Label(header, style="H1.TLabel")
-    title_lbl.pack(anchor="w")
-    sub_lbl = mute_label(header, font=F["body"])
-    sub_lbl.pack(anchor="w", pady=(2, 0))
     # the pages scroll when the window is too short for them (small laptop screens)
     view = tk.Canvas(content, bg=BG, highlightthickness=0, bd=0)
     view.grid(row=1, column=0, sticky="nsew")
-    vbar = ttk.Scrollbar(content, orient="vertical", command=view.yview)
+
+    class Slim(tk.Canvas):
+        """The app's own scroll bar: a thin rounded thumb that brightens under the mouse."""
+
+        def __init__(self, parent, command):
+            super().__init__(parent, width=px(8), bg=BG, highlightthickness=0, bd=0)
+            self.command, self.span, self.grab_at, self.hot = command, (0.0, 1.0), None, False
+            self.bind("<Configure>", lambda e: self.paint())
+            self.bind("<Enter>", lambda e: self.glow(True))
+            self.bind("<Leave>", lambda e: self.glow(False))
+            self.bind("<ButtonPress-1>", self.press)
+            self.bind("<B1-Motion>", self.pull)
+            self.bind("<ButtonRelease-1>", lambda e: setattr(self, "grab_at", None))
+
+        def set(self, first, last) -> None:
+            self.span = (float(first), float(last))
+            self.paint()
+
+        def glow(self, on: bool) -> None:
+            self.hot = on
+            self.paint()
+
+        def paint(self) -> None:
+            h, w = self.winfo_height(), self.winfo_width()
+            self.delete("all")
+            y0, y1 = self.span[0] * h, max(self.span[1] * h, self.span[0] * h + px(28))
+            r = w // 2
+            colour = B.ACCENT if self.hot or self.grab_at is not None else "#3a3e55"
+            self.create_oval(0, y0, w - 1, y0 + 2 * r, fill=colour, outline=colour)
+            self.create_oval(0, y1 - 2 * r, w - 1, y1, fill=colour, outline=colour)
+            self.create_rectangle(0, y0 + r, w - 1, y1 - r, fill=colour, outline=colour)
+
+        def press(self, e) -> None:
+            h = max(1, self.winfo_height())
+            if not self.span[0] * h <= e.y <= self.span[1] * h:  # a click on the groove jumps there
+                self.command("moveto", max(0.0, e.y / h - (self.span[1] - self.span[0]) / 2))
+            self.grab_at = e.y / h - self.span[0]
+
+        def pull(self, e) -> None:
+            if self.grab_at is not None:
+                self.command("moveto", max(0.0, e.y / max(1, self.winfo_height()) - self.grab_at))
+    vbar = Slim(content, view.yview)
     view.configure(yscrollcommand=vbar.set)
     stack = ttk.Frame(view)
     win = view.create_window(0, 0, window=stack, anchor="nw")
@@ -393,38 +576,86 @@ def main() -> None:
 
     more: dict[str, list[str]] = {"video": [], "script": []}  # extra files queued after the first
 
-    def file_card(parent, title, var, kinds, what, hint):
-        c = card(parent, title)
-        row = ttk.Frame(c.body)
-        row.pack(fill="x")
-        name = ttk.Label(row, text=f"Choose or drop a {what}", style="File.TLabel")
-        name.pack(side="left", anchor="w")
-        where = mute_label(c.body, text=hint)
-        where.pack(anchor="w", pady=(2, 0))
+    zones: dict[str, object] = {}  # what -> a function that lights its drop area up or down
+    fonts_ = {name_: tkfont.Font(font=F[name_]) for name_ in ("small", "big")}  # to measure words with
+    for kind_, colours_ in (("video", art.HOT), ("script", art.HOT), ("done", ("#3ecf8e", "#12b3a0"))):
+        keep["badge_" + kind_] = ImageTk.PhotoImage(art.badge({"video": "film", "script": "page", "done": "check"}[kind_],
+                                                              px(68), colours_, pad=px(8)))
 
-        def choose():
+    def file_card(parent, title, var, kinds, what, hint):
+        """The drop area: a dashed box that lights up under the mouse (or a dragged file) and shows the file."""
+        tall = px(116)
+        c = tk.Canvas(parent, height=tall, bg=BG, highlightthickness=0, bd=0, cursor="hand2")
+        st = {"hot": False, "phase": 0.0}
+        c.create_image(0, 0, anchor="nw", tags="box")
+        c.create_image(px(22), tall // 2, anchor="w", tags="badge")
+        c.create_text(px(104), tall // 2 - px(13), anchor="w", fill=B.INK, font=F["big"], tags="name")
+        c.create_text(px(105), tall // 2 + px(13), anchor="w", fill=B.MUTE, font=F["small"], tags="where")
+
+        def choose(_=None):
             ps = filedialog.askopenfilenames(title=f"Choose the {what} (several are done one after another)",
                                              filetypes=kinds)
             if ps:
                 more[what][:] = list(ps[1:])
                 var.set(ps[0])
+        c.create_window(0, tall // 2, anchor="e", window=ttk.Button(c, text=f"Choose {what}...", command=choose),
+                        tags="btn")
 
-        def shown(*_):
+        def paint(_=None):
+            w = c.winfo_width()
+            if w < 120:
+                return
             p = Path(var.get())
-            if p.is_file():
+            has = p.is_file()
+            colour = B.ACCENT if st["hot"] else B.GOOD if has else "#3d4160"
+            keep["zone_" + what] = ImageTk.PhotoImage(art.dashed_box(w, tall, BG, colour, S, st["phase"],
+                                                                     lit=st["hot"], solid=has and not st["hot"]))
+            c.itemconfigure("box", image=keep["zone_" + what])
+            c.itemconfigure("badge", image=keep["badge_done" if has else "badge_" + what])
+            c.coords("btn", w - px(22), tall // 2)
+            room = w - px(104) - px(190)  # the width left for words before the button
+
+            def cut(t: str, font=None) -> str:
+                f = fonts_[font or "small"]
+                if f.measure(t) <= room:
+                    return t
+                while len(t) > 4 and f.measure(t + "…") > room:
+                    t = t[:-1]
+                return t.rstrip() + "…"
+            if has:
                 size = p.stat().st_size
                 extra = len(more[what])
-                name.configure(text="✓  " + p.name + (f"   + {extra} more" if extra else ""))
-                if extra:
-                    where.configure(text=f"{extra + 1} {what}s will be done one after another, with the same "
-                                         "settings.")
-                else:
-                    where.configure(text=f"{p.parent}  ·  {size / 1e6:,.1f} MB" if size > 1e6 else str(p.parent))
+                c.itemconfigure("name", text=cut(p.name + (f"   + {extra} more" if extra else ""), "big"))
+                c.itemconfigure("where", text=cut(
+                    f"{extra + 1} {what}s will be done one after another, with the same settings." if extra else
+                    f"{p.parent}  ·  {size / 1e6:,.1f} MB" if size > 1e6 else str(p.parent)))
             else:
-                name.configure(text=f"Choose or drop a {what}")
-                where.configure(text=hint)
-        var.trace_add("write", shown)
-        ttk.Button(row, text=f"Choose {what}...", command=choose).pack(side="right")
+                c.itemconfigure("name", text=f"Drop a {what} here")
+                c.itemconfigure("where", text=cut(hint))
+
+        def march():
+            if st["hot"] and c.winfo_exists():
+                st["phase"] += 0.14
+                paint()
+                c.after(70, march)
+
+        def heat(on: bool):
+            if on != st["hot"]:
+                st["hot"] = on
+                paint()
+                if on:
+                    c.after(70, march)
+
+        def left(_):
+            x, y = c.winfo_pointerx() - c.winfo_rootx(), c.winfo_pointery() - c.winfo_rooty()
+            if not (0 <= x < c.winfo_width() and 0 <= y < c.winfo_height()):  # not just onto the button inside
+                heat(False)
+        c.bind("<Configure>", paint)
+        c.bind("<Enter>", lambda e: heat(True))
+        c.bind("<Leave>", left)
+        c.bind("<Button-1>", choose)
+        var.trace_add("write", lambda *_: paint())
+        zones[what] = heat
         return c
 
     file_card(pages["subtitles"], "Video", video, VIDEO_TYPES, "video",
@@ -470,6 +701,8 @@ def main() -> None:
     tbody.bind("<Configure>", lay_out)
     lay_out()
 
+    if splash:
+        splash.step(0.5)
     # ---------------- Scripts page
     script = tk.StringVar()
     do_bd = tk.BooleanVar(value=settings.get("do_breakdown", True))
@@ -545,20 +778,65 @@ def main() -> None:
                  "itself, with any engine, once it has been seen twice.", pady=(2, 0))
 
     # ---------------- navigation rail
-    nav_items: dict[str, tuple] = {}
     current = tk.StringVar(value=settings.get("page", "subtitles") if settings.get("page") in pages
                            else "subtitles")
     NAV = [("subtitles", "Subtitles", "Video to delivery"), ("scripts", "Scripts", "Breakdown and coverage"),
            ("settings", "Settings", "Engine and folders")]
 
-    def paint_nav():
-        for name, (row, bar, t1, t2) in nav_items.items():
+    NAV_Y, NAV_H, NAV_GAP = px(96), px(58), px(6)
+    nav_y = {name: NAV_Y + i * (NAV_H + NAV_GAP) for i, (name, _, _) in enumerate(NAV)}
+    over = {"nav": None, "foot": False, "x": 99}  # what the mouse is on, in the rail
+    keep["mark"] = ImageTk.PhotoImage(B.logo(px(44)))
+    keep["word"] = ImageTk.PhotoImage(art.wordmark(S, 15))
+    keep["pill"] = ImageTk.PhotoImage(art.nav_pill(RW - px(20), NAV_H, S))
+    keep["pill_soft"] = ImageTk.PhotoImage(art.nav_pill(RW - px(20), NAV_H, S, strong=False))
+    rail.create_image(0, 0, anchor="nw", tags="bg")
+    rail.create_image(px(20), px(22), anchor="nw", image=keep["mark"])
+    rail.create_image(px(76), px(22) + px(22), anchor="w", image=keep["word"])
+    rail.create_image(px(10), -500, anchor="nw", image=keep["pill_soft"], tags="hover")
+    rail.create_image(px(10), nav_y[current.get()], anchor="nw", image=keep["pill"], tags="pill")
+    for name, t, sub in NAV:
+        for tone, colour in (("on", "#ffffff"), ("off", B.MUTE)):
+            keep[f"ic_{name}_{tone}"] = ImageTk.PhotoImage(art.icon(name, px(22), colour))
+        rail.create_image(px(28), nav_y[name] + NAV_H // 2, anchor="w", tags="ic_" + name)
+        rail.create_text(px(64), nav_y[name] + px(19), anchor="w", text=t, font=F["nav"], tags="t1_" + name)
+        rail.create_text(px(64), nav_y[name] + px(40), anchor="w", text=sub, fill=B.MUTE, font=F["small"])
+    rail.create_oval(0, 0, 0, 0, width=0, tags="dot")
+    rail.create_text(0, 0, anchor="w", fill=B.INK, font=F["small"], tags="eng")
+    rail.create_text(0, 0, anchor="w", fill=B.MUTE, font=F["small"], tags="les")
+    rail.create_text(0, 0, anchor="w", fill="#6b7086", font=F["small"], text=f"Version {app_version()}", tags="ver")
+
+    def paint_rail(_=None):
+        h = rail.winfo_height()
+        if h < 50:
+            return
+        if keep.get("rail_h") != h:
+            keep["rail_h"] = h
+            keep["rail"] = ImageTk.PhotoImage(art.rail(RW, h, S))
+            rail.itemconfigure("bg", image=keep["rail"])
+        rail.coords("dot", px(24), h - px(84), px(32), h - px(76))
+        rail.coords("eng", px(40), h - px(80))
+        rail.coords("les", px(24), h - px(58))
+        rail.coords("ver", px(24), h - px(32))
+    rail.bind("<Configure>", paint_rail)
+
+    def paint_nav(slide: bool = True):
+        for name in nav_y:
             on = name == current.get()
-            bgc = "#1b1d21" if on else B.SIDEBAR
-            for w in (row, t1, t2):
-                w.configure(bg=bgc)
-            bar.configure(bg=B.ACCENT if on else bgc)
-            t1.configure(fg=B.INK if on else "#c9ccd1", font=F["navb"] if on else F["nav"])
+            rail.itemconfigure("ic_" + name, image=keep[f"ic_{name}_{'on' if on else 'off'}"])
+            rail.itemconfigure("t1_" + name, fill="#ffffff" if on else "#c9cbdb", font=F["navb"] if on else F["nav"])
+        rail.coords("hover", px(10), -500)
+        y0, y1 = rail.coords("pill")[1], nav_y[current.get()]
+
+        def glide(i=1, n=7):  # the highlight slides to the chosen page
+            u = i / n
+            rail.coords("pill", px(10), y0 + (y1 - y0) * u * u * (3 - 2 * u))
+            if i < n:
+                rail.after(14, glide, i + 1)
+        if slide and y0 != y1:
+            glide()
+        else:
+            rail.coords("pill", px(10), y1)
 
     def go(name: str):
         current.set(name)
@@ -568,41 +846,39 @@ def main() -> None:
             else:
                 f.grid_remove()
         view.yview_moveto(0)
-        title_lbl.configure(text=TITLES[name][0])
-        sub_lbl.configure(text=TITLES[name][1])
+        hero.itemconfigure(title_id, text=TITLES[name][0])
+        hero.itemconfigure(sub_id, text=TITLES[name][1])
         start.configure(text=("Start subtitles" if name == "subtitles" else
-                                                     "Start script job" if name == "scripts" else "Save settings"))
+                              "Start script job" if name == "scripts" else "Save settings"))
         settings["page"] = name
         paint_nav()
         refresh_status()
 
-    for name, t, sub in NAV:
-        row = tk.Frame(rail, bg=B.SIDEBAR, cursor="hand2")
-        row.pack(fill="x", padx=10, pady=2)
-        bar = tk.Frame(row, width=4, bg=B.SIDEBAR)
-        bar.pack(side="left", fill="y")
-        t1 = tk.Label(row, text=t, bg=B.SIDEBAR, fg=B.INK, font=F["nav"], anchor="w")
-        t1.pack(anchor="w", padx=(14, 8), pady=(8, 0))
-        t2 = tk.Label(row, text=sub, bg=B.SIDEBAR, fg=B.MUTE, font=F["small"], anchor="w")
-        t2.pack(anchor="w", padx=(14, 8), pady=(0, 8))
-        nav_items[name] = (row, bar, t1, t2)
-        for w in (row, t1, t2):
-            w.bind("<Button-1>", lambda e, n=name: go(n))
+    def rail_at(e):
+        over["x"] = e.x
+        over["nav"] = next((n for n, y in nav_y.items() if y <= e.y < y + NAV_H and px(10) <= e.x <= RW - px(10)), None)
+        over["foot"] = px(46) < rail.winfo_height() - e.y < px(96)
+        edge = own_frame and e.x < 5 and not frame.maximised
+        rail.configure(cursor=("size_we" if chrome.WINDOWS else "sb_h_double_arrow") if edge else
+                       "hand2" if over["nav"] or over["foot"] else "")
+        hot = over["nav"] if over["nav"] != current.get() else None
+        rail.coords("hover", px(10), nav_y[hot] if hot else -500)
 
-    foot = tk.Frame(rail, bg=B.SIDEBAR)
-    foot.pack(side="bottom", fill="x", padx=24, pady=22)
-    eng_line = tk.Frame(foot, bg=B.SIDEBAR)
-    eng_line.pack(anchor="w")
-    dot = tk.Canvas(eng_line, width=10, height=10, bg=B.SIDEBAR, highlightthickness=0)
-    dot.pack(side="left", pady=(2, 0))
-    eng_lbl = tk.Label(eng_line, bg=B.SIDEBAR, fg=B.INK, font=F["small"])
-    eng_lbl.pack(side="left", padx=(6, 0))
-    les_lbl = tk.Label(foot, bg=B.SIDEBAR, fg=B.MUTE, font=F["small"])
-    les_lbl.pack(anchor="w", pady=(4, 0))
-    tk.Label(foot, text=f"Version {app_version()}", bg=B.SIDEBAR, fg="#5d636b",
-             font=F["small"]).pack(anchor="w", pady=(10, 0))
-    for w in (eng_line, eng_lbl, dot):
-        w.bind("<Button-1>", lambda e: go("settings"))
+    def rail_click(e):
+        rail_at(e)
+        if over["nav"]:
+            go(over["nav"])
+        elif over["foot"]:
+            go("settings")
+    rail.bind("<Motion>", rail_at)
+    rail.bind("<Leave>", lambda e: (over.update(nav=None, foot=False), rail.coords("hover", px(10), -500)))
+    rail.bind("<Button-1>", rail_click)
+    if own_frame:
+        def free() -> bool:
+            return not frame.maximised and not over["nav"] and not over["foot"]
+        chrome.bind_drag(rail, root, enabled=lambda: free() and over["x"] >= 5)
+        chrome.bind_drag(rail, root, chrome.LEFT, enabled=lambda: free() and over["x"] < 5)
+        rail.bind("<Double-Button-1>", lambda e: frame.toggle() if free() else None)
 
     def refresh_status(*_):
         e = engine.get()
@@ -611,11 +887,10 @@ def main() -> None:
         colour = B.GOOD if ok else (B.WARN if e == "claude" else B.MUTE)
         if e == "claude" and not key.get().strip():
             label += " (no key)"
-        eng_lbl.configure(text=label)
-        dot.delete("all")
-        dot.create_oval(1, 1, 9, 9, fill=colour, outline=colour)
+        rail.itemconfigure("eng", text=label)
+        rail.itemconfigure("dot", fill=colour)
         n = lessons_known()
-        les_lbl.configure(text=f"{n} lesson{'s' if n != 1 else ''} learned")
+        rail.itemconfigure("les", text=f"{n} lesson{'s' if n != 1 else ''} learned")
         learned_lbl.configure(text=f"{n} trusted lesson{'s' if n != 1 else ''}")
     engine.trace_add("write", refresh_status)
     key.trace_add("write", refresh_status)
@@ -643,6 +918,8 @@ def main() -> None:
                 ttk.Label(line, text=r["name"], font=F["bold"]).pack(side="left")
                 mute_label(line, text=f"   {r['headline']}  ·  {r['when']}").pack(side="left")
 
+    if splash:
+        splash.step(0.7)
     # ---------------- run panel
     run.columnconfigure(0, weight=1)
     run.rowconfigure(4, weight=1)
@@ -651,13 +928,13 @@ def main() -> None:
     mute_label(rc, text="Results go to").pack(anchor="w")
     out_lbl = ttk.Label(rc, textvariable=outdir, wraplength=280, justify="left")
     out_lbl.pack(anchor="w", pady=(2, 12))
-    start = ttk.Button(rc, text="Start", style="Big.Accent.TButton")
+    start = ArtButton(rc, text="Start")
     start.pack(fill="x")
     cancel = ttk.Button(rc, text="Cancel")
-    bar = ttk.Progressbar(rc, mode="indeterminate")
+    bar = Streak(rc)
     status = mute_label(rc, text="Drop a video or script anywhere on this window, or choose one.",
                         justify="left", wraplength=280)
-    status.pack(anchor="w", pady=(10, 0))
+    status.pack(anchor="w", pady=(4, 0))
 
     # steps of the running job
     steps_card = ttk.Frame(run, style="Card.TFrame", padding=(18, 14))
@@ -673,7 +950,9 @@ def main() -> None:
     # results of the last job
     res_card = ttk.Frame(run, style="Card.TFrame", padding=(18, 14))
     ttk.Label(res_card, text="Results", style="H2.TLabel").pack(anchor="w")
-    res_head = tk.Label(res_card, bg=BG, fg=B.INK, font=(display, 18, "bold"), anchor="w", justify="left")
+    res_head = tk.Label(res_card, bg=BG, fg=B.INK, font=(display, 18, "bold"), anchor="w", justify="left",
+                        compound="left")
+    keep["ok"] = ImageTk.PhotoImage(art.badge("check", px(40), ("#3ecf8e", "#12b3a0"), pad=px(5)))
     res_head.pack(anchor="w", pady=(6, 0))
     res_text = mute_label(res_card, text="", justify="left", wraplength=290)
     res_text.pack(anchor="w", pady=(2, 8))
@@ -742,9 +1021,23 @@ def main() -> None:
             row = ttk.Frame(steps_box)
             row.pack(fill="x", pady=2)
             sym, colr = MARK[st]
-            tk.Label(row, text=sym, fg=colr, bg=BG, font=F["bold"], width=2).pack(side="left")
+            mark = tk.Label(row, text=sym, fg=colr, bg=BG, font=F["bold"], width=2)
+            mark.pack(side="left")
+            if st == "run":
+                state["pulse"] = mark
             ttk.Label(row, text=label, font=F["bold"] if st == "run" else F["body"],
                       foreground=B.INK if st in ("run", "done") else B.MUTE).pack(side="left", padx=(4, 0))
+
+    def pulse():  # the running step's dot breathes between the brand colours
+        mark = state.get("pulse")
+        try:
+            if mark is not None and mark.winfo_exists():
+                state["beat"] = (state.get("beat", 0) + 1) % 3
+                mark.configure(fg=(B.ACCENT_2, B.ACCENT, B.PINK)[state["beat"]])
+        except Exception:
+            pass
+        root.after(380, pulse)
+    root.after(380, pulse)
 
     def advance(msg: str):
         """Move the step list on when the job's log reaches the next step."""
@@ -770,14 +1063,16 @@ def main() -> None:
     # ---------------- results
     def file_button(text: str, path: Path | str, accent: bool = False):
         path = Path(path)
-        if path.exists():
-            ttk.Button(res_btns, text=text, style="Accent.TButton" if accent else "TButton",
-                       command=lambda: open_folder(str(path))).pack(fill="x", pady=2)
+        if path.exists() and accent:
+            ArtButton(res_btns, text=text, command=lambda: open_folder(str(path)), height=38).pack(fill="x")
+        elif path.exists():
+            ttk.Button(res_btns, text=text, command=lambda: open_folder(str(path))).pack(fill="x", pady=2)
 
     def show_results(kind: str, s: dict | None, error: str = "") -> str:
         for w in res_btns.winfo_children():
             w.destroy()
         res_card.grid(row=2, column=0, sticky="ew", pady=(12, 0))
+        res_head.configure(image="" if error or (s or {}).get("error") else keep["ok"])
         if error.startswith("Cancelled"):
             res_head.configure(text="Cancelled", fg=B.WARN)
             res_text.configure(text=error)
@@ -834,8 +1129,8 @@ def main() -> None:
         if on:
             start.pack_forget()
             cancel.pack(fill="x", before=status)
-            bar.pack(fill="x", pady=(12, 0), before=status)
-            bar.start(12)
+            bar.pack(fill="x", pady=(14, 8), before=status)
+            bar.start()
             res_card.grid_remove()
             steps_card.grid(row=1, column=0, sticky="ew", pady=(12, 0))
         else:
@@ -1152,18 +1447,22 @@ def main() -> None:
         btns.pack(anchor="w", pady=(18, 0))
         msg = tk.Label(w, bg=BG, fg=B.MUTE, font=F["small"], justify="left", wraplength=460, anchor="w")
         ttk.Button(btns, text="Get my key", command=lambda: webbrowser.open(KEY_PAGE)).pack(side="left")
-        ttk.Button(btns, text="Paste key and connect", style="Accent.TButton",
-                   command=lambda: paste_key(msg, lambda: win.after(1200, win.destroy))).pack(side="left", padx=(8, 0))
-        ttk.Button(btns, text="Not now", command=win.destroy).pack(side="left", padx=(8, 0))
+        ArtButton(btns, text="Paste key and connect", height=34, fit=True,
+                  command=lambda: paste_key(msg, lambda: win.after(1200, win.destroy))).pack(side="left")
+        ttk.Button(btns, text="Not now", command=win.destroy).pack(side="left")
         msg.pack(anchor="w", pady=(12, 0))
         tk.Label(w, text="No Claude? Choose the free local model or no engine later in Settings.", bg=BG,
                  fg="#5d636b", font=F["small"]).pack(anchor="w", pady=(14, 0))
         win.place_now()
         win.grab_set()
+    shown_jobs: list = []  # (delay, what to do) once the window is on screen, after the opening card
+
+    def when_shown(ms: int, job) -> None:
+        shown_jobs.append((ms, job))
     if not key.get().strip() and not settings.get("welcomed") and not os.environ.get("TOOLKIT_GUI_SHOT"):
-        root.after(600, welcome)
+        when_shown(600, welcome)
     if os.environ.get("TOOLKIT_GUI_WELCOME"):
-        root.after(400, welcome)
+        when_shown(400, welcome)
     local_row = ttk.Frame(engine_card.body)
     local_row.pack(fill="x", padx=(28, 0), pady=(8, 0))
     local_msg = tk.Label(engine_card.body, bg=BG, fg=B.MUTE, font=F["small"], anchor="w", justify="left",
@@ -1195,8 +1494,15 @@ def main() -> None:
     if hasattr(root, "drop_target_register"):
         try:
             from tkinterdnd2 import DND_FILES
+            def lit(event, on: bool):
+                page = current.get()
+                for what, heat in zones.items():
+                    heat(on and page == ("subtitles" if what == "video" else "scripts"))  # type: ignore[operator]
+                return event.action
             root.drop_target_register(DND_FILES)
-            root.dnd_bind("<<Drop>>", dropped)
+            root.dnd_bind("<<DropEnter>>", lambda e: lit(e, True))
+            root.dnd_bind("<<DropLeave>>", lambda e: lit(e, False))
+            root.dnd_bind("<<Drop>>", lambda e: (lit(e, False), dropped(e))[1])
         except Exception:
             pass
 
@@ -1232,7 +1538,7 @@ def main() -> None:
     quit_app["do"] = on_close
     if settings.get("zoomed") and not os.environ.get("TOOLKIT_GUI_SIZE"):
         if own_frame:
-            root.after(200, frame.toggle)
+            when_shown(200, frame.toggle)
         elif sys.platform.startswith("win"):
             root.state("zoomed")
 
@@ -1245,36 +1551,38 @@ def main() -> None:
     root.after(150, pump)
     _windows_polish(root)
     if os.environ.get("TOOLKIT_GUI_TOUR"):  # the build checks the window frame with this: see gui-preview.yml
-        def say(what: str):
-            print(f"TOUR {what}: geometry={root.geometry()} maximised={frame.maximised} "
-                  f"shown={root.winfo_viewable()}", flush=True)
-        for ms, what, step in ((5000, "maximise", frame.toggle), (9000, "back to normal", frame.toggle),
-                               (10000, "minimise", lambda: chrome.minimise(root)),
-                               (13000, "restore", lambda: chrome.restore(root)),
-                               (16000, "question", lambda: print("TOUR answer:", ask(
-                                   "Stop this job? Files already written are kept.", "Stop the job", "Keep going"),
-                                   flush=True))):
-            root.after(ms, lambda w=what, s=step: (say("before " + w), s()))
-            root.after(ms + 900, lambda w=what: say("after " + w))
+        def tour():
+            def say(what: str):
+                print(f"TOUR {what}: geometry={root.geometry()} maximised={frame.maximised} "
+                      f"shown={root.winfo_viewable()}", flush=True)
+            for ms, what, step in ((5000, "maximise", frame.toggle), (9000, "back to normal", frame.toggle),
+                                   (10000, "minimise", lambda: chrome.minimise(root)),
+                                   (13000, "restore", lambda: chrome.restore(root)),
+                                   (16000, "question", lambda: print("TOUR answer:", ask(
+                                       "Stop this job? Files already written are kept.", "Stop the job", "Keep going"),
+                                       flush=True))):
+                root.after(ms, lambda w=what, s=step: (say("before " + w), s()))
+                root.after(ms + 900, lambda w=what: say("after " + w))
 
-        def where_is_dialog():
-            d = root.grab_current()
-            print(f"TOUR dialog at {d.winfo_rootx()},{d.winfo_rooty()} size {d.winfo_width()}x{d.winfo_height()}; "
-                  f"main window at {root.winfo_rootx()},{root.winfo_rooty()}; dialog has the keyboard: "
-                  f"{chrome.is_active(d)}" if d else "TOUR no dialog", flush=True)
+            def where_is_dialog():
+                d = root.grab_current()
+                print(f"TOUR dialog at {d.winfo_rootx()},{d.winfo_rooty()} size {d.winfo_width()}x{d.winfo_height()}; "
+                      f"main window at {root.winfo_rootx()},{root.winfo_rooty()}; dialog has the keyboard: "
+                      f"{chrome.is_active(d)}" if d else "TOUR no dialog", flush=True)
 
-        def close_dialogs():
-            for child in root.winfo_children():
-                if isinstance(child, tk.Toplevel):
-                    child.destroy()
-            say("dialogs closed")
-        root.bind_all("<ButtonPress-1>", lambda e: print(
-            f"TOUR mouse pressed at {e.x_root},{e.y_root} on {e.widget}", flush=True), add="+")
-        root.after(17500, where_is_dialog)
-        root.after(19500, close_dialogs)
-        root.after(0, lambda: print("TOUR started", flush=True))  # the build script starts its clock on this
-        root.after(24000, lambda: say("after being moved by the title bar"))
-        root.after(28000, lambda: say("after being resized by the corner"))
+            def close_dialogs():
+                for child in root.winfo_children():
+                    if isinstance(child, tk.Toplevel):
+                        child.destroy()
+                say("dialogs closed")
+            root.bind_all("<ButtonPress-1>", lambda e: print(
+                f"TOUR mouse pressed at {e.x_root},{e.y_root} on {e.widget}", flush=True), add="+")
+            root.after(17500, where_is_dialog)
+            root.after(19500, close_dialogs)
+            print("TOUR started", flush=True)  # the build script starts its clock on this
+            root.after(24000, lambda: say("after being moved by the title bar"))
+            root.after(28000, lambda: say("after being resized by the corner"))
+        when_shown(0, tour)
     if os.environ.get("TOOLKIT_GUI_SHOT"):  # used to check the design: save a picture and close
         def shot():
             from PIL import ImageGrab
@@ -1301,7 +1609,110 @@ def main() -> None:
                 on_start()
             root.after(500, run_demo)
         root.after(int(os.environ.get("TOOLKIT_GUI_SHOT_MS", 1500)), shot)
+
+    def shown():
+        for ms, job in shown_jobs:
+            root.after(ms, job)
+    if splash:
+        def reveal():  # the opening card is done: the window fades in under it
+            try:
+                root.attributes("-alpha", 0.0)
+            except Exception:
+                pass
+            if own_frame and chrome.WINDOWS:
+                chrome.reveal(root)
+            else:
+                root.deiconify()
+            fade(root, 0.0, 1.0, 220)
+            shown()
+        splash.finish(reveal)
+    else:
+        shown()
     root.mainloop()
+
+
+class _Splash:
+    """The opening card: up while the window is being built, then it fades away over the window."""
+
+    def __init__(self, root, s: float):
+        import time
+        import tkinter as tk
+
+        from PIL import ImageTk
+
+        from . import art, chrome
+        self.root, self.t0, self.part = root, time.time(), 0.0
+        w, h = round(640 * s), round(380 * s)
+        self.box = ((root.winfo_screenwidth() - w) // 2, (root.winfo_screenheight() - h) // 2 - round(20 * s), w, h)
+        top = self.top = tk.Toplevel(root, bg="#07080d")
+        top.overrideredirect(True)
+        try:
+            top.attributes("-topmost", True)
+        except Exception:
+            pass
+        top.geometry(f"{w}x{h}+{self.box[0]}+{self.box[1]}")
+        c = self.canvas = tk.Canvas(top, width=w, height=h, highlightthickness=0, bd=0, bg="#07080d")
+        c.pack()
+        self.pic = ImageTk.PhotoImage(art.splash(w, h, app_version(), s))
+        c.create_image(0, 0, anchor="nw", image=self.pic)
+        self.bw, self.bh = round(240 * s), max(3, round(4 * s))
+        self.bar = c.create_image((w - self.bw) // 2, h - round(58 * s), anchor="nw")
+        self.fill = None
+        chrome.round_corners(top)
+        self.step(0.1)
+        if os.environ.get("TOOLKIT_GUI_TOUR"):
+            print("TOUR splash", flush=True)
+
+    def step(self, part: float) -> None:
+        """Move the loading line on (called at milestones while the window is built)."""
+        from PIL import ImageTk
+
+        from . import art
+        self.part = part
+        self.fill = ImageTk.PhotoImage(art.filled(self.bw, self.bh, None, part))
+        self.canvas.itemconfigure(self.bar, image=self.fill)
+        try:
+            self.top.update()
+        except Exception:
+            pass
+
+    def finish(self, then) -> None:
+        """Run the line to the end (the card stays up at least a moment), show the window, fade out."""
+        import time
+        hold = float(os.environ.get("TOOLKIT_GUI_SPLASH_MS", 1400)) / 1000
+        t1 = time.time()
+        span = max(0.55, hold - (t1 - self.t0))
+        first = self.part
+
+        def run():
+            u = min(1.0, (time.time() - t1) / span)
+            self.step(first + (1 - first) * u * u * (3 - 2 * u))
+            if u < 1:
+                self.root.after(16, run)
+                return
+            shot = os.environ.get("TOOLKIT_GUI_SPLASH_SHOT")
+            if shot:
+                from PIL import ImageGrab
+                x, y, w, h = self.box
+                ImageGrab.grab((x, y, x + w, y + h)).save(shot)
+            then()
+            self.fade(1.0)
+
+        self.root.after(16, run)
+
+    def fade(self, a: float) -> None:
+        try:
+            if a <= 0:
+                self.top.destroy()
+                return
+            self.top.attributes("-alpha", a)
+        except Exception:
+            try:
+                self.top.destroy()
+            except Exception:
+                pass
+            return
+        self.root.after(16, self.fade, a - 0.09)
 
 
 def _child(kind: str, a: dict, env: dict, q) -> None:

@@ -41,8 +41,16 @@ def round_corners(win, on: bool = True) -> None:
         pass
 
 
-def frameless(root) -> bool:
-    """Take the Windows frame off the main window but keep its taskbar button. True if done."""
+def reveal(root) -> None:
+    """Put a window that frameless(show=False) left hidden on the screen."""
+    root.deiconify()
+    round_corners(root)
+    root.focus_force()
+
+
+def frameless(root, show: bool = True) -> bool:
+    """Take the Windows frame off the main window but keep its taskbar button. True if done.
+    show=False leaves the window hidden (the opening card is up); call reveal() later."""
     if not WINDOWS:
         return False
     try:
@@ -56,7 +64,8 @@ def frameless(root) -> bool:
         style = user32.GetWindowLongW(hwnd, -16)                    # GWL_STYLE
         user32.SetWindowLongW(hwnd, -16, style | 0x20000 | 0x80000)  # WS_MINIMIZEBOX | WS_SYSMENU
         root.withdraw()                                             # re-show so the taskbar notices
-        root.after(10, lambda: (root.deiconify(), round_corners(root), root.focus_force()))
+        if show:
+            root.after(10, lambda: reveal(root))
         return True
     except Exception:
         try:

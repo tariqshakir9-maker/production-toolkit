@@ -4,17 +4,26 @@ from __future__ import annotations
 from pathlib import Path
 
 # Dark editing-suite palette (the Sun Valley dark theme underneath, with our own surfaces)
-BG = "#1c1c1c"        # window (the Sun Valley dark background)
-SIDEBAR = "#0d0e10"   # navigation rail
-CARD = "#1d1f23"      # panels
-CARD_EDGE = "#2b2e34"
-INK = "#f2f2f2"
-MUTE = "#9aa0a8"
+BG = "#11121a"        # window: midnight, not Windows grey (the theme's greys are re-tinted to it)
+SIDEBAR = "#090a10"   # navigation rail
+CARD = "#161823"      # panels
+CARD_EDGE = "#2a2d3d"
+INK = "#f4f4f8"
+MUTE = "#9aa0b4"
 ACCENT = "#ff5a3c"    # tally-light red-orange: the brand colour
 ACCENT_2 = "#ffb02e"  # warm amber for the gradient
+PINK = "#ff2e7e"      # the hot end of the button gradient and the glows
+VIOLET = "#7a4dff"    # the cool glow
 GOOD = "#3ecf8e"
 WARN = "#ffb02e"
-LOG_BG = "#0b0c0e"
+LOG_BG = "#0a0b11"
+LOOK = "2"            # bump when the theme recolouring changes, so the cached copy is rebuilt
+
+
+def _tint(grey: int) -> tuple[int, int, int]:
+    """The theme's neutral grey `grey` (0-255) as our midnight tone: 28 (its window) becomes BG."""
+    lo, hi = _rgb(BG), (58, 61, 80)  # what the theme's 28 and 64 turn into
+    return tuple(max(0, min(255, round(lo[i] + (grey - 28) * (hi[i] - lo[i]) / 36))) for i in range(3))  # type: ignore[return-value]
 
 
 def logo(size: int = 256):
@@ -60,7 +69,7 @@ def themed_sv_ttk(cache_dir: Path) -> Path | None:
     made once per theme version and reused."""
     import importlib.util
     try:
-        from PIL import Image
+        from PIL import Image, ImageChops
         spec = importlib.util.find_spec("sv_ttk")
     except ImportError:
         return None
@@ -74,7 +83,7 @@ def themed_sv_ttk(cache_dir: Path) -> Path | None:
         ver = version("sv-ttk")
     except Exception:
         ver = "x"
-    dst = Path(cache_dir) / f"theme-{ver}-{ACCENT.lstrip('#')}"
+    dst = Path(cache_dir) / f"theme-{ver}-{ACCENT.lstrip('#')}-{LOOK}"
     if (dst / "sv.tcl").is_file():
         return dst / "sv.tcl"
     import shutil
@@ -92,11 +101,22 @@ def themed_sv_ttk(cache_dir: Path) -> Path | None:
     h = Image.composite(Image.new("L", img.size, target), h, mask)
     sat = Image.composite(Image.eval(sat, lambda x: min(255, int(x * 1.15))), sat, mask)
     out = Image.merge("HSV", (h, sat, val)).convert("RGB").convert("RGBA")
+    # the neutral dark greys (window, cards, borders, fields) become midnight tones
+    r, g, b = out.split()[:3]
+    grey = Image.eval(ImageChops.subtract(ImageChops.lighter(ImageChops.lighter(r, g), b),
+                                          ImageChops.darker(ImageChops.darker(r, g), b)),
+                      lambda x: 255 if x < 10 else 0)
+    dark = Image.eval(g, lambda x: 255 if x <= 120 else 0)
+    pick = ImageChops.multiply(grey, dark)
+    toned = Image.merge("RGB", [g.point([_tint(x)[i] for x in range(256)]) for i in range(3)])
+    out = Image.composite(toned, out.convert("RGB"), pick).convert("RGBA")
     out.putalpha(alpha)
     out.save(sheet)
     tcl = tmp / "theme" / "dark.tcl"
-    tcl.write_text(tcl.read_text(encoding="utf-8").replace("#57c8ff", ACCENT).replace("#2f60d8", "#b8361f"),
-                   encoding="utf-8")
+    text = tcl.read_text(encoding="utf-8").replace("#57c8ff", ACCENT).replace("#2f60d8", "#b8361f")
+    for old in ("#1c1c1c", "#292929"):
+        text = text.replace(old, "#%02x%02x%02x" % _tint(int(old[1:3], 16)))
+    tcl.write_text(text, encoding="utf-8")
     shutil.rmtree(dst, ignore_errors=True)
     tmp.rename(dst)
     return dst / "sv.tcl"
