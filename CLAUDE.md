@@ -30,7 +30,10 @@ from the `imageio-ffmpeg` package (there is no ffprobe: `media.py` reads the vid
 settings live in `~/Library/Application Support/Scriptline` and the key in the Keychain. The app has no
 Apple Developer ID, so a Mac asks before first opening it (steps in INSTALL.md); removing that needs
 Apple's developer programme (99 dollars a year), which is riq's call. Push a change under `app/mac/`
-to a `claude/` branch to build and see pictures (`MAC..._PNG_BASE64_START/END` in the log).
+to a `claude/` branch to build and see pictures (`MAC..._PNG_BASE64_START/END` in the log). GitHub has
+been short of Mac machines since November 2026 (a job waits 15 minutes and is cancelled unstarted), so
+`mac-app.yml` tries `mac-build.yml` again by itself, up to 16 times, 10 minutes apart: look for the
+try that ran.
 To release: a tag `vX.Y.Z` starts the windows-app and mac-app workflows, which build, self-test both
 tabs and attach `Scriptline-Setup.exe` and `Scriptline-Mac.dmg` to the release. Cloud sessions cannot push
 tags or create releases, so give riq the prefilled link

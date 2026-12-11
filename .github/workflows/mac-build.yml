@@ -1,0 +1,139 @@
+name: mac-build
+# One try at building Scriptline for Mac: builds the app on an Apple-chip runner, tests it on a spoken
+# clip and on a script, makes the disk image (Scriptline-Mac.dmg) and prints pictures into the log
+# (base64 between NAME_PNG_BASE64_START/END). Called by mac-app.yml, which tries again when GitHub
+# has no Mac machine free.
+on:
+  workflow_call:
+    outputs:
+      started:
+        description: "true once a Mac machine picked the job up (empty when GitHub never gave it one)"
+        value: ${{ jobs.build.outputs.started }}
+jobs:
+  build:
+    runs-on: macos-15   # Apple chip (M1 and later)
+    timeout-minutes: 60
+    outputs:
+      started: ${{ steps.mark.outputs.started }}
+    env:
+      APP_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.0.0-test' }}
+    steps:
+      - id: mark
+        run: echo "started=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python packages
+        run: |
+          pip install -r requirements.txt
+          # The newest OpenCV only loads on macOS 15 and later; this one keeps macOS 14 working too.
+          pip install pyinstaller imageio-ffmpeg "opencv-python-headless<5.1"
+          pip list 2>/dev/null | grep -i -E "opencv|onnxruntime|^av |ctranslate2|numpy|pyinstaller"
+      - name: Get ffmpeg
+        run: |
+          mkdir -p ffmpeg_bin
+          cp "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" ffmpeg_bin/ffmpeg
+          chmod +x ffmpeg_bin/ffmpeg
+          file ffmpeg_bin/ffmpeg
+          ffmpeg_bin/ffmpeg -version | head -1
+      - name: Run tests
+        run: PATH="$PWD/ffmpeg_bin:$PATH" python -m pytest -q
+      - name: App icon, disk image picture and version
+        run: |
+          python -m toolkit.brand app/icon.icns
+          python app/mac/dmg_art.py app/art
+          tiffutil -cathidpicheck app/art/dmg.png app/art/dmg@2x.png -out app/art/dmg.tiff
+          echo "__version__ = \"$APP_VERSION\"" > toolkit/_version.py
+      - name: Build the app
+        run: >
+          pyinstaller app/scriptline.py --name Scriptline --icon app/icon.icns --windowed --noconfirm
+          --osx-bundle-identifier com.scriptline.app
+          --add-binary "ffmpeg_bin/ffmpeg:ffmpeg"
+          --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers
+          --collect-all av --collect-all onnxruntime --collect-all scenedetect --collect-all cv2
+          --collect-all pysubs2 --collect-all huggingface_hub --collect-all anthropic
+          --collect-all screenplain --collect-all pypdf --collect-all openpyxl --collect-all markdown --collect-all sv_ttk --collect-all tkinterdnd2 --collect-all keyring --collect-data certifi
+          --add-data "toolkit/lessons:toolkit/lessons"
+          --paths . --collect-submodules toolkit
+      - name: Version on the app, and seal it
+        run: |
+          V="${APP_VERSION#v}"
+          P=dist/Scriptline.app/Contents/Info.plist
+          plutil -replace CFBundleShortVersionString -string "$V" "$P"
+          plutil -replace CFBundleVersion -string "$V" "$P"
+          plutil -replace CFBundleDisplayName -string "Scriptline" "$P"
+          plutil -replace LSMinimumSystemVersion -string "14.0" "$P" || plutil -insert LSMinimumSystemVersion -string "14.0" "$P"
+          plutil -insert LSApplicationCategoryType -string "public.app-category.video" "$P" || true
+          plutil -insert NSHumanReadableCopyright -string "Scriptline" "$P" || true
+          plutil -p "$P"
+          # No Apple Developer ID yet: the app is sealed without one ("ad hoc"), so a Mac asks before first opening it.
+          codesign --force --deep --sign - dist/Scriptline.app
+          codesign --verify --deep --strict --verbose=2 dist/Scriptline.app
+          du -sh dist/Scriptline.app
+          echo "NEWEST macOS ANY PART OF THE APP NEEDS (must not be above 14):"
+          find dist/Scriptline.app -type f \( -name "*.dylib" -o -name "*.so" \) -print0 | xargs -0 -n 50 otool -l 2>/dev/null \
+            | awk '/^dist/{f=$1} /minos/{print $2, f}' | sort -t. -k1,1n -k2,2n | tail -4
+          file dist/Scriptline.app/Contents/MacOS/Scriptline
+      - name: Self-test the built app on a spoken clip
+        timeout-minutes: 25
+        run: |
+          PATH="$PWD/ffmpeg_bin:$PATH" bash app/mac/make_test_clip.sh test_clip.mp4
+          code=0
+          # a bare PATH, as when the app is opened from the Dock: it must use the ffmpeg inside itself
+          env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="$TMPDIR" \
+            dist/Scriptline.app/Contents/MacOS/Scriptline --selftest test_clip.mp4 selftest_out selftest_log.txt || code=$?
+          cat selftest_log.txt || true
+          find selftest_out -type f -exec ls -la {} + || true
+          cat selftest_out/test_clip/test_clip.en.srt || true
+          exit $code
+      - name: Self-test the built app on a script
+        timeout-minutes: 10
+        run: |
+          code=0
+          env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="$TMPDIR" \
+            dist/Scriptline.app/Contents/MacOS/Scriptline --selftest-script samples/low_tide.pdf script_out script_log.txt || code=$?
+          cat script_log.txt || true
+          find script_out -type f -not -path "*free ai*" -exec ls -la {} + || true
+          exit $code
+      - name: Pictures of the app
+        timeout-minutes: 8
+        run: bash app/mac/shots.sh dist/Scriptline.app
+      - name: Make the disk image
+        timeout-minutes: 15
+        run: |
+          mkdir dmg_src && cp -R dist/Scriptline.app dmg_src/
+          brew install create-dmg || true
+          create-dmg --volname "Scriptline" --background app/art/dmg.tiff \
+            --window-pos 200 120 --window-size 660 448 --icon-size 110 --text-size 13 \
+            --icon "Scriptline.app" 170 215 --hide-extension "Scriptline.app" --app-drop-link 490 215 \
+            --no-internet-enable dist/Scriptline-Mac.dmg dmg_src || true
+          if [ ! -f dist/Scriptline-Mac.dmg ]; then
+            echo "PLAIN DISK IMAGE (the styled one could not be made here)"
+            ln -s /Applications dmg_src/Applications
+            hdiutil create -volname Scriptline -srcfolder dmg_src -ov -format UDZO dist/Scriptline-Mac.dmg
+          fi
+          ls -la dist/Scriptline-Mac.dmg
+      - name: Open the disk image as a person would, and run the app from it
+        timeout-minutes: 10
+        run: bash app/mac/dmg_check.sh dist/Scriptline-Mac.dmg
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Scriptline-Mac-${{ env.APP_VERSION }}
+          path: |
+            dist/Scriptline-Mac.dmg
+            shots/*.png
+            selftest_log.txt
+            selftest_out/**
+            script_log.txt
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The release may already exist (made on the GitHub website, or by the Windows build): then just attach.
+          T="${{ github.ref_name }}"
+          gh release upload "$T" dist/Scriptline-Mac.dmg --clobber \
+            || gh release create "$T" dist/Scriptline-Mac.dmg --title "Scriptline $T" --notes "Windows: Scriptline-Setup.exe. Mac: Scriptline-Mac.dmg. See INSTALL.md." \
+            || gh release upload "$T" dist/Scriptline-Mac.dmg --clobber
