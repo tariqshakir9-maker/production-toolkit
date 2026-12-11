@@ -24,7 +24,9 @@ jobs:
       - name: Install Python packages
         run: |
           pip install -r requirements.txt
-          pip install pyinstaller imageio-ffmpeg
+          # The newest OpenCV only loads on macOS 15 and later; this one keeps macOS 14 working too.
+          pip install pyinstaller imageio-ffmpeg "opencv-python-headless<5.1"
+          pip list 2>/dev/null | grep -i -E "opencv|onnxruntime|^av |ctranslate2|numpy|pyinstaller"
       - name: Get ffmpeg
         run: |
           mkdir -p ffmpeg_bin
@@ -58,6 +60,7 @@ jobs:
           plutil -replace CFBundleShortVersionString -string "$V" "$P"
           plutil -replace CFBundleVersion -string "$V" "$P"
           plutil -replace CFBundleDisplayName -string "Scriptline" "$P"
+          plutil -replace LSMinimumSystemVersion -string "14.0" "$P" || plutil -insert LSMinimumSystemVersion -string "14.0" "$P"
           plutil -insert LSApplicationCategoryType -string "public.app-category.video" "$P" || true
           plutil -insert NSHumanReadableCopyright -string "Scriptline" "$P" || true
           plutil -p "$P"
@@ -65,6 +68,9 @@ jobs:
           codesign --force --deep --sign - dist/Scriptline.app
           codesign --verify --deep --strict --verbose=2 dist/Scriptline.app
           du -sh dist/Scriptline.app
+          echo "NEWEST macOS ANY PART OF THE APP NEEDS (must not be above 14):"
+          find dist/Scriptline.app -type f \( -name "*.dylib" -o -name "*.so" \) -print0 | xargs -0 -n 50 otool -l 2>/dev/null \
+            | awk '/^dist/{f=$1} /minos/{print $2, f}' | sort -t. -k1,1n -k2,2n | tail -4
           file dist/Scriptline.app/Contents/MacOS/Scriptline
       - name: Self-test the built app on a spoken clip
         timeout-minutes: 25

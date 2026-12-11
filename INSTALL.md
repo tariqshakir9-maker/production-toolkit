@@ -11,7 +11,8 @@ schedule & coverage** (from a screenplay).
    to the Start menu and the desktop.
 
 ## Install on a Mac (once)
-For Macs with an Apple chip (M1 or newer, which is every Mac sold since 2020-2021).
+For Macs with an Apple chip (M1 or newer, which is every Mac sold since 2020-2021) running
+macOS 14 (Sonoma) or newer.
 1. Download **Scriptline-Mac.dmg** from the latest release on GitHub and double-click it.
 2. In the window that opens, drag **Scriptline** onto **Applications**.
 3. Open **Scriptline** from Applications (or Launchpad). The first time, the Mac says it
