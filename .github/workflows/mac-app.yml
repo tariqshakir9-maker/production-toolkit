@@ -19,7 +19,7 @@ jobs:
     uses: ./.github/workflows/mac-build.yml
   wait1:
     needs: try1
-    if: ${{ always() && needs.try1.result != 'success' && needs.try1.outputs.started != 'true' }}
+    if: ${{ always() && needs.try1.result != 'success' && needs.try1.result != 'skipped' && needs.try1.outputs.started != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -30,7 +30,7 @@ jobs:
     uses: ./.github/workflows/mac-build.yml
   wait2:
     needs: try2
-    if: ${{ always() && needs.try2.result != 'success' && needs.try2.outputs.started != 'true' }}
+    if: ${{ always() && needs.try2.result != 'success' && needs.try2.result != 'skipped' && needs.try2.outputs.started != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -41,7 +41,7 @@ jobs:
     uses: ./.github/workflows/mac-build.yml
   wait3:
     needs: try3
-    if: ${{ always() && needs.try3.result != 'success' && needs.try3.outputs.started != 'true' }}
+    if: ${{ always() && needs.try3.result != 'success' && needs.try3.result != 'skipped' && needs.try3.outputs.started != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -52,7 +52,7 @@ jobs:
     uses: ./.github/workflows/mac-build.yml
   wait4:
     needs: try4
-    if: ${{ always() && needs.try4.result != 'success' && needs.try4.outputs.started != 'true' }}
+    if: ${{ always() && needs.try4.result != 'success' && needs.try4.result != 'skipped' && needs.try4.outputs.started != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -63,7 +63,7 @@ jobs:
     uses: ./.github/workflows/mac-build.yml
   wait5:
     needs: try5
-    if: ${{ always() && needs.try5.result != 'success' && needs.try5.outputs.started != 'true' }}
+    if: ${{ always() && needs.try5.result != 'success' && needs.try5.result != 'skipped' && needs.try5.outputs.started != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -74,7 +74,7 @@ jobs:
     uses: ./.github/workflows/mac-build.yml
   wait6:
     needs: try6
-    if: ${{ always() && needs.try6.result != 'success' && needs.try6.outputs.started != 'true' }}
+    if: ${{ always() && needs.try6.result != 'success' && needs.try6.result != 'skipped' && needs.try6.outputs.started != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -85,7 +85,7 @@ jobs:
     uses: ./.github/workflows/mac-build.yml
   wait7:
     needs: try7
-    if: ${{ always() && needs.try7.result != 'success' && needs.try7.outputs.started != 'true' }}
+    if: ${{ always() && needs.try7.result != 'success' && needs.try7.result != 'skipped' && needs.try7.outputs.started != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -96,7 +96,7 @@ jobs:
     uses: ./.github/workflows/mac-build.yml
   wait8:
     needs: try8
-    if: ${{ always() && needs.try8.result != 'success' && needs.try8.outputs.started != 'true' }}
+    if: ${{ always() && needs.try8.result != 'success' && needs.try8.result != 'skipped' && needs.try8.outputs.started != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -107,7 +107,7 @@ jobs:
     uses: ./.github/workflows/mac-build.yml
   wait9:
     needs: try9
-    if: ${{ always() && needs.try9.result != 'success' && needs.try9.outputs.started != 'true' }}
+    if: ${{ always() && needs.try9.result != 'success' && needs.try9.result != 'skipped' && needs.try9.outputs.started != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -118,7 +118,7 @@ jobs:
     uses: ./.github/workflows/mac-build.yml
   wait10:
     needs: try10
-    if: ${{ always() && needs.try10.result != 'success' && needs.try10.outputs.started != 'true' }}
+    if: ${{ always() && needs.try10.result != 'success' && needs.try10.result != 'skipped' && needs.try10.outputs.started != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -129,7 +129,7 @@ jobs:
     uses: ./.github/workflows/mac-build.yml
   wait11:
     needs: try11
-    if: ${{ always() && needs.try11.result != 'success' && needs.try11.outputs.started != 'true' }}
+    if: ${{ always() && needs.try11.result != 'success' && needs.try11.result != 'skipped' && needs.try11.outputs.started != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -140,7 +140,7 @@ jobs:
     uses: ./.github/workflows/mac-build.yml
   wait12:
     needs: try12
-    if: ${{ always() && needs.try12.result != 'success' && needs.try12.outputs.started != 'true' }}
+    if: ${{ always() && needs.try12.result != 'success' && needs.try12.result != 'skipped' && needs.try12.outputs.started != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -151,7 +151,7 @@ jobs:
     uses: ./.github/workflows/mac-build.yml
   wait13:
     needs: try13
-    if: ${{ always() && needs.try13.result != 'success' && needs.try13.outputs.started != 'true' }}
+    if: ${{ always() && needs.try13.result != 'success' && needs.try13.result != 'skipped' && needs.try13.outputs.started != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -162,7 +162,7 @@ jobs:
     uses: ./.github/workflows/mac-build.yml
   wait14:
     needs: try14
-    if: ${{ always() && needs.try14.result != 'success' && needs.try14.outputs.started != 'true' }}
+    if: ${{ always() && needs.try14.result != 'success' && needs.try14.result != 'skipped' && needs.try14.outputs.started != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -173,7 +173,7 @@ jobs:
     uses: ./.github/workflows/mac-build.yml
   wait15:
     needs: try15
-    if: ${{ always() && needs.try15.result != 'success' && needs.try15.outputs.started != 'true' }}
+    if: ${{ always() && needs.try15.result != 'success' && needs.try15.result != 'skipped' && needs.try15.outputs.started != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
