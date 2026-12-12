@@ -663,6 +663,14 @@ def estimate(media: Media, plan: Plan, memory: Memory | None = None) -> float:
     return OVERHEAD_S + work / max(speed, 1e-3) + (0.0 if how == "learned" else finish)
 
 
+def round_minutes(seconds: float) -> int:
+    """Whole minutes as every estimate in the app words them: halves go up, and from an hour on only every
+    five minutes counts. (One rule for the reasons and for the window's card, so the two never disagree.)"""
+    s = max(0.0, float(seconds or 0))
+    m = int(s / 60 + 0.5)
+    return m if m < 60 else int(s / 300 + 0.5) * 5
+
+
 def friendly_time(seconds: float) -> str:
     """'Under a minute', 'About 6 minutes', 'About 1 hour 20 minutes'."""
     s = max(0.0, seconds)
@@ -670,10 +678,10 @@ def friendly_time(seconds: float) -> str:
         return "Under a minute"
     if s < 90:
         return "About a minute"
-    m = int(round(s / 60))
+    m = round_minutes(s)
     if m < 60:
         return f"About {m} minutes"
-    h, m = divmod(int(round(s / 300)) * 5, 60)
+    h, m = divmod(m, 60)
     return f"About {h} hour{'s' if h > 1 else ''}" + (f" {m} minutes" if m else "")
 
 

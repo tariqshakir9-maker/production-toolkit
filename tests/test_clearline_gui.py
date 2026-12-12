@@ -66,6 +66,25 @@ def test_durations_and_specs():
     assert gui.size_text(2_500_000_000) == "2.5 GB"
 
 
+def test_the_card_and_the_reasons_always_name_the_same_time():
+    """Seen on a real Mac: the reasons said "about 7 minutes" and the card beside them "About 6 min" (an
+    estimate of 6 and a half minutes, rounded two ways)."""
+    import re
+    from clearline import brain
+
+    def minutes(text):
+        h = re.search(r"(\d+) h", text)
+        m = re.search(r"(\d+) min", text)
+        return (int(h.group(1)) * 60 if h else 0) + (int(m.group(1)) if m else 0)
+    for tenths in list(range(900, 80000, 7)) + [3900, 3904, 3300, 35700, 35850, 36000, 45000]:
+        s = tenths / 10
+        said, shown = brain.friendly_time(s), gui.duration_text(s)
+        said_min = minutes(said.replace("hours", "h").replace("hour", "h").replace("minutes", "min"))
+        assert said_min == minutes(shown), (s, said, shown)
+    assert brain.friendly_time(390.4) == "About 7 minutes" and gui.duration_text(390.4) == "About 7 min"
+    assert brain.friendly_time(3 * 3600 + 58 * 60) == "About 4 hours" and gui.duration_text(3 * 3600 + 58 * 60) == "About 4 h"
+
+
 def test_step_index_reads_the_engine_log():
     assert gui.step_index("Reading the clip: 960x400, 24 fps") == 0
     assert gui.step_index("Cleaning up: nothing needed") == 1

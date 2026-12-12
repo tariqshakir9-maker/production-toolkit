@@ -131,7 +131,8 @@ def duration_text(seconds: float) -> str:
     s = max(1, int(round(seconds or 0)))
     if s < 60:
         return f"About {max(5, int(round(s / 5.0)) * 5) if s > 7 else s} s"
-    m = int(round(s / 60))
+    from .brain import round_minutes   # the same rounding as the reasons beside it, so the two always agree
+    m = round_minutes(seconds)
     if m < 60:
         return f"About {m} min"
     return f"About {m // 60} h {m % 60} min" if m % 60 else f"About {m // 60} h"
