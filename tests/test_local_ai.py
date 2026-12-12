@@ -86,11 +86,14 @@ def engine(monkeypatch):
     srv.shutdown()
 
 
-def test_model_fits_the_computer():
+def test_model_fits_the_computer(monkeypatch):
+    monkeypatch.setattr(local_ai, "MAC", False)
     assert local_ai.pick(16, None) == "standard" and local_ai.pick(64, None) == "standard"
     assert local_ai.pick(16, (8.0, 560)) == "large" and local_ai.pick(16, (4.0, 560)) == "standard"
     assert local_ai.pick(6, None) == "small"
     assert local_ai.context_limit(16) == 32768 and local_ai.context_limit(8) == 16384
+    monkeypatch.setattr(local_ai, "MAC", True)   # an Apple chip's graphics share the computer's memory
+    assert local_ai.pick(32, None) == "large" and local_ai.pick(16, None) == "standard"
 
 
 def test_only_the_needed_parts_of_the_engine_are_downloaded(engine, tmp_path):
@@ -134,6 +137,7 @@ def test_job_sets_the_free_ai_up_itself(engine):
 def test_not_set_up_says_so(monkeypatch):
     monkeypatch.setenv("PATH", "")
     monkeypatch.setattr(local_ai.sys, "platform", "linux")
+    monkeypatch.setattr(local_ai, "MAC", False)   # on Linux the app does not fetch the engine itself
     assert local_ai.status() == "no-engine"
     with pytest.raises(RuntimeError, match="Ollama"):
         claude_api.prepare_local(lambda *_: None)

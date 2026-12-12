@@ -38,6 +38,7 @@ jobs:
           file ffmpeg_bin/ffmpeg
           ffmpeg_bin/ffmpeg -version | head -1
       - name: Run tests
+        continue-on-error: ${{ github.ref_type != 'tag' }}   # on a branch, go on and show every problem in one go: Mac machines are scarce
         run: PATH="$PWD/ffmpeg_bin:$PATH" python -m pytest -q
       - name: App icon, disk image picture and version
         run: |
@@ -76,6 +77,7 @@ jobs:
             | awk '/^dist/{f=$1} /minos/{print $2, f}' | sort -t. -k1,1n -k2,2n | tail -4
           file dist/Scriptline.app/Contents/MacOS/Scriptline
       - name: Self-test the built app on a spoken clip
+        continue-on-error: ${{ github.ref_type != 'tag' }}   # on a branch, go on and show every problem in one go: Mac machines are scarce
         timeout-minutes: 25
         run: |
           PATH="$PWD/ffmpeg_bin:$PATH" bash app/mac/make_test_clip.sh test_clip.mp4
@@ -88,6 +90,7 @@ jobs:
           cat selftest_out/test_clip/test_clip.en.srt || true
           exit $code
       - name: Self-test the built app on a script
+        continue-on-error: ${{ github.ref_type != 'tag' }}   # on a branch, go on and show every problem in one go: Mac machines are scarce
         timeout-minutes: 10
         run: |
           code=0
@@ -97,6 +100,7 @@ jobs:
           find script_out -type f -not -path "*free ai*" -exec ls -la {} + || true
           exit $code
       - name: Pictures of the app
+        continue-on-error: ${{ github.ref_type != 'tag' }}   # on a branch, go on and show every problem in one go: Mac machines are scarce
         timeout-minutes: 8
         run: bash app/mac/shots.sh dist/Scriptline.app
       - name: Make the disk image
@@ -115,6 +119,7 @@ jobs:
           fi
           ls -la dist/Scriptline-Mac.dmg
       - name: Open the disk image as a person would, and run the app from it
+        continue-on-error: ${{ github.ref_type != 'tag' }}   # on a branch, go on and show every problem in one go: Mac machines are scarce
         timeout-minutes: 10
         run: bash app/mac/dmg_check.sh dist/Scriptline-Mac.dmg
       - uses: actions/upload-artifact@v4
