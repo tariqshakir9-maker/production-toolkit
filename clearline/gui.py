@@ -1264,7 +1264,6 @@ def main() -> None:
     head_btns.grid(row=0, column=2, rowspan=2, sticky="e")
     ArtButton(head_btns, text="Change", command=lambda: choose_files(), height=28, fit=True,
               glass=True, size=10).pack(side="right")
-    head.bind("<Configure>", lambda e: show_clip_head())
     tk.Frame(clip.body, bg="#23263a", height=1).pack(fill="x", pady=(px(14), px(12)))
     read_top = tk.Frame(clip.body, bg=BG)
     read_top.pack(fill="x")
@@ -2254,6 +2253,8 @@ def main() -> None:
         clip_name.configure(text=cut(Path(p).name + (f"   + {more} more" if more else ""), max(80, room), "big"))
         clip_spec.configure(text=cut(spec_line(m) if m else "Opening...", max(80, room)))
         clip_badge.configure(image=keep["pic_badge"] if m and m.get("kind") == "image" else keep["clip_badge"])
+    # bound here, not where the card is built: a Mac lays the window out earlier, before this function exists
+    head.bind("<Configure>", lambda e: show_clip_head())
 
     def show_empty(on: bool) -> None:
         if on:

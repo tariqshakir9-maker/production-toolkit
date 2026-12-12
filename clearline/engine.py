@@ -30,6 +30,7 @@ Nothing here draws on the screen: the window (gui.py) and the command line
 """
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import queue
@@ -352,10 +353,11 @@ def likely_provider() -> str:
 class Upscaler:
     """Runs one of the shipped models in tiles on the fastest device this computer has.
 
-    On a graphics card every tile has the same size, so the card prepares (compiles) the model once;
-    tiles overlap and are blended with soft edges, so no seams show. On the processor the model takes
-    big tiles of any size. A graphics card is used only if a timed tile shows it beats the processor,
-    and if it fails at any point the job carries on on the processor.
+    A picture is cut into tiles of one size, fitted to the picture so they cover it with just the overlap
+    they need; the tiles are blended with soft edges, so no seams show. A graphics device prepares
+    (compiles) the model once for each tile size, so every frame of a clip uses the same prepared model.
+    A graphics device is used only if a timed tile shows it beats the processor and gives the same
+    picture, and if it fails at any point the job carries on on the processor.
 
     `speed` is what was measured on that timed tile: megapixels of source the model reads a second.
     """
@@ -376,8 +378,11 @@ class Upscaler:
         wanted = providers if providers is not None else [p for p in GPU_PROVIDERS if p in avail]
         if os.environ.get("CLEARLINE_CPU_ONLY"):
             wanted = []
-        self.session = self._session(CPU)
+        self.session = self._session(CPU)                  # the processor's, always there to fall back on
         self.provider_id = CPU
+        self._shaped: dict[tuple[int, int], object] = {}   # a graphics device's prepared models, by tile size
+        self._gpu_way: str | None = None
+        self._key = hashlib.sha1(Path(self.path).read_bytes()).hexdigest()[:10]   # names the prepared copies
         self.gpu_tile: int = spec["gpu_tile"]
         self.cpu_tile: int = spec["cpu_tile"]
         self.notes: list[str] = [f"devices offered: {', '.join(avail)}"]   # how the device was chosen (for the logs)
@@ -393,16 +398,16 @@ class Upscaler:
         self._test = self._cpu_out = None                  # only needed for the comparison above
 
     # -- sessions
-    def _session(self, provider: str, tile: int | None = None, options: dict | None = None):
+    def _session(self, provider: str, shape: tuple[int, int] | None = None, options: dict | None = None):
         ort = self._ort
         so = ort.SessionOptions()
         so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         so.log_severity_level = 3
         if provider == CPU:
             return ort.InferenceSession(self.path, so, providers=[CPU])
-        if tile:  # one fixed tile size: graphics cards and Apple chips are far quicker when they know it
-            so.add_free_dimension_override_by_name("h", tile)
-            so.add_free_dimension_override_by_name("w", tile)
+        if shape:  # one known tile size: graphics cards and Apple chips are far quicker when they know it
+            so.add_free_dimension_override_by_name("h", int(shape[0]))
+            so.add_free_dimension_override_by_name("w", int(shape[1]))
         if provider == "DmlExecutionProvider":
             so.enable_mem_pattern = False
             so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
@@ -411,19 +416,35 @@ class Upscaler:
     # Apple chips: every part first, then without the Neural Engine, then Apple's own maths on the processor
     # (measured on a real Mac, even that last one runs the model several times faster than the plain processor)
     COREML_WAYS = ("ALL", "CPUAndGPU", "CPUOnly")
+    MAX_SHAPES = 4             # prepared tile sizes kept at once (a clip needs one, two with a second pass)
 
-    def _gpu_session(self, provider: str, tile: int, way: str | None = None):
+    def _gpu_session(self, provider: str, shape: tuple[int, int], way: str | None = None):
         if provider != "CoreMLExecutionProvider":
-            return self._session(provider, tile)
+            return self._session(provider, shape)
         full = {"MLComputeUnits": way or "ALL", "ModelFormat": "MLProgram", "RequireStaticInputShapes": "1"}
-        try:  # keep Apple's prepared copy of the model, so only the first start waits for it
+        try:  # keep Apple's prepared copy, so only the first clip of a size waits for it. One folder for each
+            # model file and tile size: a copy prepared for another size or an older model must never be reused.
             from .home import app_home
-            cache = app_home() / "cache" / "coreml"
+            cache = app_home() / "cache" / "coreml" / f"{self.model}-{self._key}" / f"{shape[0]}x{shape[1]}"
             cache.mkdir(parents=True, exist_ok=True)
-            return self._session(provider, tile, {**full, "ModelCacheDirectory": str(cache)})
+            return self._session(provider, shape, {**full, "ModelCacheDirectory": str(cache)})
         except Exception:
             pass
-        return self._session(provider, tile, full)
+        return self._session(provider, shape, full)
+
+    def _for_shape(self, th: int, tw: int):
+        """The graphics device's session for tiles of this size (prepared on first use, then kept)."""
+        got = self._shaped.get((th, tw))
+        if got is None:
+            t0 = time.perf_counter()
+            got = self._gpu_session(self.provider_id, (th, tw), self._gpu_way)
+            if self.provider_id not in got.get_providers():
+                raise RuntimeError("the graphics device did not take this tile size")
+            self.notes.append(f"{self.provider_id}: prepared for {tw}x{th} tiles in {time.perf_counter() - t0:.1f} s")
+            while len(self._shaped) >= self.MAX_SHAPES:
+                self._shaped.pop(next(iter(self._shaped)))
+            self._shaped[(th, tw)] = got
+        return got
 
     # a graphics device must give the processor's picture: at most this far off, in 8-bit levels
     MAX_MEAN_ERROR = 0.35
@@ -451,7 +472,7 @@ class Upscaler:
         for way in (self.COREML_WAYS if provider == "CoreMLExecutionProvider" else (None,)):
             name = provider + (f" ({way})" if way else "")
             try:
-                gpu = self._gpu_session(provider, t, way)
+                gpu = self._gpu_session(provider, (t, t), way)
                 if provider not in gpu.get_providers():
                     self.notes.append(f"{provider}: not usable on this computer")
                     return False
@@ -469,7 +490,8 @@ class Upscaler:
                 self.notes.append(f"{name}: not used, its picture is not the processor's")
                 continue
             if gpu_time < cpu_time * 0.9:
-                self.session, self.provider_id, self.speed = gpu, provider, speed
+                self.provider_id, self.speed, self._gpu_way = provider, speed, way
+                self._shaped = {(t, t): gpu}
                 return True
             self.notes.append(f"{name}: not used, the processor is as fast")
         return False
@@ -493,22 +515,21 @@ class Upscaler:
 
     def _run(self, x: np.ndarray, strength: np.ndarray) -> np.ndarray:
         feed = {"image": x, "strength": strength}
-        try:
-            return self.session.run(None, feed)[0]
-        except Exception as e:
-            if not self.on_gpu:
-                raise
-            # the graphics card failed (driver, memory): carry on on the processor
-            self.notes.append(f"{self.provider_id}: stopped working during the job ({type(e).__name__}); "
-                              "carried on on the processor")
-            self.session, self.provider_id = self._session(CPU), CPU
-            self.speed = self.TIMING_TILE ** 2 / 1e6 / max(self._cpu_time, 1e-6)
-            return self.session.run(None, feed)[0]
+        if self.on_gpu:
+            try:
+                return self._for_shape(x.shape[2], x.shape[3]).run(None, feed)[0]
+            except Exception as e:  # noqa: BLE001
+                # the graphics device failed (driver, memory, a size it will not take): carry on on the processor
+                self.notes.append(f"{self.provider_id}: stopped working during the job ({type(e).__name__}: "
+                                  f"{str(e)[:120]}); carried on on the processor")
+                self.provider_id, self._shaped = CPU, {}
+                self.speed = self.TIMING_TILE ** 2 / 1e6 / max(self._cpu_time, 1e-6)
+        return self.session.run(None, feed)[0]
 
     # -- tiles
-    def _tile_size(self) -> tuple[int, bool]:
-        """(tile size, every tile the same size?)"""
-        return (self.gpu_tile, True) if self.on_gpu else (self.cpu_tile, False)
+    def _tile_size(self) -> int:
+        """The longest side a tile may have on the device in use."""
+        return self.gpu_tile if self.on_gpu else self.cpu_tile
 
     def upscale(self, rgb: np.ndarray, strength: float = 1.0, shrink: int = 1, cancel=None,
                 on_tile=None) -> np.ndarray:
@@ -517,10 +538,10 @@ class Upscaler:
         0 = a plain enlargement). `on_tile(done, total)` is called as the work goes."""
         h, w = rgb.shape[:2]
         top = 255.0 if rgb.dtype == np.uint8 else 65535.0
-        tile, same = self._tile_size()
+        tile = self._tile_size()
         overlap = min(self.OVERLAP, max(0, tile // 4))
-        ys, th = _grid(h, tile, overlap, same)
-        xs, tw = _grid(w, tile, overlap, same)
+        ys, th = _grid(h, tile, overlap)
+        xs, tw = _grid(w, tile, overlap)
         s = self.scale // shrink
         k = np.array([min(1.0, max(0.0, float(strength)))], np.float32)
         total = len(ys) * len(xs)
@@ -556,11 +577,11 @@ class Upscaler:
 
     def _tile(self, rgb: np.ndarray, top: float, k: np.ndarray, y: int, x: int, ph: int, pw: int, th: int,
               tw: int, shrink: int) -> np.ndarray:
-        """Run one tile (0..1 numbers out); a piece smaller than a fixed tile is padded by mirroring and
-        the padding cut off after."""
+        """Run one tile (0..1 numbers out). Every tile of a picture has the same size; should a piece ever
+        be smaller, it is padded by mirroring and the padding cut off after."""
         x_in = rgb[y:y + ph, x:x + pw].transpose(2, 0, 1)[None].astype(np.float32)
         x_in *= np.float32(1.0 / top)
-        if (ph, pw) != (th, tw) and self._tile_size()[1]:
+        if (ph, pw) != (th, tw):
             x_in = np.pad(x_in, ((0, 0), (0, 0), (0, th - ph), (0, tw - pw)),
                           mode="reflect" if min(ph, pw) > 1 else "edge")
         out = self._run(np.ascontiguousarray(x_in), k)[0, :, :ph * self.scale, :pw * self.scale]
@@ -570,12 +591,13 @@ class Upscaler:
         return np.ascontiguousarray(out.transpose(1, 2, 0), dtype=np.float32)
 
 
-def _grid(n: int, tile: int, overlap: int, same: bool) -> tuple[list[int], int]:
-    """Where tiles start along one side, and the tile length, so they cover it with at least `overlap`."""
+def _grid(n: int, tile: int, overlap: int) -> tuple[list[int], int]:
+    """Where tiles start along one side, and their length: equal tiles, no longer than `tile`, that cover
+    the side with at least `overlap` between neighbours and nothing left over."""
     if n <= tile:
-        return [0], (tile if same else n)
+        return [0], n
     k = math.ceil((n - overlap) / (tile - overlap))
-    size = tile if same else math.ceil((n + (k - 1) * overlap) / k)
+    size = math.ceil((n + (k - 1) * overlap) / k)
     return [round(i * (n - size) / (k - 1)) for i in range(k)], size
 
 

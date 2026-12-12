@@ -101,8 +101,12 @@ clip uses the box turned on its side), even numbers, never smaller than the sour
 - `route(media, plan, stored=None) -> Route` (`ai`, `passes`, `shrink`, `factor`, `work` = megapixels
   the model reads for each megapixel of source: 0, 1 or 5).
 - `Upscaler(model="natural", providers=None)`: runs the model in overlapping tiles with feathered joins.
-  Processor: tiles sized to the picture (natural 640, smooth 512). Graphics card / Apple chip: one fixed
-  tile size (512 / 384) so the model is compiled once. It always times a 256x256 tile on the processor
+  Every picture is cut into equal tiles fitted to it (`_grid`: no longer than 640 / 512 on the processor,
+  512 / 384 on a graphics device, at least 32 pixels of overlap, nothing left over), so little is worked
+  on twice: fixed 512 tiles would redo half of a 720p or 1080p frame. A graphics device prepares the
+  model once per tile size (`_for_shape`; a clip has one size, two with a second pass; Core ML's prepared
+  copy is kept in `cache/coreml/<model>-<hash of the file>/<height>x<width>`, never shared between sizes
+  or model versions). It always times a 256x256 tile on the processor
   (`.speed`, megapixels of source a second) and uses DirectML (Windows) or Core ML (Mac) only when a
   warm tile there beats the processor AND gives the processor's picture (within 0.35 levels on average
   and 6 at most, of 255: Clearline cannot be tried on every graphics card there is, so it checks for

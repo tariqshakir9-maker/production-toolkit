@@ -46,6 +46,7 @@ run() {  # run NAME MS [VAR=value ...] : one run of the app with these hooks
   echo "APP $name: $((SECONDS - t0)) s"
   [ -s "$own" ] && show "MAC${name}OWN" "$own"   # the app's own picture of itself (no Mac title bar)
   tail -8 "app_$name.txt"
+  grep -q "Traceback" "app_$name.txt" && ERRORS="$ERRORS $name"
 }
 
 # the very first start: the opening card, then the window
@@ -55,6 +56,7 @@ MISSING=""
 sleep 8; window MACFIRST || { MISSING="$MISSING FIRST"; screencapture -x full_first.png; show MACFIRSTSCREEN full_first.png; }
 pkill -x Clearline; sleep 3
 echo "FIRST START OUTPUT:"; tail -20 app_first.txt
+ERRORS=""; grep -q "Traceback" app_first.txt && ERRORS=" FIRST"
 
 run UPSCALE 6000 CLEARLINE_GUI_PAGE=upscale
 if [ -n "$CLIP" ]; then
@@ -76,6 +78,10 @@ run SETTINGS 6000 CLEARLINE_GUI_PAGE=settings
 cat "$SHOTS_HOME/last_error.txt" 2>/dev/null || true
 if [ -n "$MISSING" ]; then   # an app whose window does not open is a broken app, whatever else passed
   echo "NO WINDOW IN:$MISSING"
+  exit 1
+fi
+if [ -n "$ERRORS" ]; then    # the app printed an error of its own (see "Traceback" above)
+  echo "THE APP REPORTED AN ERROR IN:$ERRORS"
   exit 1
 fi
 exit 0

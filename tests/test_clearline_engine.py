@@ -93,14 +93,15 @@ def test_plan_round_trip():
 
 
 def test_grid_covers_with_overlap():
-    for n, tile, same in ((100, 384, True), (1000, 384, True), (961, 720, False), (5000, 256, True)):
-        starts, size = engine._grid(n, tile, 32, same)
+    for n, tile in ((100, 384), (1000, 384), (961, 720), (5000, 256), (1280, 512), (720, 512), (513, 512)):
+        starts, size = engine._grid(n, tile, 32)
         covered = np.zeros(n, bool)
         for s in starts:
             covered[s:s + size] = True
-        assert covered.all() and starts[0] == 0
-        if same:
-            assert size == tile
+        assert covered.all() and starts[0] == 0 and starts[-1] + size == n and size <= tile
+        assert all(a + size - b >= 32 for a, b in zip(starts, starts[1:]))      # neighbours overlap enough
+        # equal tiles fitted to the side: little is worked on twice (fixed 512 tiles on 1280 would redo 20%)
+        assert len(starts) * size <= n + len(starts) * 33
 
 
 # ---------------------------------------------------------------- probe
@@ -147,9 +148,11 @@ def test_upscaler_doubles_and_keeps_colour_order():
     deep = up.upscale(img.astype(np.uint16) * 257)
     assert deep.dtype == np.uint16 and deep.shape == (80, 104, 3)
     assert abs(deep[..., 0].mean() / 257 - out[..., 0].mean()) < 1
-    assert up.provider == "processor" and up.scale == 2
+    # (on a machine whose graphics device passes the checks, as a real Mac's does, that device is in use)
+    assert up.provider in engine.PROVIDER_NAMES.values() or up.provider == "processor"
+    assert up.scale == 2 and (up.provider == "processor") == (not up.on_gpu)
     assert up.speed > 0 and any("megapixels a second" in n for n in up.notes)   # it timed itself
-    assert engine.measured_speed("natural") == ("processor", up.speed)
+    assert engine.measured_speed("natural") == (up.provider, up.speed)
 
 
 def test_smooth_model_is_4x_or_halved():
@@ -190,22 +193,42 @@ def test_strength_mixes_with_a_plain_enlargement():
 
 
 def test_tiles_leave_no_seams(monkeypatch):
-    """Tiled (as on a graphics card: fixed tiles, padded pieces) and whole-picture results match closely."""
+    """Tiled (as on a graphics card: small tiles of one size, prepared once) and whole-picture results match."""
     base = natural_picture(200, 150).astype(np.uint16) * 257
-    up = engine.Upscaler("natural")
+    up = engine.Upscaler("natural", providers=[])
     whole = up.upscale(base).astype(int)
+    prepared = []
+
+    def pretend(self, provider, shape, way=None):
+        prepared.append(tuple(shape))
+        return _PretendCard(self.session, provider, 0.0)
+    monkeypatch.setattr(engine.Upscaler, "_gpu_session", pretend)
     monkeypatch.setattr(up, "gpu_tile", 96)
-    monkeypatch.setattr(up, "provider_id", "FakeGPU")       # fixed-size tiles path
-    assert up._tile_size() == (96, True)
+    monkeypatch.setattr(up, "provider_id", "DmlExecutionProvider")
+    assert up._tile_size() == 96
     calls = []
     tiled = up.upscale(base, on_tile=lambda done, total: calls.append((done, total))).astype(int)
     assert calls and calls[-1][0] == calls[-1][1] and calls[-1][1] > 1
+    assert len(prepared) == 1 and max(prepared[0]) <= 96 and up.on_gpu      # one tile size for the whole picture
+    up.upscale(base)
+    assert len(prepared) == 1                                             # ...and it is kept for the next frame
     diff = np.abs(whole - tiled) / 257
     assert diff.mean() < 0.5 and np.percentile(diff, 99.5) <= 3
 
 
+def test_a_graphics_card_that_fails_mid_job_hands_over_to_the_processor(monkeypatch):
+    up = engine.Upscaler("natural", providers=[])
+
+    def broken(self, provider, shape, way=None):
+        raise RuntimeError("driver lost")
+    monkeypatch.setattr(engine.Upscaler, "_gpu_session", broken)
+    monkeypatch.setattr(up, "provider_id", "DmlExecutionProvider")
+    out = up.upscale(natural_picture(120, 90))
+    assert out.shape == (180, 240, 3) and not up.on_gpu and any("carried on" in n for n in up.notes)
+
+
 def test_cancel_between_tiles(monkeypatch):
-    up = engine.Upscaler("natural")
+    up = engine.Upscaler("natural", providers=[])
     monkeypatch.setattr(up, "cpu_tile", 64)
     stop = threading.Event()
     with pytest.raises(engine.Cancelled):
@@ -229,7 +252,7 @@ class _PretendCard:
         return [self.provider, "CPUExecutionProvider"]
 
     def run(self, names, feed):
-        key = feed["image"].shape
+        key = (feed["image"].shape, hash(feed["image"].tobytes()), float(feed["strength"][0]))
         if key not in self.warm:
             self.warm[key] = self.real.run(names, feed)[0] + np.float32(self.shift)
         return [self.warm[key]]
@@ -242,9 +265,12 @@ def test_a_graphics_card_is_used_only_if_its_picture_is_the_processors(monkeypat
     card = "DmlExecutionProvider"
     monkeypatch.setattr(ort, "get_available_providers", lambda: [card, "CPUExecutionProvider"])
     monkeypatch.setattr(engine.Upscaler, "_gpu_session",
-                        lambda self, provider, tile, way=None: _PretendCard(self.session, provider, shift))
+                        lambda self, provider, shape, way=None: _PretendCard(self.session, provider, shift))
     up = engine.Upscaler("natural", providers=[card])
     assert up.on_gpu is used, up.notes
+    if used:
+        out = up.upscale(np.full((40, 60, 3), 128, np.uint8))      # the job runs on the card, at the picture's size
+        assert out.shape == (80, 120, 3) and up.on_gpu and (40, 60) in up._shaped
     if not used:
         assert up.provider == "processor" and any("not the processor's" in n for n in up.notes)
         out = up.upscale(np.full((40, 40, 3), 128, np.uint8))      # and the job still runs, on the processor
@@ -256,7 +282,7 @@ def test_an_apple_chip_is_tried_in_gentler_ways_until_one_gives_the_right_pictur
     chip = "CoreMLExecutionProvider"
     asked = []
 
-    def pretend(self, provider, tile, way=None):
+    def pretend(self, provider, shape, way=None):
         asked.append(way)
         if way == "ALL":
             raise RuntimeError("could not compile")
@@ -420,8 +446,8 @@ def test_cancel_stops_and_cleans_up(tmp_path):
 def test_run_records_speed(tmp_path):
     from clearline.brain import Memory
     clip = make_clip(tmp_path / "c.mp4", size="160x90", audio=False)
-    engine.run(clip, Plan(size="2x", deliver="h264"), tmp_path / "out", log=lambda s: None)
-    assert Memory().speed("processor", "natural") > 0
+    r = engine.run(clip, Plan(size="2x", deliver="h264"), tmp_path / "out", log=lambda s: None)
+    assert Memory().speed(r["provider"], "natural") > 0      # whichever device did the work
 
 
 def test_preview_sizes(tmp_path):

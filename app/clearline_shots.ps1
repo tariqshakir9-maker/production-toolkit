@@ -44,6 +44,7 @@ function Screen($file) {
 }
 
 $script:Missing = ""
+$script:Errors = ""
 # One run of the app: set the hooks, start it, wait for it to photograph itself and close.
 function Run($name, [hashtable]$set, [int]$ms) {
   if ($Only -and ($Only -split ',') -notcontains $name) { return }
@@ -76,6 +77,7 @@ function Run($name, [hashtable]$set, [int]$ms) {
   if ($set.ContainsKey("CLEARLINE_GUI_SPLASH_SHOT")) { Print "SPLASH" $set["CLEARLINE_GUI_SPLASH_SHOT"] }
   $o = Get-Content $out -ErrorAction SilentlyContinue; if ($o) { "--- what it printed"; $o | Select-Object -Last 25 }
   $e = Get-Content $err -ErrorAction SilentlyContinue; if ($e) { "--- errors"; $e | Select-Object -Last 25 }
+  if (($o + $e) -match "Traceback") { $script:Errors += " $name" }
   foreach ($k in $hooks) { Remove-Item "Env:$k" -ErrorAction SilentlyContinue }
 }
 
@@ -102,6 +104,10 @@ Run "SETTINGS" @{ CLEARLINE_GUI_PAGE = "settings" } 5000
 "--- what the app wrote in its settings folder"
 Get-ChildItem -Recurse $home_ -ErrorAction SilentlyContinue | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 200
 Get-Content (Join-Path $home_ "last_error.txt") -ErrorAction SilentlyContinue
+if ($script:Errors) {    # the app printed an error of its own (see "Traceback" above)
+  "THE APP REPORTED AN ERROR IN:$($script:Errors)"
+  exit 1
+}
 if ($script:Missing) {   # an app that cannot show and photograph its window is a broken app, whatever else passed
   "NO PICTURE OF THE WINDOW IN:$($script:Missing)"
   exit 1

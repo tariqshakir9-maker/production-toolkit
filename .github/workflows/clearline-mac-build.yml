@@ -139,7 +139,8 @@ jobs:
         id: tests
         # After the pictures, like Scriptline's Mac build: a test's little web server can make macOS ask a question on screen.
         continue-on-error: ${{ github.ref_type != 'tag' }}
-        run: PATH="$PWD/ffmpeg_bin:$PATH" python -m pytest -q tests/test_clearline_*.py
+        timeout-minutes: 30
+        run: PATH="$PWD/ffmpeg_bin:$PATH" python -m pytest -q --durations=8 tests/test_clearline_*.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
