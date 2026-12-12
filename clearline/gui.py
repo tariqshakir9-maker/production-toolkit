@@ -419,6 +419,11 @@ def selftest(media: str, out: str, log_file: str) -> int:
             except Exception:
                 pass
         try:
+            # the window is made of pictures drawn with the app's own fonts: prove they load in the packaged
+            # app before anything else (a font library that clashes with another part shows up here)
+            from . import look
+            card_pic = look.splash(560, 340, "selftest", 1.0)
+            log(f"Look: opening card {card_pic.size[0]}x{card_pic.size[1]}, wordmark {look.wordmark(1.0, size=46).size}")
             from . import brain, engine
             m = engine.probe(media)
             log(f"Probe: {m.kind} {m.width}x{m.height} {m.fps:g} fps {m.duration:.2f} s, {m.frames} frames, "
@@ -902,15 +907,22 @@ def main() -> None:
                 return
             n = len(self.values)
             gap = px(14)
-            cell = (w - gap * (n - 1)) / n
+            need = max(measure["small"].measure(name) + measure["bold"].measure(word)
+                       for name, _v, word in self.values) + px(10)
+            cols = n if (w - gap * (n - 1)) / n >= need else 2       # a narrow window: two rows of two
+            cell = (w - gap * (cols - 1)) / cols
+            row_h = px(42)
+            want = row_h * -(-n // cols)
+            if int(self["height"]) != want:
+                self.configure(height=want)
             self.pics = []
             for i, (name, v, word) in enumerate(self.values):
-                x = i * (cell + gap)
-                self.create_text(x, px(6), anchor="w", text=name, fill="#9aa0b4", font=F["small"])
-                self.create_text(x + cell, px(6), anchor="e", text=word, fill=B.INK, font=F["bold"])
+                x, y = (i % cols) * (cell + gap), (i // cols) * row_h
+                self.create_text(x, y + px(6), anchor="w", text=name, fill="#9aa0b4", font=F["small"])
+                self.create_text(x + cell, y + px(6), anchor="e", text=word, fill=B.INK, font=F["bold"])
                 pic = ImageTk.PhotoImage(art.filled(max(20, int(cell)), px(5), BG, max(0.03, min(1.0, v))))
                 self.pics.append(pic)
-                self.create_image(x, px(22), anchor="nw", image=pic)
+                self.create_image(x, y + px(22), anchor="nw", image=pic)
 
     def hairline(parent) -> tk.Canvas:
         c = tk.Canvas(parent, height=max(2, px(3)), bg=BG, highlightthickness=0, bd=0)
@@ -1296,7 +1308,7 @@ def main() -> None:
 
     def opt_row(r: int, c: int, title: str, widget_maker, hint: str = "") -> None:
         box = tk.Frame(adj.body, bg=BG)
-        box.grid(row=r, column=c, sticky="ew", padx=(0 if c == 0 else px(10), px(10) if c == 0 else 0),
+        box.grid(row=r, column=c, sticky="new", padx=(0 if c == 0 else px(10), px(10) if c == 0 else 0),
                  pady=(0, px(14)))
         top = tk.Frame(box, bg=BG)
         top.pack(fill="x")
@@ -1316,10 +1328,10 @@ def main() -> None:
     opt_row(0, 0, "Size", lambda p: ctl.setdefault("size", Seg(p, SIZES, "4k", lambda v: changed("size", v))))
     opt_row(0, 1, "AI passes", lambda p: ctl.setdefault("quality", Seg(
         p, [("fast", "One"), ("best", "Two")], "fast", lambda v: changed("quality", v))),
-        "two = crisper on small sources, 5× the time")
+        "two = crisper, 5× slower")
     opt_row(1, 0, "Model", lambda p: ctl.setdefault("model", Seg(
         p, [("natural", "Natural"), ("smooth", "Smooth")], "natural", lambda v: changed("model", v))),
-        "smooth = for rough footage")
+        "smooth = rough footage")
 
     def strength_maker(p):
         s = Slider(p, 1.0, 0.3, 1.0, on_change=lambda v: ctl["AI strength_hint"].configure(text=f"{round(v * 100)}%"),
@@ -2359,7 +2371,7 @@ def main() -> None:
         def word(v, lo="low", mid="some", hi="high"):
             return lo if v < 0.25 else mid if v < 0.6 else hi
         gauges.set([("Noise", float(f.get("noise", 0)), word(float(f.get("noise", 0)))),
-                    ("Blocks", float(f.get("blockiness", 0)), word(float(f.get("blockiness", 0)))),
+                    ("Compression", float(f.get("blockiness", 0)), word(float(f.get("blockiness", 0)))),
                     ("Banding", float(f.get("banding", 0)), word(float(f.get("banding", 0)))) if kind == "image" else
                     ("Flicker", float(f.get("flicker", 0)), word(float(f.get("flicker", 0)))),
                     ("Detail", float(f.get("sharpness", 0)), word(float(f.get("sharpness", 0)), "soft", "fair", "sharp"))])
@@ -2786,10 +2798,11 @@ def main() -> None:
         try:
             size = outp.stat().st_size
         except OSError:
-            size = 0
+            size = int(r.get("bytes") or 0)
         rows = [("Size", size_text(size) if size else "–"), ("Took", clock_text(secs) + (f"  ·  {r.get('frames')} frames"
                                                                          if (r.get("frames") or 0) > 1 else "")),
-                ("Made on", str(r.get("provider") or "this computer"))]
+                ("Made on", {"processor": "this computer's processor"}.get(str(r.get("provider")),
+                                                                         str(r.get("provider") or "this computer")))]
         for i, (k, v) in enumerate(rows):
             label(res_meta, k, "small", "#7d839c").grid(row=i, column=0, sticky="w", padx=(0, px(14)))
             label(res_meta, cut(v, PW - px(130)), "small", "#d6d9e6").grid(row=i, column=1, sticky="w")
@@ -3098,35 +3111,49 @@ def main() -> None:
     _windows_polish(root)
 
     # ---------------- preview hooks (used by the build to take pictures on real Windows and Mac)
-    def fake_result() -> None:
-        """CLEARLINE_GUI_STATE=results: a results card from a made-up job (no upscaling)."""
+    def demo_job() -> tuple[dict, dict, float]:
+        """The clip on show (or a made-up one), its plan and how long the job would take: the pictures agree with the read."""
         m = st["media"] or {"kind": "video", "width": 1280, "height": 720, "fps": 24, "duration": 8, "frames": 192,
                             "has_audio": True, "codec": "h264", "path": st["path"] or "clip.mp4"}
         plan = st["plan"] or base_plan(m.get("kind", "video"))
+        return m, plan, float((st["read"] or {}).get("estimate_s") or 372.0)
+
+    def demo_device() -> str:
+        from . import engine
+        return settings.get("device") or (engine.measured_speed("natural") or (engine.likely_provider(),))[0]
+
+    def fake_result() -> None:
+        """CLEARLINE_GUI_STATE=results: a results card from a made-up job (no upscaling)."""
+        m, plan, secs = demo_job()
         w, h = target_size(m, plan)
         name = Path(st["path"] or "Clip.mp4").stem
         out = out_dir_for(st["path"] or "Clip.mp4") / f"{name} - Clearline {w}x{h}.mov"
         r = {"folder": str(out.parent), "output": str(out), "width": w, "height": h,
-             "frames": m.get("frames", 1), "seconds": 372.0, "provider": settings.get("device") or "graphics card (DirectML)",
-             "plan": plan}
+             "frames": m.get("frames", 1), "seconds": secs, "provider": demo_device(),
+             "plan": plan, "bytes": int(0.444 * w * h * max(1, m.get("frames", 1)))}     # ProRes 422 HQ, near enough
         st["last"] = {"path": st["path"] or "Clip.mp4", "plan": plan, "out": str(out.parent), "media": m,
-                      "read": st["read"], "result": r, "secs": 372.0}
+                      "read": st["read"], "result": r, "secs": secs}
         st["taught"] = None
-        show_result(r, 372.0)
-        write_log("Finished in 06:12: " + out.name, "good")
+        show_result(r, secs)
+        write_log(f"Finished in {clock_text(secs)}: " + out.name, "good")
 
     def fake_running() -> None:
         """CLEARLINE_GUI_STATE=running: the progress panel part way through (no upscaling)."""
+        from . import engine
+        m, plan, secs = demo_job()
+        frames, part = max(1, int(m.get("frames") or 1)), 0.46
         st["proc"] = "fake"
-        st["t0"] = time.time() - 154
+        st["t0"] = time.time() - secs * part
         prog_title.configure(text=cut("Making " + Path(st["path"] or "Clip.mp4").name, PW - px(110), "bold"))
         set_running(True)
         draw_steps(step_states(2))
-        film.set(0.46)
-        prog_detail.configure(text="Frame 88 of 192, 2 min 50 s left")
-        clock.configure(text="02:34")
-        for line in ("Starting: " + Path(st["path"] or "Clip.mp4").name, "Reading the clip: 1280 x 534, 24 fps",
-                     "Cleaning up: light noise clean-up, steady flicker", "Upscaling with the AI on the processor"):
+        film.set(part)
+        prog_detail.configure(text=f"Frame {round(frames * part)} of {frames}, {engine._hms(secs * (1 - part))} left")
+        clock.configure(text=clock_text(secs * part))
+        clean = ", ".join(engine._cleanup_words(engine.Plan.from_dict(plan))) or "nothing needed"
+        for line in ("Starting: " + Path(st["path"] or "Clip.mp4").name,
+                     f"Reading the clip: {m.get('width')}x{m.get('height')}, {m.get('fps', 24):g} fps, {frames} frames",
+                     f"Cleaning up: {clean}.", f"Upscaling with the AI on the {demo_device()}..."):
             write_log(line, "head" if line.startswith("Starting") else "")
     state_hook = env("CLEARLINE_GUI_STATE", "")
     file_hook = env("CLEARLINE_GUI_FILE") or env("CLEARLINE_GUI_DEMO")

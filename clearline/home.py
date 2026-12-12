@@ -3,8 +3,8 @@
 Windows: %APPDATA%/Clearline, Mac: ~/Library/Application Support/Clearline,
 Linux: ~/.config/Clearline. The environment variable CLEARLINE_HOME points it
 somewhere else (the tests use this so they never touch the real folder).
-It holds settings.json, memory.json (what the app has learned), models/ (the
-"finest" model, downloaded on first use) and last_error.txt.
+It holds settings.json, memory.json (what the app has learned), last_error.txt
+and, on a Mac, cache/coreml (the model as compiled for the Apple chip).
 """
 from __future__ import annotations
 

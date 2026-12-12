@@ -50,49 +50,88 @@ class Media:
 @dataclass
 class Plan:                         # everything the pipeline needs; all fields have defaults
     size: str = "4k"                # "4k" (3840x2160 box) | "1080p" (1920x1080 box) | "2x" | "4x"
-    quality: str = "fast"           # "fast": model runs at target/4 | "best": model runs at source size (capped)
-    model: str = "general"          # "general" (bundled realesr-general-x4v3) | "finest" (realesr x4plus, downloaded on first use)
-    ai_strength: float = 0.85       # 0..1 blend of AI result over a plain Lanczos upscale (natural texture)
+    quality: str = "fast"           # "fast": one AI pass | "best": a second AI pass when the picture grows more than 2.4 times (natural model)
+    model: str = "natural"          # "natural" (2x, keeps real texture; the default) | "smooth" (4x, cleans rough footage, can look painted)
+    ai_strength: float = 1.0        # 0..1: how much of the AI's added detail over a plain enlargement (mixed inside the model file)
     denoise: int = 0                # 0 off, 1 light, 2 strong   (ffmpeg hqdn3d before the model)
     deblock: bool = False           # compression blocks (ffmpeg deblock)
     deflicker: bool = False         # AI-video flicker (ffmpeg deflicker)
-    grain: int = 0                  # 0 off, 1 fine, 2 filmic   (added after upscaling, temporal)
+    grain: int = 0                  # 0 off, 1 fine, 2 filmic   (added after upscaling, new on every frame, brightness only)
     deliver: str = "prores"         # video: "prores" (ProRes 422 HQ .mov) | "h264" | "h265" (10-bit .mp4); image: "png" | "tiff"
     engine: str = "local"           # "local" | "cloud"
     cloud_model: str = ""           # an id from cloud.MODELS
     deinterlace: bool = False       # old interlaced tape/broadcast (ffmpeg bwdif); set by the thinking tool
+    deband: bool = False            # smooth stepped skies and gradients after upscaling (ffmpeg deband at 16 bits)
     def to_dict(self) -> dict; @classmethod from_dict(cls, d) -> "Plan"   # unknown keys ignored, bad values -> defaults
 ```
 `engine.target_size(media, plan) -> (w, h)`: fit inside the box keeping aspect ratio (a portrait
 clip uses the box turned on its side), even numbers, never smaller than the source.
 
+## How the picture is made (read this before changing engine.py)
+- **Two shipped models**, built by `clearline/models/build_models.py` (downloads pinned by sha256) and
+  committed as `clearline/models/natural_x2.onnx` (2xNomosUni span multijpg by Philip Hofmann, CC BY 4.0)
+  and `smooth_x4.onnx` (Real-ESRGAN realesr-general-x4v3, BSD-3). Credits and licence texts are in
+  `clearline/models/LICENSES.txt` and at the foot of the Settings page; keep both when a model changes.
+- **Source lock.** Each model file ends with Clearline's own steps: the AI picture is shrunk back to the
+  source size, compared with the source, and the softened difference is added back, so colours and
+  brightness cannot drift (raw model: about 4.6 levels of drift; locked: under 0.02). Then
+  `upscaled = plain + strength x (locked - plain)`, plain being a plain enlargement of the same tile.
+  Inputs `image` [1,3,h,w] float 0..1 and `strength` [1]; output `upscaled`.
+- **Route** (`engine.route`). need = how many times the picture must grow. Up to 1.02: no AI at all
+  (clean-up and finishing only). Natural model: one 2x pass, or two when `quality == "best"` and need is
+  over 2.4. Smooth model: one pass; when need is 2.4 or less each tile is box-averaged to half first, so
+  the model still reads every source pixel. The model always reads the source at full size; ffmpeg's
+  Lanczos does the rest of the way to the exact target.
+- **16 bits from end to end.** ffmpeg decodes to `rgb48le` at the stored size, the model works in float,
+  the finishing ffmpeg reads `rgb48le`. Finishing order: scale to target (Lanczos) -> `yuv444p16le` ->
+  deband -> grain -> delivery pixel format -> colour tags. Every YUV step uses TV range and names its
+  matrix (full-range YUV gave a half-level brightness error; a back-conversion without `out_range=pc`
+  came out hazy). 8-bit stills are rounded in numpy (`_to8`), not by ffmpeg.
+- **Colour.** Everything is tagged BT.709 except wide-colour/HDR sources (BT.2020 primaries, PQ or HLG),
+  which keep their tags and are delivered as 10-bit H.265 even when H.264 was asked. Untagged sources
+  are read as BT.709 when at least 1280 wide or over 576 high, else BT.601.
+- **Stretched pixels.** `probe` reports the size as shown; the model works on the stored size
+  (`_video_info()["stored"]`) and the finishing scale sets square pixels.
+- **Sound.** Every sound track is kept: ProRes gets 24-bit PCM, MP4 copies AAC or encodes AAC at
+  320 kb/s; the picture/sound offset of the source is kept.
+
 ## engine.py API
 - `probe(path) -> Media` (PyAV is available everywhere; no ffprobe on Mac).
 - `ffmpeg_exe() -> str` (bundled `ffmpeg` folder next to the app, else `imageio_ffmpeg.get_ffmpeg_exe()`, else "ffmpeg" on PATH).
-- `Upscaler(model="general")`: loads the ONNX model (`clearline/models/general_x4v3.onnx`, 5 MB, dynamic
-  H/W, input "image" float32 NCHW RGB 0..1, output 4x); runs it in fixed-size tiles with overlap
-  (one compiled shape, so GPU providers compile once); picks the fastest provider by timing one tile:
-  DirectML on Windows (onnxruntime-directml), CoreML on Mac, else CPU; falls back to CPU on any GPU error.
-  `.provider` (plain-English name, e.g. "graphics card (DirectML)" / "Apple chip (Core ML)" / "processor").
-  `.upscale(rgb_uint8_array) -> rgb_uint8_array (4x)`.
+- `route(media, plan, stored=None) -> Route` (`ai`, `passes`, `shrink`, `factor`, `work` = megapixels
+  the model reads for each megapixel of source: 0, 1 or 5).
+- `Upscaler(model="natural", providers=None)`: runs the model in overlapping tiles with feathered joins.
+  Processor: tiles sized to the picture (natural 640, smooth 512). Graphics card / Apple chip: one fixed
+  tile size (512 / 384) so the model is compiled once. It always times a 256x256 tile on the processor
+  (`.speed`, megapixels of source a second) and uses DirectML (Windows) or Core ML (Mac) only when a
+  warm tile there beats the processor AND gives the processor's picture (within 0.35 levels on average
+  and 6 at most, of 255: Clearline cannot be tried on every graphics card there is, so it checks for
+  itself, against the corner of the test picture the processor already made when it was timed). On a Mac
+  it tries Core ML with every part of the chip, then without the Neural Engine, then Apple's own maths
+  on the processor, and keeps the first that passes (on GitHub's virtual M1 even the last is about four
+  times the plain processor). Core ML needs every Conv in the model file to spell out its pads, strides,
+  dilations and group (`build_models.py` does). Any graphics error mid-job falls back to the processor
+  and the job carries on. `.provider` is the plain-English name ("graphics card (DirectML)", "Apple chip (Core
+  ML)", "processor"), `.notes` what it measured (shown in the self-test log).
+  `.upscale(rgb, strength=1.0, shrink=1, cancel=None, on_tile=None)` takes and returns uint8 or uint16.
 - `run(path, plan, out_dir, log=print, progress=None, cancel=None, findings=None) -> dict` where
   `progress(part: float 0..1, detail: str)` (e.g. "frame 120 of 192, 1 min 10 s left"), `cancel` a
-  `threading.Event`-like object with `.is_set()`. Video: ffmpeg decodes (with the clean-up filters and the
-  pre-scale) to raw RGB over a pipe -> Upscaler -> blend -> a second ffmpeg scales to the exact target
-  with Lanczos, adds grain, encodes, and copies the source audio. Image: same without ffmpeg (PIL).
-  Output goes to `out_dir/<source name> - Clearline <W>x<H>.<ext>`; also writes `out_dir/Clearline report.txt`
-  (what was found, what was done, time, device). Returns
-  `{"folder", "output", "width", "height", "frames", "seconds", "provider", "plan": plan.to_dict()}`.
+  `threading.Event`-like object with `.is_set()` (checked between tiles, so Cancel answers in a second
+  or two even on a 4K frame). Output goes to `out_dir/<source name> - Clearline <W>x<H>.<ext>`; also
+  appends to `out_dir/Clearline report.txt` (what was found, what was done, time, device). Returns
+  `{"folder", "output", "width", "height", "frames", "seconds", "provider", "model", "passes", "plan"}`.
   The log lines it writes start with these phrases so the window can tick its steps:
   "Reading the clip", "Cleaning up", "Upscaling", "Finishing", "Done.".
   `findings` (from `brain.think`) only adds what was found to the report. Cancel raises `engine.Cancelled`
   (a RuntimeError, message "Stopped. Nothing was saved.") after killing both ffmpeg processes and deleting
   the partial file (written as a hidden `.<name>.part.<ext>` and renamed only when complete). At the end
-  `run` tells `brain.Memory.record_speed` how fast this computer was. The report file is appended to.
-- Helpers others may use: `model_input_size(media, plan) -> (w, h)`, `output_path(media, plan, out_dir)`,
-  `get_upscaler(model)` (one cached Upscaler per model), `likely_provider() -> str` (plain name, no timing),
-  `finest_ready() -> bool`, `ensure_finest(progress, log)` (download + make dynamic), `DELIVER_NAMES`.
-  Env `CLEARLINE_CPU_ONLY=1` skips graphics providers.
+  `run` tells `brain.Memory.record_speed` how fast this computer really was.
+- Stills: PNG/TIFF with 16 bits stay 16 bits, transparency is kept (enlarged plainly), JPEG/WebP in,
+  PNG or TIFF out.
+- Helpers others may use: `output_path(media, plan, out_dir)`, `get_upscaler(model)` (one cached
+  Upscaler per model), `measured_speed(model, measure=False)`, `likely_provider() -> str` (plain name,
+  no timing), `MODELS`, `ONE_PASS_UP_TO`, `DELIVER_NAMES`. Env `CLEARLINE_CPU_ONLY=1` skips graphics
+  providers.
 - `preview(path, plan, at=None) -> (before: PIL.Image, after: PIL.Image)` one frame (middle of the
   clip if `at` is None) at the target size, before = plain Lanczos upscale of the source frame, after =
   the full treatment. Used by the before/after slider and by the cloud estimate.
@@ -102,15 +141,21 @@ clip uses the box turned on its side), even numbers, never smaller than the sour
 - `analyze(path, media=None) -> dict` findings (numbers 0..1 unless stated), from ~12 sampled frames:
   `noise`, `blockiness`, `flicker`, `sharpness`, `banding`, `interlaced` (bool), `ai_generated` (likelihood),
   `dark` (share of crushed shadows), plus `media` (Media as dict) and `notes` (list of short plain-English
-  observations, e.g. "Soft detail, typical of AI video models").
+  observations, e.g. "Soft detail, typical of AI video models"). `blockiness` is the larger of what the
+  picture shows (an 8-pixel grid) and what the file says: for H.264 and VP9 the encoder's own quantiser is
+  read from each frame (`_frame_qp`; 26 and under is clean, 38 and over is heavy), because modern
+  encoders smooth their blocks away and leave smeared detail instead. Shimmer from heavy compression is
+  not counted as flicker.
 - `think(path) -> dict` = analyze + suggest: `{"findings", "plan": Plan, "reasons": [str], "summary": str,
   "estimate_s": float, "confidence": float, "learned_from": int}`; `summary` is the 2–3 sentence text shown in step 2.
 - `Memory` (stored as JSON in `app_home()/memory.json`):
   `remember(findings, plan, verdict)` with verdict "kept" | "changed" | "redo";
   `suggest_adjustments(findings) -> (dict of Plan field overrides, n_similar)` from the nearest past clips
   (feature distance; only what was kept or changed-to counts; needs 2 similar cases before it overrides);
-  `record_speed(provider, model, quality, megapixels_out_per_s)` and `speed(provider, model, quality)`
-  (running average) so time estimates come from this computer's real speed;
+  `record_speed(provider, model, megapixels_in_per_s)` and `speed(provider, model)` (running average,
+  in megapixels of SOURCE a second, which is the same whatever the output size) so time estimates come
+  from this computer's real speed. Before the first job, `think` times one small tile
+  (`engine.measured_speed`) instead of guessing;
   `count() -> int` lessons learned. Shipped starter knowledge in `clearline/lessons/starter.json`
   (sensible rules for common sources: AI video 720p, old SD tape, phone footage, compressed web video).
 - `estimate(media, plan, memory) -> seconds`.
@@ -118,9 +163,12 @@ clip uses the box turned on its side), even numbers, never smaller than the sour
   "confidence", "estimate_s"}`, `summary(findings, plan, estimate_s) -> str`, `friendly_time(s) -> str`
   ("About 6 minutes"), `is_supported(path) -> bool`. Findings also carry `camera` (bool, the file names a
   camera/phone), `ai_clues` (short phrases), `raw` (unnormalised measurements, `frames_measured`).
-  Order of decisions: built-in rules -> `lessons/starter.json` rules -> quality choice (Best when Fast
-  would throw away source detail and Best fits in 12 minutes) -> Memory overrides (2+ similar agreeing
-  clips; "redo" verdicts count against a value; delivery format/size follow the last 3 jobs if all equal).
+  Order of decisions: built-in rules -> `lessons/starter.json` rules -> second AI pass (only for stills,
+  or when the picture grows 3.5 times or more and the whole job stays under 5 minutes) -> Memory overrides
+  (2+ similar agreeing clips; "redo" verdicts count against a value; delivery format/size follow the last
+  3 jobs if all equal). Rules worth knowing: banding 0.4+ turns on `deband`; the smooth model is chosen
+  only for footage that is both noisy (0.55+) and blocky (0.35+); when the picture must grow 3.5 times or
+  more the summary says honestly that it will be clean and natural but not as crisp as true 4K.
 
 ## cloud.py API (optional; works only with a fal.ai key)
 Prices, ids and sources (checked 2026-12-12) are in the comment block at the top of cloud.py.
@@ -156,7 +204,7 @@ tagline "Upscale · Restore". Rail pages: Upscale (main), Results (recent jobs +
 (engine: free on this computer / fal.ai cloud; delivery defaults; results folder; what it has learned).
 
 ## Settings folder contents
-`settings.json`, `memory.json`, `models/` (downloaded "finest" model), `last_error.txt`.
+`settings.json`, `memory.json`, `last_error.txt`, and on a Mac `cache/coreml/` (the model as compiled for the Apple chip). Both models ship inside the app; nothing is downloaded.
 
 ## Packaging (owned by the packaging work)
 Workflows `clearline-windows.yml`, `clearline-mac.yml` (+ `clearline-mac-build.yml` with retries like

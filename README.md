@@ -199,8 +199,10 @@ python -m pytest             # run the tests
 (`toolkit/art.py`, `brand.py`, `chrome.py`). Drop in AI-generated or old footage, or a still;
 it measures the clip on the computer itself (noise, compression blocks, flicker, softness, likely
 AI source), proposes a plan in plain English, then cleans it up and upscales it to 4K with an
-AI model run by ONNX Runtime (graphics card via DirectML on Windows, Core ML on a Mac), adds
-fine grain and delivers ProRes 422 HQ, H.264/H.265 or PNG/TIFF. "Looks great" / "Not quite"
+AI model run by ONNX Runtime (graphics card via DirectML on Windows, Core ML on a Mac), with the
+colours locked to the source and the picture kept at 16 bits throughout, adds fine grain and
+delivers ProRes 422 HQ, H.264/H.265 or PNG/TIFF. The models (2xNomosUni span multijpg by Philip
+Hofmann, CC BY 4.0; Real-ESRGAN general x4v3, BSD-3) are credited in `clearline/models/LICENSES.txt`. "Looks great" / "Not quite"
 after each job teach it what you like. fal.ai cloud upscaling is optional. See
 [`clearline/DESIGN.md`](clearline/DESIGN.md) and the Clearline part of [INSTALL.md](INSTALL.md).
 

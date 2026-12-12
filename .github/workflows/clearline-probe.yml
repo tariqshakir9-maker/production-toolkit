@@ -34,4 +34,4 @@ jobs:
       - run: pip install onnx onnxruntime-directml numpy
       - run: Get-CimInstance Win32_VideoController | Select-Object Name, AdapterRAM, DriverVersion | Format-List
         shell: pwsh
-      - run: python app/probe/device_probe.py natural
+      - run: python app/probe/device_probe.py

@@ -4,10 +4,15 @@ the app itself never runs it). Needs `pip install onnx onnxruntime numpy`.
 
     python app/probe/device_probe.py
 
-For every model it builds a few variants of the graph in memory (as shipped; explicit Conv settings;
-the lock's two averaging steps as AveragePool; the bare network without Clearline's lock) and runs each
-on the processor and on every graphics option the machine offers, with one fixed tile size, comparing
-the picture with the processor's.
+It runs each shipped model on the processor and on every graphics option the machine offers, with one
+fixed tile size, comparing the picture with the processor's. Name variants to try other forms of the
+graph, built in memory: `explicit` (every Conv spells out its settings), `pooled` (the lock's two
+averaging steps as AveragePool), `bare` (the network without Clearline's lock), or `all`.
+
+What it showed on 2026-12-12 (GitHub's virtual M1, 3 cores): Core ML refused a Conv without explicit
+pads; with them (how the files are built now) the whole model runs as one Core ML program, the picture
+equal to the processor's, about 0.19 megapixels a second against 0.03 to 0.07 on the plain processor.
+GitHub's Windows machines have no graphics card ("No devices detected"), so DirectML cannot be tried there.
 """
 from __future__ import annotations
 
@@ -146,7 +151,9 @@ def gpu_options() -> list[tuple[str, str, dict]]:
 def main() -> int:
     print(f"machine: {platform.platform()}, {platform.machine()}, {os.cpu_count()} cores, "
           f"onnxruntime {ort.__version__}, providers {ort.get_available_providers()}")
-    only = set(sys.argv[1:])
+    asked = set(sys.argv[1:])
+    wanted = set(VARIANTS) if "all" in asked else {"shipped"} | (asked & set(VARIANTS))
+    models = (asked & set(MODELS)) or set(MODELS)
     rng = np.random.default_rng(0)
     results = []
     shipped_ref = None
@@ -156,7 +163,7 @@ def main() -> int:
         yy, xx = np.mgrid[0:tile, 0:tile].astype(np.float32) / tile
         x = (0.25 * x + 0.75 * np.stack([yy, xx, (yy + xx) / 2])[None]).astype(np.float32)
         for vname, make in VARIANTS.items():
-            if only and vname not in only and model not in only:
+            if vname not in wanted or model not in models:
                 continue
             m = make(onnx.load(str(MODEL_DIR / file)))
             try:

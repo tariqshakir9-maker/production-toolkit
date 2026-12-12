@@ -43,6 +43,7 @@ function Screen($file) {
   $small.Save($file)
 }
 
+$script:Missing = ""
 # One run of the app: set the hooks, start it, wait for it to photograph itself and close.
 function Run($name, [hashtable]$set, [int]$ms) {
   if ($Only -and ($Only -split ',') -notcontains $name) { return }
@@ -71,6 +72,7 @@ function Run($name, [hashtable]$set, [int]$ms) {
   }
   "APP ${name}: $([int]((Get-Date) - $t0).TotalSeconds) s, exit code $($p.ExitCode)"
   Print $name $file
+  if (-not (Test-Path $file)) { $script:Missing += " $name" }
   if ($set.ContainsKey("CLEARLINE_GUI_SPLASH_SHOT")) { Print "SPLASH" $set["CLEARLINE_GUI_SPLASH_SHOT"] }
   $o = Get-Content $out -ErrorAction SilentlyContinue; if ($o) { "--- what it printed"; $o | Select-Object -Last 25 }
   $e = Get-Content $err -ErrorAction SilentlyContinue; if ($e) { "--- errors"; $e | Select-Object -Last 25 }
@@ -87,12 +89,21 @@ if ($Clip) {
 } else {
   "NO TEST CLIP: skipping THINK and WORKING"
 }
-Run "RESULTS" @{ CLEARLINE_GUI_STATE = "results" } 6000
-Run "NOTQUITE" @{ CLEARLINE_GUI_STATE = "results"; CLEARLINE_GUI_DIALOG = "notquite" } 7000
+if ($Clip) {   # the finished card of the clip that was read, so the pictures agree with each other
+  Run "RESULTS" @{ CLEARLINE_GUI_FILE = $Clip; CLEARLINE_GUI_STATE = "results" } 25000
+  Run "NOTQUITE" @{ CLEARLINE_GUI_FILE = $Clip; CLEARLINE_GUI_STATE = "results"; CLEARLINE_GUI_DIALOG = "notquite" } 26000
+} else {
+  Run "RESULTS" @{ CLEARLINE_GUI_STATE = "results" } 6000
+  Run "NOTQUITE" @{ CLEARLINE_GUI_STATE = "results"; CLEARLINE_GUI_DIALOG = "notquite" } 7000
+}
 Run "TOAST" @{ CLEARLINE_GUI_TOAST = "1" } 5000
 Run "HISTORY" @{ CLEARLINE_GUI_PAGE = "results" } 5000
 Run "SETTINGS" @{ CLEARLINE_GUI_PAGE = "settings" } 5000
 "--- what the app wrote in its settings folder"
 Get-ChildItem -Recurse $home_ -ErrorAction SilentlyContinue | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 200
 Get-Content (Join-Path $home_ "last_error.txt") -ErrorAction SilentlyContinue
+if ($script:Missing) {   # an app that cannot show and photograph its window is a broken app, whatever else passed
+  "NO PICTURE OF THE WINDOW IN:$($script:Missing)"
+  exit 1
+}
 exit 0

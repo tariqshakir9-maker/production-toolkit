@@ -40,7 +40,7 @@ run() {  # run NAME MS [VAR=value ...] : one run of the app with these hooks
     "$BIN" > "app_$name.txt" 2>&1 &
   local pid=$! t0=$SECONDS
   sleep $(( ms / 1000 > 3 ? ms / 1000 - 2 : 2 ))
-  window "MAC$name" || { screencapture -x "full_$name.png"; show "MAC${name}SCREEN" "full_$name.png"; }
+  window "MAC$name" || { MISSING="$MISSING $name"; screencapture -x "full_$name.png"; show "MAC${name}SCREEN" "full_$name.png"; }
   for _ in $(seq 1 90); do kill -0 $pid 2>/dev/null || break; sleep 1; done
   kill $pid 2>/dev/null; sleep 1; pkill -x Clearline 2>/dev/null
   echo "APP $name: $((SECONDS - t0)) s"
@@ -51,7 +51,8 @@ run() {  # run NAME MS [VAR=value ...] : one run of the app with these hooks
 # the very first start: the opening card, then the window
 "$BIN" > app_first.txt 2>&1 &
 sleep 2.5; screencapture -x full_opening.png; show MACOPENING full_opening.png
-sleep 8; window MACFIRST || { screencapture -x full_first.png; show MACFIRSTSCREEN full_first.png; }
+MISSING=""
+sleep 8; window MACFIRST || { MISSING="$MISSING FIRST"; screencapture -x full_first.png; show MACFIRSTSCREEN full_first.png; }
 pkill -x Clearline; sleep 3
 echo "FIRST START OUTPUT:"; tail -20 app_first.txt
 
@@ -62,10 +63,19 @@ if [ -n "$CLIP" ]; then
   run WORKING 40000 CLEARLINE_GUI_DEMO="$CLIP"
   run RUNNING 25000 CLEARLINE_GUI_FILE="$CLIP" CLEARLINE_GUI_STATE=running
 fi
-run RESULTS 7000 CLEARLINE_GUI_STATE=results
-run NOTQUITE 8000 CLEARLINE_GUI_STATE=results CLEARLINE_GUI_DIALOG=notquite
+if [ -n "$CLIP" ]; then   # the finished card of the clip that was read, so the pictures agree with each other
+  run RESULTS 25000 CLEARLINE_GUI_FILE="$CLIP" CLEARLINE_GUI_STATE=results
+  run NOTQUITE 26000 CLEARLINE_GUI_FILE="$CLIP" CLEARLINE_GUI_STATE=results CLEARLINE_GUI_DIALOG=notquite
+else
+  run RESULTS 7000 CLEARLINE_GUI_STATE=results
+  run NOTQUITE 8000 CLEARLINE_GUI_STATE=results CLEARLINE_GUI_DIALOG=notquite
+fi
 run TOAST 6000 CLEARLINE_GUI_TOAST=1
 run HISTORY 6000 CLEARLINE_GUI_PAGE=results
 run SETTINGS 6000 CLEARLINE_GUI_PAGE=settings
 cat "$SHOTS_HOME/last_error.txt" 2>/dev/null || true
+if [ -n "$MISSING" ]; then   # an app whose window does not open is a broken app, whatever else passed
+  echo "NO WINDOW IN:$MISSING"
+  exit 1
+fi
 exit 0

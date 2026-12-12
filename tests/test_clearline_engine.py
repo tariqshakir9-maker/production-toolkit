@@ -219,6 +219,54 @@ def ramp16(w=640, h=64, lo=0.0, hi=1.0):
     return x.astype(np.uint16)
 
 
+class _PretendCard:
+    """Stands in for a graphics card: the processor's own picture (shifted by `shift`), instant when warm."""
+
+    def __init__(self, real, provider: str, shift: float):
+        self.real, self.provider, self.shift, self.warm = real, provider, shift, {}
+
+    def get_providers(self):
+        return [self.provider, "CPUExecutionProvider"]
+
+    def run(self, names, feed):
+        key = feed["image"].shape
+        if key not in self.warm:
+            self.warm[key] = self.real.run(names, feed)[0] + np.float32(self.shift)
+        return [self.warm[key]]
+
+
+@pytest.mark.parametrize("shift, used", [(0.0, True), (0.0008, True), (0.05, False), (float("nan"), False)])
+def test_a_graphics_card_is_used_only_if_its_picture_is_the_processors(monkeypatch, shift, used):
+    """Clearline cannot be tried on every graphics card, so it compares one tile with the processor's."""
+    import onnxruntime as ort
+    card = "DmlExecutionProvider"
+    monkeypatch.setattr(ort, "get_available_providers", lambda: [card, "CPUExecutionProvider"])
+    monkeypatch.setattr(engine.Upscaler, "_gpu_session",
+                        lambda self, provider, tile, way=None: _PretendCard(self.session, provider, shift))
+    up = engine.Upscaler("natural", providers=[card])
+    assert up.on_gpu is used, up.notes
+    if not used:
+        assert up.provider == "processor" and any("not the processor's" in n for n in up.notes)
+        out = up.upscale(np.full((40, 40, 3), 128, np.uint8))      # and the job still runs, on the processor
+        assert out.shape == (80, 80, 3) and abs(int(out.mean()) - 128) <= 1
+
+
+def test_an_apple_chip_is_tried_in_gentler_ways_until_one_gives_the_right_picture(monkeypatch):
+    import onnxruntime as ort
+    chip = "CoreMLExecutionProvider"
+    asked = []
+
+    def pretend(self, provider, tile, way=None):
+        asked.append(way)
+        if way == "ALL":
+            raise RuntimeError("could not compile")
+        return _PretendCard(self.session, provider, 0.05 if way == "CPUAndGPU" else 0.0)
+    monkeypatch.setattr(ort, "get_available_providers", lambda: [chip, "CPUExecutionProvider"])
+    monkeypatch.setattr(engine.Upscaler, "_gpu_session", pretend)
+    up = engine.Upscaler("natural", providers=[chip])
+    assert asked == ["ALL", "CPUAndGPU", "CPUOnly"] and up.on_gpu and up.provider == "Apple chip (Core ML)", up.notes
+
+
 @pytest.mark.parametrize("plan", [Plan(grain=1), Plan(deband=True), Plan(grain=2, deband=True), Plan()])
 def test_finishing_keeps_levels(plan):
     """Size, banding fix and grain must not shift brightness or colour (a wrong range would lift the blacks)."""

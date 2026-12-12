@@ -1,5 +1,5 @@
 
-Qualcomm AI Hub Workbenchaihub-2026.11.20.0:çò¯
+Qualcomm AI Hub Workbenchaihub-2026.11.20.0:¶ó¯
 ´
 image
 model.body.0.weight
@@ -1156,23 +1156,27 @@ asymmetric *
     return self.model(image)
   File "/home/ubuntu/actions-runner/_work/ai-hub-models-internal/ai-hub-models-internal/build/ci-envs/qaihm-build/lib/python3.12/site-packages/qai_hub_models/extern/basicsr/archs/srvgg_arch.py", line 82, in forward
     out += base
-n
+•
 net_out
 lock_shrink_w
-lock_smalllock_shrink"Conv*
+lock_smalllock_shrink"Conv*
+	dilations@@ *
 group *
-kernel_shape@@ *
+kernel_shape@@ *
+pads@ @ @ @  *
 strides@@ 
 -
 image
 
 lock_small	lock_difflock_sub"Sub
-n
+”
 	lock_diff
-lock_soft_w	lock_softlock_soften"Conv*
+lock_soft_w	lock_softlock_soften"Conv*
+	dilations@@ *
 group *
 kernel_shape@@ *
-pads@@@@ 
+pads@@@@ *
+strides@@ 
 }
 	lock_soft
  

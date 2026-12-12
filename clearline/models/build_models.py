@@ -94,10 +94,11 @@ def lock(m: onnx.ModelProto, scale: int, soften: int) -> onnx.ModelProto:
                           numpy_helper.from_array(np.array([1, 1, scale, scale], np.float32), "lock_scales")])
     g.node.extend([
         helper.make_node("Conv", ["net_out", "lock_shrink_w"], ["lock_small"], group=3,
-                         kernel_shape=[scale, scale], strides=[scale, scale], name="lock_shrink"),
+                         kernel_shape=[scale, scale], strides=[scale, scale], pads=[0, 0, 0, 0], dilations=[1, 1],
+                         name="lock_shrink"),
         helper.make_node("Sub", ["image", "lock_small"], ["lock_diff"], name="lock_sub"),
         helper.make_node("Conv", ["lock_diff", "lock_soft_w"], ["lock_soft"], group=3, kernel_shape=[k, k],
-                         pads=[soften] * 4, name="lock_soften"),
+                         strides=[1, 1], pads=[soften] * 4, dilations=[1, 1], name="lock_soften"),
         helper.make_node("Resize", ["lock_soft", "", "lock_scales"], ["lock_up"], mode="linear",
                          coordinate_transformation_mode="half_pixel", name="lock_enlarge"),
         helper.make_node("Add", ["net_out", "lock_up"], ["locked"], name="lock_add"),
@@ -107,6 +108,15 @@ def lock(m: onnx.ModelProto, scale: int, soften: int) -> onnx.ModelProto:
         helper.make_node("Mul", ["mix_detail", "strength"], ["mix_scaled"], name="mix_mul"),
         helper.make_node("Add", ["plain", "mix_scaled"], ["upscaled"], name="mix_add"),
     ])
+    # Apple's Core ML refuses a Conv that leaves its pads, strides, dilations or group unsaid ("Required
+    # param 'pad' is missing", seen on a real Mac 2026-12-12; the processor then did the work, several times
+    # slower). So every Conv in the file says all four.
+    for node in g.node:
+        if node.op_type == "Conv":
+            said = {a.name for a in node.attribute}
+            for name, value in (("pads", [0, 0, 0, 0]), ("strides", [1, 1]), ("dilations", [1, 1]), ("group", 1)):
+                if name not in said:
+                    node.attribute.append(helper.make_attribute(name, value))
     del g.input[:], g.output[:], g.value_info[:]
     g.input.append(helper.make_tensor_value_info("image", TensorProto.FLOAT, [1, 3, "h", "w"]))
     g.input.append(helper.make_tensor_value_info("strength", TensorProto.FLOAT, [1]))

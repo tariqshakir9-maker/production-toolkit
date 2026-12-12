@@ -40,6 +40,24 @@ tags or create releases, so give riq the prefilled link
 `https://github.com/tariqshakir9-maker/production-toolkit/releases/new?tag=vX.Y.Z&target=main&title=Scriptline+vX.Y.Z`
 (one click on Publish release); the installer appears on it about 10 minutes later.
 
+**Clearline (the sister app: upscale and restore footage to 4K)**: a separate app in this repository
+(`clearline/`, entry `app/clearline.py`), sharing Scriptline's drawing code (`toolkit/art.py`, `brand.py`,
+`chrome.py`) and its rules (own title bar and pop-ups, never `messagebox`, riq sees pictures before
+anything ships). Read `clearline/DESIGN.md` before changing it: it explains how the picture is made
+(two shipped models with the colours locked to the source, 16 bits from end to end, the route, the
+colour tags) and the thinking tool (`brain.py`: the read, the plan, what it learns). A push to a
+`claude/` branch that touches `clearline/**` or `app/clearline*` runs `clearline-windows` and
+`clearline-mac`: each builds the app, self-tests it on a test clip (the log says which device ran the
+model and how fast), prints pictures of the window (`CLEARLINE_<NAME>_PNG_BASE64_START/END`) and makes
+`Clearline-Setup.exe` / `Clearline-Mac.dmg`. A build whose window does not open fails. GitHub's Windows
+machines have no graphics card, so DirectML is never exercised there: the app itself checks a graphics
+device's picture against the processor's before using it (`Upscaler._try_gpu`). To try the models on a
+real Mac's Core ML in about 5 minutes without a build, change `app/probe/device_probe.py` (the
+`clearline-probe` workflow). The model files are made by `clearline/models/build_models.py`; keep
+`LICENSES.txt` and the credits on the Settings page in step with them. To release, give riq
+`https://github.com/tariqshakir9-maker/production-toolkit/releases/new?tag=clearline-vX.Y.Z&target=main&title=Clearline+vX.Y.Z`
+(the workflows attach both files and put Scriptline's newest release back as the repository's "latest").
+
 **Subtitles from a video** (the main job)
 1. `python -m toolkit subs-from-video input/<video> -l <lang> -o output/<job>` (add
    `--sdh` for the deaf and hard of hearing version, `--kids` for children's content).

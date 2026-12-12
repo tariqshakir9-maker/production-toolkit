@@ -167,7 +167,14 @@ It works on the computer itself, for free, with no account. A graphics card (Win
 Apple chip (Mac) makes it much faster; it picks the fastest by itself. An optional cloud engine
 (fal.ai, paid per clip) can be connected under **Settings**; Clearline shows the price first.
 
-Clearline's own files (settings, what it has learned, the optional extra-detail model) are in
+What to expect: colours and brightness stay exactly as in the source (the AI adds detail, it does
+not regrade), the picture is worked on at 16 bits, and the sound is kept. A clip that has to grow
+four times or more (for example 480p to 4K) comes out clean and natural, but not as crisp as
+footage shot in 4K: no upscaler can invent detail that was never there. The two AI models inside
+are 2xNomosUni span multijpg by Philip Hofmann (CC BY 4.0) and Real-ESRGAN general x4v3 (BSD-3);
+their licences are in the app's `clearline/models/LICENSES.txt`.
+
+Clearline's own files (settings and what it has learned) are in
 `%APPDATA%\Clearline` on Windows and `~/Library/Application Support/Clearline` on a Mac. If
 something goes wrong, the window says what happened and the details are in `last_error.txt` in
 that folder: send that file to Claude. To remove Clearline on Windows: **Settings > Apps >

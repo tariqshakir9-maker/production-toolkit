@@ -22,7 +22,16 @@ if not getattr(sys, "frozen", False):   # (never in the packaged app: its own fo
     sys.path[:] = [p for p in sys.path if os.path.abspath(p or os.getcwd()) != _here]
     sys.path.insert(0, os.path.dirname(_here))
 
-from clearline import gui  # noqa: E402
+try:
+    from clearline import gui  # noqa: E402
+except BaseException:
+    if len(sys.argv) >= 5 and sys.argv[1] == "--selftest":
+        # the build check must end with a reason in its log, never with a pop-up nobody is there to close
+        import traceback
+        with open(sys.argv[4], "w", encoding="utf-8") as _log:
+            _log.write("The app could not start:\n" + traceback.format_exc() + "\nSELFTEST FAILED\n")
+        sys.exit(1)
+    raise
 
 
 def think(path: str) -> int:

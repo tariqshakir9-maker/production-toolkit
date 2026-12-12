@@ -382,14 +382,15 @@ class Upscaler:
         self.cpu_tile: int = spec["cpu_tile"]
         self.notes: list[str] = [f"devices offered: {', '.join(avail)}"]   # how the device was chosen (for the logs)
         t = self.TIMING_TILE
-        x = np.random.default_rng(0).random((1, 3, t, t), dtype=np.float32)
-        self._cpu_time = self._time(self.session, x)
+        self._test = self._test_picture(max(t, self.gpu_tile))
+        self._cpu_time, self._cpu_out = self._time(self.session, np.ascontiguousarray(self._test[:, :, :t, :t]))
         self.speed = t * t / 1e6 / max(self._cpu_time, 1e-6)
         self.notes.append(f"processor: {self._cpu_time * 1000:.0f} ms a {t}x{t} tile "
                           f"({self.speed:.2f} megapixels a second)")
         for gpu in wanted:
             if gpu in avail and self._try_gpu(gpu):
                 break
+        self._test = self._cpu_out = None                  # only needed for the comparison above
 
     # -- sessions
     def _session(self, provider: str, tile: int | None = None, options: dict | None = None):
@@ -407,10 +408,14 @@ class Upscaler:
             so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
         return ort.InferenceSession(self.path, so, providers=[(provider, options or {}), CPU])
 
-    def _gpu_session(self, provider: str, tile: int):
+    # Apple chips: every part first, then without the Neural Engine, then Apple's own maths on the processor
+    # (measured on a real Mac, even that last one runs the model several times faster than the plain processor)
+    COREML_WAYS = ("ALL", "CPUAndGPU", "CPUOnly")
+
+    def _gpu_session(self, provider: str, tile: int, way: str | None = None):
         if provider != "CoreMLExecutionProvider":
             return self._session(provider, tile)
-        full = {"MLComputeUnits": "ALL", "ModelFormat": "MLProgram", "RequireStaticInputShapes": "1"}
+        full = {"MLComputeUnits": way or "ALL", "ModelFormat": "MLProgram", "RequireStaticInputShapes": "1"}
         try:  # keep Apple's prepared copy of the model, so only the first start waits for it
             from .home import app_home
             cache = app_home() / "cache" / "coreml"
@@ -418,40 +423,65 @@ class Upscaler:
             return self._session(provider, tile, {**full, "ModelCacheDirectory": str(cache)})
         except Exception:
             pass
-        try:
-            return self._session(provider, tile, full)
-        except Exception:
-            return self._session(provider, tile, {"MLComputeUnits": "ALL", "ModelFormat": "MLProgram"})
+        return self._session(provider, tile, full)
+
+    # a graphics device must give the processor's picture: at most this far off, in 8-bit levels
+    MAX_MEAN_ERROR = 0.35
+    MAX_WORST_ERROR = 6.0
+    CHECK_MARGIN = 48          # source pixels next to the timing tile's far edges left out (as far as the model reaches)
+
+    @staticmethod
+    def _test_picture(t: int) -> np.ndarray:
+        """A smooth picture with some texture (pure noise would hide small errors in flat colour)."""
+        yy, xx = np.mgrid[0:t, 0:t].astype(np.float32) / t
+        ramp = np.stack([yy, xx, (yy + xx) / 2])[None]
+        return (0.75 * ramp + 0.25 * np.random.default_rng(0).random((1, 3, t, t), dtype=np.float32)).astype(np.float32)
 
     def _try_gpu(self, provider: str) -> bool:
-        """Use the graphics provider only if it works and beats the processor on a warm tile."""
+        """Use the graphics provider only if it works, gives the same picture as the processor and beats it
+        on a warm tile. (Clearline cannot be tried on every graphics card there is, so it checks for itself.)
+
+        The processor has already made the top left corner of the same test picture when it was timed; away
+        from that corner's far edges the two pictures must agree, so the check costs the processor nothing more."""
         t = self.gpu_tile
-        x = np.random.default_rng(0).random((1, 3, t, t), dtype=np.float32)
-        try:
-            gpu = self._gpu_session(provider, t)
-            if provider not in gpu.get_providers():
-                self.notes.append(f"{provider}: not usable on this computer")
-                return False
-            gpu_time = self._time(gpu, x)
-        except Exception as e:  # noqa: BLE001 (any driver trouble means: use the processor)
-            self.notes.append(f"{provider}: failed ({type(e).__name__}: {str(e)[:200]})")
-            return False
+        x = np.ascontiguousarray(self._test[:, :, :t, :t])
+        k = (self.TIMING_TILE - self.CHECK_MARGIN) * self.scale
+        want = self._cpu_out[:, :, :k, :k].astype(np.float64)
         cpu_time = self._cpu_time * (t / self.TIMING_TILE) ** 2      # the processor's time grows with the area
-        speed = t * t / 1e6 / max(gpu_time, 1e-6)
-        self.notes.append(f"{provider}: {gpu_time * 1000:.0f} ms a {t}x{t} tile ({speed:.2f} megapixels a second), "
-                          f"processor about {cpu_time * 1000:.0f} ms")
-        if gpu_time < cpu_time * 0.9:
-            self.session, self.provider_id, self.speed = gpu, provider, speed
-            return True
+        for way in (self.COREML_WAYS if provider == "CoreMLExecutionProvider" else (None,)):
+            name = provider + (f" ({way})" if way else "")
+            try:
+                gpu = self._gpu_session(provider, t, way)
+                if provider not in gpu.get_providers():
+                    self.notes.append(f"{provider}: not usable on this computer")
+                    return False
+                gpu_time, out = self._time(gpu, x)
+            except Exception as e:  # noqa: BLE001 (any driver trouble means: try the next way, or the processor)
+                self.notes.append(f"{name}: failed ({type(e).__name__}: {str(e)[:200]})")
+                continue
+            speed = t * t / 1e6 / max(gpu_time, 1e-6)
+            off = np.abs(out[:, :, :k, :k].astype(np.float64) - want) * 255
+            mean, worst = (float(off.mean()), float(off.max())) if np.isfinite(out).all() else (float("inf"),) * 2
+            self.notes.append(f"{name}: {gpu_time * 1000:.0f} ms a {t}x{t} tile ({speed:.2f} megapixels a second), "
+                              f"processor about {cpu_time * 1000:.0f} ms; picture differs by {mean:.3f} levels on "
+                              f"average, {worst:.2f} at most")
+            if mean > self.MAX_MEAN_ERROR or worst > self.MAX_WORST_ERROR:
+                self.notes.append(f"{name}: not used, its picture is not the processor's")
+                continue
+            if gpu_time < cpu_time * 0.9:
+                self.session, self.provider_id, self.speed = gpu, provider, speed
+                return True
+            self.notes.append(f"{name}: not used, the processor is as fast")
         return False
 
     @staticmethod
-    def _time(session, x) -> float:
+    def _time(session, x) -> tuple[float, np.ndarray]:
+        """(seconds for a warm run, its picture)."""
         feed = {"image": x, "strength": np.ones(1, np.float32)}
         session.run(None, feed)
         t0 = time.perf_counter()
-        session.run(None, feed)
-        return time.perf_counter() - t0
+        out = session.run(None, feed)[0]
+        return time.perf_counter() - t0, out
 
     @property
     def provider(self) -> str:

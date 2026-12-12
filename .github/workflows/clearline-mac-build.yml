@@ -68,6 +68,9 @@ jobs:
           --exclude-module huggingface_hub --exclude-module screenplain --exclude-module pypdf --exclude-module openpyxl
           --exclude-module pysubs2 --exclude-module torch --exclude-module matplotlib --exclude-module pandas
           --exclude-module scipy --exclude-module IPython --exclude-module pytest
+      - name: Each package inside the app keeps its own shared libraries
+        # Pillow and PyAV both bring a libharfbuzz; mixed up, the window cannot draw its lettering and never opens.
+        run: python app/clearline_mac/own_libs.py dist/Clearline.app
       - name: Version on the app, and seal it
         run: |
           P=dist/Clearline.app/Contents/Info.plist
@@ -91,6 +94,7 @@ jobs:
           find dist/Clearline.app -type f \( -name "*.dylib" -o -name "*.so" \) -print0 | xargs -0 -n 50 otool -l 2>/dev/null \
             | awk '/^dist/{f=$1} /minos/{print $2, f}' | sort -t. -k1,1n -k2,2n | tail -3
       - name: Self-test the built app on a test clip
+        id: selftest
         continue-on-error: ${{ github.ref_type != 'tag' }}   # on a branch, go on and show every problem in one go
         timeout-minutes: 45
         run: |
@@ -103,10 +107,11 @@ jobs:
           find selftest_out -type f -exec ls -la {} + || true
           cat "selftest_out/Clearline report.txt" 2>/dev/null || true
           echo "--- SPEED AND DEVICE (from the self-test log)"
-          grep -i -E "Probe|Think|Output|Upscaling|provider|device|core ?ml|processor|apple chip|speed|megapixel|SELFTEST" selftest_log.txt || true
+          grep -i -E "Look|Probe|Think|Output|Upscaling|provider|device|core ?ml|processor|apple chip|speed|megapixel|SELFTEST" selftest_log.txt || true
           echo "EXIT CODE: $code"
           exit $code
       - name: Pictures of the app
+        id: pictures
         continue-on-error: ${{ github.ref_type != 'tag' }}
         timeout-minutes: 25
         run: bash app/clearline_mac/shots.sh dist/Clearline.app tears_of_steel_lab.mp4
@@ -126,10 +131,12 @@ jobs:
           fi
           ls -la dist/Clearline-Mac.dmg
       - name: Open the disk image as a person would, and run the app from it
+        id: diskimage
         continue-on-error: ${{ github.ref_type != 'tag' }}
         timeout-minutes: 45
         run: bash app/clearline_mac/dmg_check.sh dist/Clearline-Mac.dmg tears_of_steel_lab.mp4
       - name: Run Clearline's tests
+        id: tests
         # After the pictures, like Scriptline's Mac build: a test's little web server can make macOS ask a question on screen.
         continue-on-error: ${{ github.ref_type != 'tag' }}
         run: PATH="$PWD/ffmpeg_bin:$PATH" python -m pytest -q tests/test_clearline_*.py
@@ -142,6 +149,13 @@ jobs:
             shots/*.png
             selftest_log.txt
             selftest_out/**/*.txt
+      - name: A check that failed fails the build
+        # On a branch the checks above carry on after a failure, to show every problem in one go; say so at the end.
+        if: always()
+        run: |
+          echo "self-test: ${{ steps.selftest.outcome }}, pictures: ${{ steps.pictures.outcome }}, disk image: ${{ steps.diskimage.outcome }}, tests: ${{ steps.tests.outcome }}"
+          [ "${{ steps.selftest.outcome }}" = success ] && [ "${{ steps.pictures.outcome }}" = success ] \
+            && [ "${{ steps.diskimage.outcome }}" = success ] && [ "${{ steps.tests.outcome }}" = success ]
       - name: Publish release
         if: github.ref_type == 'tag'
         env:

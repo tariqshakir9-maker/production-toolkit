@@ -128,6 +128,34 @@ def test_analyze_clips(tmp_path):
     assert a["clean"]["media"]["width"] == 320
 
 
+def test_analyze_reads_how_hard_the_encoder_squeezed(tmp_path):
+    """H.264 smooths its own block edges, so no grid shows; the encoder's own figure says how hard it squeezed."""
+    src = "testsrc2=s=320x240:r=25:d=2"
+    for name, crf in (("fine", "12"), ("squeezed", "44")):
+        ffmpeg("-f", "lavfi", "-i", src, "-c:v", "libx264", "-preset", "medium", "-crf", crf, "-pix_fmt", "yuv420p",
+               str(tmp_path / f"{name}.mp4"))
+    fine, squeezed = (brain.analyze(tmp_path / f"{n}.mp4") for n in ("fine", "squeezed"))
+    assert fine["raw"]["encoder_qp"] < 24 < 36 < squeezed["raw"]["encoder_qp"]
+    assert fine["blockiness"] < 0.5 and squeezed["blockiness"] > 0.9   # (the test pattern has a grid of its own)
+    assert squeezed["flicker"] < 0.3                       # its shimmer is compression, not flicker
+    assert any("compressed" in n.lower() for n in squeezed["notes"])
+    plan = brain.suggest(squeezed, Memory())["plan"]
+    assert plan.deblock and plan.denoise == 0 and not plan.deflicker   # compression is not noise: nothing is blurred
+    Image.fromarray(u8(scene())).save(tmp_path / "p.png")  # a format that tells nothing: no figure, no harm
+    assert brain.analyze(tmp_path / "p.png")["raw"]["encoder_qp"] is None
+
+
+def test_analyze_sees_banding_in_a_sky(tmp_path):
+    y, x = np.mgrid[0:240, 0:480].astype(np.float32)
+    sky = 40 + 50 * y / 240 + 12 * x / 480                  # a slow slope
+    for name, img in (("banded", np.floor(sky / 2) * 2), ("smooth", sky + RNG.uniform(-0.5, 0.5, sky.shape))):
+        Image.fromarray(u8(img)).save(tmp_path / f"{name}.png")
+    banded, smooth = (brain.analyze(tmp_path / f"{n}.png") for n in ("banded", "smooth"))
+    assert banded["banding"] >= 0.4 and smooth["banding"] < 0.15
+    assert any("banding" in n.lower() for n in banded["notes"])
+    assert brain.suggest(banded, Memory())["plan"].deband and not brain.suggest(smooth, Memory())["plan"].deband
+
+
 def test_analyze_picture_and_jpeg_blocks(tmp_path):
     noisy = scene(480, 640) + RNG.normal(0, 3, (480, 640))
     Image.fromarray(u8(noisy)).convert("RGB").save(tmp_path / "good.jpg", quality=95)

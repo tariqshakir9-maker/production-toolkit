@@ -22,6 +22,7 @@ import json
 import math
 import os
 import shutil
+import struct
 import time
 from pathlib import Path
 
@@ -54,8 +55,31 @@ GENERATOR_WORDS = (b"OpenAI", b"Sora", b"Veo", b"Google AI", b"Runway", b"Kling"
 
 # ================================================================ measuring
 
-def _sample(path: str, media: Media, bursts: int = 4, run: int = 5) -> list[list[np.ndarray]]:
-    """Grey frames (full resolution) in `bursts` short runs of `run` neighbouring frames spread over the clip."""
+def _frame_qp(frame) -> float | None:
+    """How hard the encoder squeezed this frame: its quantiser, on H.264's scale of 0 (untouched) to 51
+    (wrecked). H.264 and VP9 decoders hand it over with each frame; other formats give None."""
+    try:
+        from av.sidedata.sidedata import Type
+        sd = frame.side_data.get(Type.VIDEO_ENC_PARAMS)
+        if sd is None:
+            return None
+        b = bytes(sd)
+        # AVVideoEncParams: blocks, where they start, their size, the codec, the frame's quantiser
+        blocks, start, size, codec, qp = struct.unpack_from("<I4xQQii", b, 0)
+        if codec not in (0, 1):                      # 0 = VP9, 1 = H.264
+            return None
+        if blocks and size >= 20 and start + blocks * size <= len(b):   # each block adds its own change
+            delta = np.frombuffer(b, "<i4", count=blocks * (size // 4), offset=start).reshape(blocks, size // 4)[:, 4]
+            qp += float(delta.mean())
+        return float(qp) * (51 / 255 if codec == 0 else 1.0)
+    except Exception:
+        return None
+
+
+def _sample(path: str, media: Media, bursts: int = 4, run: int = 5,
+            qps: list | None = None) -> list[list[np.ndarray]]:
+    """Grey frames (full resolution) in `bursts` short runs of `run` neighbouring frames spread over the clip.
+    `qps` collects the encoder's quantiser of each frame taken, where the format tells (see _frame_qp)."""
     if media.kind == "image":
         from PIL import Image, ImageOps
         with Image.open(path) as im:
@@ -68,13 +92,24 @@ def _sample(path: str, media: Media, bursts: int = 4, run: int = 5) -> list[list
     starts = [min(max(0, s), total - run) for s in starts]
     wanted = {s + k: n for n, s in enumerate(starts) for k in range(run)}
     out: list[list[np.ndarray]] = [[] for _ in starts]
+    def take(frame, n: int) -> None:
+        out[n].append(frame.to_ndarray(format="gray"))
+        q = _frame_qp(frame) if qps is not None else None
+        if q is not None:
+            qps.append(q)
+
     with av.open(path) as c:
         v = c.streams.video[0]
         v.thread_type = "AUTO"
+        if qps is not None:
+            try:
+                v.codec_context.options = {"export_side_data": "venc_params"}
+            except Exception:
+                pass
         if total <= 400:  # short clip: read straight through
             for i, frame in enumerate(c.decode(v)):
                 if i in wanted:
-                    out[wanted[i]].append(frame.to_ndarray(format="gray"))
+                    take(frame, wanted[i])
                 if i >= max(wanted):
                     break
         else:
@@ -88,7 +123,7 @@ def _sample(path: str, media: Media, bursts: int = 4, run: int = 5) -> list[list
                 for frame in c.decode(v):
                     if frame.time is not None and frame.time < t - 0.5 / rate:
                         continue
-                    out[n].append(frame.to_ndarray(format="gray"))
+                    take(frame, n)
                     if len(out[n]) >= run:
                         break
     return [b for b in out if b]
@@ -338,7 +373,8 @@ def analyze(path: str | Path, media: Media | None = None) -> dict:
     """Measure the clip or picture. Numbers are 0..1 (higher = more of it) unless stated."""
     path = str(path)
     media = media or probe(path)
-    runs = _sample(path, media)
+    qps: list[float] = []
+    runs = _sample(path, media, qps=qps)
     if not runs:
         raise RuntimeError("Could not read any frames from the clip.")
     singles = [r[min(1, len(r) - 1)] for r in runs] + [r[-1] for r in runs if len(r) >= 4]
@@ -351,12 +387,17 @@ def analyze(path: str | Path, media: Media | None = None) -> dict:
     comb = float(np.percentile(combs, 75))
     lum, det = flicker_scores(runs) if media.kind == "video" else (0.0, 0.0)
     dark = float(np.mean([(g[::4, ::4] <= 20).mean() for g in singles]))
+    # Compression shows as a block grid (MPEG-2, JPEG, old web video), or, where the format smooths its
+    # own block edges (H.264, VP9), in how hard the encoder says it squeezed: fine up to 26, wrecked by 38.
+    qp = float(np.median(qps)) if qps else None
+    squeeze = _clip01((qp - 26) / 12) if qp is not None else 0.0
     f = {
         "noise": _clip01((sig - 0.7) / 5.5),
-        "blockiness": _clip01((blk - 1.08) / 0.6),
-        "flicker": max(_clip01((lum - 0.2) / 2.0), 0.7 * _clip01((det - 0.03) / 0.15)),
+        "blockiness": max(_clip01((blk - 1.08) / 0.6), squeeze),
+        # detail that comes and goes between frames is flicker, unless hard compression explains it
+        "flicker": max(_clip01((lum - 0.2) / 2.0), 0.7 * _clip01((det - 0.03) / 0.15) * (1 - squeeze)),
         "sharpness": _clip01((shp - 0.45) / 0.45),
-        "banding": _clip01(band),
+        "banding": _clip01(band * 2.5),
         "interlaced": bool(media.kind == "video" and min(media.width, media.height) <= 1080 and comb > 2.2),
         "dark": _clip01(dark),
     }
@@ -365,6 +406,7 @@ def analyze(path: str | Path, media: Media | None = None) -> dict:
     f["camera"] = clues["camera"]
     f["raw"] = {"noise_sigma": round(sig, 2), "block_ratio": round(blk, 3), "sharp_ratio": round(shp, 3),
                 "comb_ratio": round(comb, 3), "flicker_pct": round(lum, 3), "shimmer": round(det, 3),
+                "encoder_qp": None if qp is None else round(qp, 1),
                 "frames_measured": sum(len(r) for r in runs)}
     f = {k: (round(v, 3) if isinstance(v, float) else v) for k, v in f.items()}
     f["ai_clues"] = ai_why
@@ -388,12 +430,14 @@ def _notes(media: Media, f: dict, clues: dict) -> list[str]:
         notes.append("Heavy noise or grain")
     elif f["noise"] >= 0.25:
         notes.append("Some noise, mostly visible in flat areas")
-    elif f["noise"] < 0.08:
+    elif f["noise"] < 0.08 and f["blockiness"] < 0.35:      # compression wipes noise away: no praise for that
         notes.append("Very clean picture, almost no noise")
-    if f["blockiness"] >= 0.35:
-        notes.append("Visible compression blocks")
+    if f["blockiness"] >= 0.7:
+        notes.append("Heavily compressed: blocks and smeared detail")
+    elif f["blockiness"] >= 0.35:
+        notes.append("Visible compression")
     elif f["blockiness"] >= 0.2:
-        notes.append("Slight compression blocking")
+        notes.append("Slight compression")
     if media.kind == "video":
         if f["flicker"] >= 0.3:
             notes.append("Brightness or detail flickers from frame to frame")
@@ -668,7 +712,7 @@ def _rules(media: Media, f: dict, plan: Plan, why: dict) -> None:
     elif f["noise"] >= 0.25:
         _set(plan, why, "denoise", 1, "Light noise clean-up: some grain in the flat areas and shadows")
     if f["blockiness"] >= 0.35:
-        _set(plan, why, "deblock", True, "Smooth the compression blocks first, so the AI does not sharpen them")
+        _set(plan, why, "deblock", True, "Smooth the compression damage first, so the AI does not sharpen it")
     if video and f["flicker"] >= 0.3:
         _set(plan, why, "deflicker", True, "Steady the flicker between frames")
     if video and f["interlaced"]:
@@ -772,8 +816,8 @@ def suggest(findings: dict, memory: Memory | None = None) -> dict:
     est = estimate(media, plan, memory)
     r = route(media, plan)
     if plan.engine != "cloud" and r.passes and r.need >= SECOND_PASS_FROM:
-        why["stretch"] = (f"Growing {r.need:.1f} times is a lot: it will be clean and natural, but not as crisp "
-                          "as footage shot in 4K. The cloud engine can invent more fine detail (Adjust)")
+        why["stretch"] = (f"Growing {r.need:.1f} times is a lot: clean and natural, but not as crisp as footage "
+                          "shot in 4K. The cloud engine can add more fine detail (Adjust)")
     order = ["deinterlace", "deflicker", "deblock", "denoise", "model", "quality", "ai_strength", "deband",
              "grain", "size", "deliver", "stretch"]
     reasons = list(dict.fromkeys(why[k] for k in order if k in why))
@@ -815,7 +859,7 @@ def summary(findings: dict, plan: Plan, est: float) -> str:
     if findings.get("noise", 0) >= 0.25:
         traits.append("noisy" if findings["noise"] < 0.55 else "heavy noise")
     if findings.get("blockiness", 0) >= 0.35:
-        traits.append("compression blocks")
+        traits.append("compressed" if findings["blockiness"] < 0.7 else "heavily compressed")
     if findings.get("banding", 0) >= 0.4:
         traits.append("colour banding")
     if findings.get("interlaced"):

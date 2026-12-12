@@ -105,7 +105,7 @@ jobs:
           ls dist/Clearline/_internal/onnxruntime/capi || true
           ls dist/Clearline/_internal/clearline/models dist/Clearline/_internal/clearline/lessons dist/Clearline/_internal/ffmpeg
       - name: Self-test the built app on a test clip
-        timeout-minutes: 45
+        timeout-minutes: 30
         shell: pwsh
         run: |
           $env:PATH = "$PWD\ffmpeg_bin;C:\Program Files\Git\usr\bin;$env:PATH"
@@ -113,14 +113,16 @@ jobs:
           # a bare PATH, as when the app is opened from the Start menu: it must use the ffmpeg inside itself
           $env:PATH = "C:\Windows\System32;C:\Windows"
           $env:CLEARLINE_HOME = "$PWD\selftest_home"
-          $p = Start-Process dist\Clearline\Clearline.exe -ArgumentList '--selftest', 'tears_of_steel_lab.mp4', 'selftest_out', 'selftest_log.txt' -Wait -PassThru
-          $code = $p.ExitCode
+          $p = Start-Process dist\Clearline\Clearline.exe -ArgumentList '--selftest', 'tears_of_steel_lab.mp4', 'selftest_out', 'selftest_log.txt' -PassThru
+          $null = $p.Handle   # keeps the exit code readable after the app has gone
+          # a windowed app that cannot start shows a pop-up and waits for a click: never wait for that here
+          if (-not $p.WaitForExit(20 * 60 * 1000)) { "THE APP DID NOT FINISH IN 20 MINUTES (stopped)"; Stop-Process -Id $p.Id -Force; $code = 99 } else { $code = $p.ExitCode }
           Remove-Item Env:CLEARLINE_HOME
           Get-Content selftest_log.txt -ErrorAction SilentlyContinue
           Get-ChildItem -Recurse selftest_out -ErrorAction SilentlyContinue | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 220
           Get-Content "selftest_out\Clearline report.txt" -ErrorAction SilentlyContinue
           "--- SPEED AND DEVICE (from the self-test log)"
-          Select-String -Path selftest_log.txt -Pattern "Probe|Think|Output|Upscaling|provider|device|DirectML|processor|graphics|speed|megapixel|SELFTEST" -ErrorAction SilentlyContinue | ForEach-Object { $_.Line }
+          Select-String -Path selftest_log.txt -Pattern "Look|Probe|Think|Output|Upscaling|provider|device|DirectML|processor|graphics|speed|megapixel|SELFTEST" -ErrorAction SilentlyContinue | ForEach-Object { $_.Line }
           "EXIT CODE: $code"
           if ($code -ne 0) { exit 1 }
       - name: Bigger screen
