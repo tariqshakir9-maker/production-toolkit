@@ -193,6 +193,28 @@ python -m toolkit shotlist   script.fountain -o output/storyboard --panels 3
 python -m pytest             # run the tests
 ```
 
+## Clearline (the sister app: upscale and restore footage to 4K)
+
+`clearline/` is a second desktop app in this repository, sharing Scriptline's look
+(`toolkit/art.py`, `brand.py`, `chrome.py`). Drop in AI-generated or old footage, or a still;
+it measures the clip on the computer itself (noise, compression blocks, flicker, softness, likely
+AI source), proposes a plan in plain English, then cleans it up and upscales it to 4K with an
+AI model run by ONNX Runtime (graphics card via DirectML on Windows, Core ML on a Mac), adds
+fine grain and delivers ProRes 422 HQ, H.264/H.265 or PNG/TIFF. "Looks great" / "Not quite"
+after each job teach it what you like. fal.ai cloud upscaling is optional. See
+[`clearline/DESIGN.md`](clearline/DESIGN.md) and the Clearline part of [INSTALL.md](INSTALL.md).
+
+- Windows: `.github/workflows/clearline-windows.yml` builds `Clearline-Setup.exe` (its own
+  picture-made installer, `app/clearline.iss` + `app/clearline_installer_art.py`), self-tests the
+  built app on a test clip and prints pictures of the window and installer into the log.
+- Mac: `.github/workflows/clearline-mac.yml` (retries while GitHub has no Mac free) runs
+  `clearline-mac-build.yml` and makes `Clearline-Mac.dmg`.
+- Quick look on real Windows without a full build: `clearline-preview.yml`.
+- Release: push (or publish on GitHub) a `clearline-vX.Y.Z` tag. Both files are attached to that
+  release, and Scriptline's newest `vX.Y.Z` release is kept as the repository's "latest", so
+  Scriptline's download links never change. Scriptline's `v*` tags never build Clearline, and
+  `clearline-v*` tags never build Scriptline.
+
 ## Built on
 [pysubs2](https://github.com/tkarabela/pysubs2) (subtitles),
 [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (speech to text),

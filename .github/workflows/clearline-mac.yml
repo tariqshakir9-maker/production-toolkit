@@ -1,0 +1,191 @@
+name: clearline-mac
+# Builds Clearline for Mac (the work is in clearline-mac-build.yml) and, on a clearline-vX.Y.Z tag,
+# attaches Clearline-Mac.dmg to that release (and keeps Scriptline's newest release as "latest").
+# GitHub has been short of Mac machines since November 2026: a job waits about 15 minutes and is then
+# cancelled without ever starting. So this workflow tries again by itself: after a try that never got
+# a machine it waits 10 minutes on a Linux machine and tries once more, up to 16 times. A try that did
+# run (passed or failed for a real reason) is not repeated. Scriptline's v* tags never start it.
+# (This file is generated: the tries below are all alike.)
+on:
+  workflow_dispatch:
+  push:
+    tags: ["clearline-v*"]
+    branches: ["claude/**"]
+    paths:
+      - "clearline/**"
+      - "app/clearline*"
+      - "app/clearline_mac/**"
+      - "toolkit/art.py"
+      - "toolkit/brand.py"
+      - ".github/workflows/clearline-mac.yml"
+      - ".github/workflows/clearline-mac-build.yml"
+permissions:
+  contents: write
+jobs:
+  try1:
+    uses: ./.github/workflows/clearline-mac-build.yml
+  wait1:
+    needs: try1
+    if: ${{ always() && needs.try1.result != 'success' && needs.try1.result != 'skipped' && needs.try1.outputs.started != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: echo "Try 1 never got a Mac machine. Waiting 10 minutes before try 2." && sleep 600
+  try2:
+    needs: wait1
+    if: ${{ always() && needs.wait1.result == 'success' }}
+    uses: ./.github/workflows/clearline-mac-build.yml
+  wait2:
+    needs: try2
+    if: ${{ always() && needs.try2.result != 'success' && needs.try2.result != 'skipped' && needs.try2.outputs.started != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: echo "Try 2 never got a Mac machine. Waiting 10 minutes before try 3." && sleep 600
+  try3:
+    needs: wait2
+    if: ${{ always() && needs.wait2.result == 'success' }}
+    uses: ./.github/workflows/clearline-mac-build.yml
+  wait3:
+    needs: try3
+    if: ${{ always() && needs.try3.result != 'success' && needs.try3.result != 'skipped' && needs.try3.outputs.started != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: echo "Try 3 never got a Mac machine. Waiting 10 minutes before try 4." && sleep 600
+  try4:
+    needs: wait3
+    if: ${{ always() && needs.wait3.result == 'success' }}
+    uses: ./.github/workflows/clearline-mac-build.yml
+  wait4:
+    needs: try4
+    if: ${{ always() && needs.try4.result != 'success' && needs.try4.result != 'skipped' && needs.try4.outputs.started != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: echo "Try 4 never got a Mac machine. Waiting 10 minutes before try 5." && sleep 600
+  try5:
+    needs: wait4
+    if: ${{ always() && needs.wait4.result == 'success' }}
+    uses: ./.github/workflows/clearline-mac-build.yml
+  wait5:
+    needs: try5
+    if: ${{ always() && needs.try5.result != 'success' && needs.try5.result != 'skipped' && needs.try5.outputs.started != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: echo "Try 5 never got a Mac machine. Waiting 10 minutes before try 6." && sleep 600
+  try6:
+    needs: wait5
+    if: ${{ always() && needs.wait5.result == 'success' }}
+    uses: ./.github/workflows/clearline-mac-build.yml
+  wait6:
+    needs: try6
+    if: ${{ always() && needs.try6.result != 'success' && needs.try6.result != 'skipped' && needs.try6.outputs.started != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: echo "Try 6 never got a Mac machine. Waiting 10 minutes before try 7." && sleep 600
+  try7:
+    needs: wait6
+    if: ${{ always() && needs.wait6.result == 'success' }}
+    uses: ./.github/workflows/clearline-mac-build.yml
+  wait7:
+    needs: try7
+    if: ${{ always() && needs.try7.result != 'success' && needs.try7.result != 'skipped' && needs.try7.outputs.started != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: echo "Try 7 never got a Mac machine. Waiting 10 minutes before try 8." && sleep 600
+  try8:
+    needs: wait7
+    if: ${{ always() && needs.wait7.result == 'success' }}
+    uses: ./.github/workflows/clearline-mac-build.yml
+  wait8:
+    needs: try8
+    if: ${{ always() && needs.try8.result != 'success' && needs.try8.result != 'skipped' && needs.try8.outputs.started != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: echo "Try 8 never got a Mac machine. Waiting 10 minutes before try 9." && sleep 600
+  try9:
+    needs: wait8
+    if: ${{ always() && needs.wait8.result == 'success' }}
+    uses: ./.github/workflows/clearline-mac-build.yml
+  wait9:
+    needs: try9
+    if: ${{ always() && needs.try9.result != 'success' && needs.try9.result != 'skipped' && needs.try9.outputs.started != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: echo "Try 9 never got a Mac machine. Waiting 10 minutes before try 10." && sleep 600
+  try10:
+    needs: wait9
+    if: ${{ always() && needs.wait9.result == 'success' }}
+    uses: ./.github/workflows/clearline-mac-build.yml
+  wait10:
+    needs: try10
+    if: ${{ always() && needs.try10.result != 'success' && needs.try10.result != 'skipped' && needs.try10.outputs.started != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: echo "Try 10 never got a Mac machine. Waiting 10 minutes before try 11." && sleep 600
+  try11:
+    needs: wait10
+    if: ${{ always() && needs.wait10.result == 'success' }}
+    uses: ./.github/workflows/clearline-mac-build.yml
+  wait11:
+    needs: try11
+    if: ${{ always() && needs.try11.result != 'success' && needs.try11.result != 'skipped' && needs.try11.outputs.started != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: echo "Try 11 never got a Mac machine. Waiting 10 minutes before try 12." && sleep 600
+  try12:
+    needs: wait11
+    if: ${{ always() && needs.wait11.result == 'success' }}
+    uses: ./.github/workflows/clearline-mac-build.yml
+  wait12:
+    needs: try12
+    if: ${{ always() && needs.try12.result != 'success' && needs.try12.result != 'skipped' && needs.try12.outputs.started != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: echo "Try 12 never got a Mac machine. Waiting 10 minutes before try 13." && sleep 600
+  try13:
+    needs: wait12
+    if: ${{ always() && needs.wait12.result == 'success' }}
+    uses: ./.github/workflows/clearline-mac-build.yml
+  wait13:
+    needs: try13
+    if: ${{ always() && needs.try13.result != 'success' && needs.try13.result != 'skipped' && needs.try13.outputs.started != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: echo "Try 13 never got a Mac machine. Waiting 10 minutes before try 14." && sleep 600
+  try14:
+    needs: wait13
+    if: ${{ always() && needs.wait13.result == 'success' }}
+    uses: ./.github/workflows/clearline-mac-build.yml
+  wait14:
+    needs: try14
+    if: ${{ always() && needs.try14.result != 'success' && needs.try14.result != 'skipped' && needs.try14.outputs.started != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: echo "Try 14 never got a Mac machine. Waiting 10 minutes before try 15." && sleep 600
+  try15:
+    needs: wait14
+    if: ${{ always() && needs.wait14.result == 'success' }}
+    uses: ./.github/workflows/clearline-mac-build.yml
+  wait15:
+    needs: try15
+    if: ${{ always() && needs.try15.result != 'success' && needs.try15.result != 'skipped' && needs.try15.outputs.started != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: echo "Try 15 never got a Mac machine. Waiting 10 minutes before try 16." && sleep 600
+  try16:
+    needs: wait15
+    if: ${{ always() && needs.wait15.result == 'success' }}
+    uses: ./.github/workflows/clearline-mac-build.yml

@@ -1,0 +1,156 @@
+name: clearline-windows
+# Builds Clearline for Windows on a real Windows machine: the app (PyInstaller), a self-test on a test
+# clip, pictures of the window and of the installer (base64 between CLEARLINE_<NAME>_PNG_BASE64_START/END
+# in the log), and the installer Clearline-Setup.exe.
+# A clearline-vX.Y.Z tag attaches Clearline-Setup.exe to that release and keeps the newest Scriptline
+# release (a plain vX.Y.Z tag) as the repository's "latest". Scriptline's own builds (windows-app.yml,
+# mac-app.yml) only react to v* tags, which never match clearline-v*.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["clearline-v*"]
+    branches: ["claude/**"]
+    paths:
+      - "clearline/**"
+      - "app/clearline*"
+      - "toolkit/art.py"
+      - "toolkit/brand.py"
+      - "toolkit/chrome.py"
+      - ".github/workflows/clearline-windows.yml"
+permissions:
+  contents: write
+jobs:
+  # Publishing a release on the GitHub website marks it "latest" straight away; Scriptline's
+  # always-latest download links would point at Clearline until this puts Scriptline back (seconds).
+  keep-scriptline-latest:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scriptline stays the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sleep 20 && bash app/clearline_release.sh "${{ github.ref_name }}"
+
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Version
+        shell: bash
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then V="${GITHUB_REF_NAME#clearline-v}"; else V="0.0.0-test"; fi
+          echo "APP_VERSION=$V" >> "$GITHUB_ENV"
+          echo "__version__ = \"$V\"" > clearline/_version.py
+          echo "Clearline $V"
+      - name: Install Python packages (only what Clearline needs)
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy av pillow sv-ttk tkinterdnd2 keyring pywin32-ctypes fal-client httpx certifi onnx pyinstaller pytest
+          # The graphics-card build of ONNX Runtime (DirectML): the plain one must not be there too,
+          # or that is the one Python imports.
+          pip uninstall -y onnxruntime onnxruntime-directml || true
+          pip install onnxruntime-directml
+          pip list 2>/dev/null | grep -i -E "onnxruntime|^av |numpy|pillow|pyinstaller|fal"
+          python -c "import onnxruntime as o; print('ONNX RUNTIME', o.__version__, 'PROVIDERS ON THIS RUNNER:', o.get_available_providers())"
+      - name: Get ffmpeg
+        shell: bash
+        run: |
+          curl -sSL -o ffmpeg.zip https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip
+          python -c "import zipfile; zipfile.ZipFile('ffmpeg.zip').extractall('ffmpeg_src')"
+          mkdir -p ffmpeg_bin
+          cp ffmpeg_src/*/bin/ffmpeg.exe ffmpeg_bin/
+          cp ffmpeg_src/*/LICENSE.txt ffmpeg_bin/FFMPEG-LICENSE.txt
+          ffmpeg_bin/ffmpeg.exe -version | head -1
+      - name: Run Clearline's tests
+        shell: bash
+        run: PATH="$PWD/ffmpeg_bin:$PATH" python -m pytest -q tests/test_clearline_*.py
+      - name: App icon and installer pictures
+        shell: bash
+        run: |
+          python -c "from clearline import look; look.save_icon('app/clearline.ico')"
+          python app/clearline_installer_art.py app/art/clearline
+          ls -la app/clearline.ico app/art/clearline/setup | head -5
+      - name: Entry script under a name of its own
+        # app/clearline.py would shadow the clearline package inside the built app (PyInstaller puts the
+        # script's folder first when it looks for modules), so the build uses a copy in a folder of its own.
+        shell: bash
+        run: mkdir -p build_entry && cp app/clearline.py build_entry/clearline_start.py
+      - name: Build the app
+        run: >
+          pyinstaller build_entry/clearline_start.py --name Clearline --icon app/clearline.ico --windowed --noconfirm
+          --add-binary "ffmpeg_bin/ffmpeg.exe;ffmpeg" --add-data "ffmpeg_bin/FFMPEG-LICENSE.txt;ffmpeg"
+          --collect-all onnxruntime --collect-all av --collect-all sv_ttk --collect-all tkinterdnd2
+          --collect-all keyring --collect-all win32ctypes --collect-all fal_client --collect-submodules httpx
+          --collect-data certifi
+          --add-data "clearline/models;clearline/models" --add-data "clearline/lessons;clearline/lessons"
+          --paths . --collect-submodules clearline
+          --hidden-import toolkit.art --hidden-import toolkit.brand --hidden-import toolkit.chrome --hidden-import toolkit.gui --hidden-import toolkit.learning
+          --exclude-module imageio_ffmpeg --exclude-module faster_whisper --exclude-module ctranslate2
+          --exclude-module tokenizers --exclude-module scenedetect --exclude-module cv2 --exclude-module anthropic
+          --exclude-module huggingface_hub --exclude-module screenplain --exclude-module pypdf --exclude-module openpyxl
+          --exclude-module pysubs2 --exclude-module torch --exclude-module matplotlib --exclude-module pandas
+          --exclude-module scipy --exclude-module IPython --exclude-module pytest
+      - name: What went into the app
+        shell: bash
+        run: |
+          du -sh dist/Clearline
+          ls dist/Clearline/_internal | head -80
+          ls dist/Clearline/_internal/onnxruntime/capi || true
+          ls dist/Clearline/_internal/clearline/models dist/Clearline/_internal/clearline/lessons dist/Clearline/_internal/ffmpeg
+      - name: Self-test the built app on a test clip
+        timeout-minutes: 45
+        shell: pwsh
+        run: |
+          $env:PATH = "$PWD\ffmpeg_bin;C:\Program Files\Git\usr\bin;$env:PATH"
+          bash app/clearline_test_clip.sh tears_of_steel_lab.mp4
+          # a bare PATH, as when the app is opened from the Start menu: it must use the ffmpeg inside itself
+          $env:PATH = "C:\Windows\System32;C:\Windows"
+          $env:CLEARLINE_HOME = "$PWD\selftest_home"
+          $p = Start-Process dist\Clearline\Clearline.exe -ArgumentList '--selftest', 'tears_of_steel_lab.mp4', 'selftest_out', 'selftest_log.txt' -Wait -PassThru
+          $code = $p.ExitCode
+          Remove-Item Env:CLEARLINE_HOME
+          Get-Content selftest_log.txt -ErrorAction SilentlyContinue
+          Get-ChildItem -Recurse selftest_out -ErrorAction SilentlyContinue | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 220
+          Get-Content "selftest_out\Clearline report.txt" -ErrorAction SilentlyContinue
+          "--- SPEED AND DEVICE (from the self-test log)"
+          Select-String -Path selftest_log.txt -Pattern "Probe|Think|Output|Upscaling|provider|device|DirectML|processor|graphics|speed|megapixel|SELFTEST" -ErrorAction SilentlyContinue | ForEach-Object { $_.Line }
+          "EXIT CODE: $code"
+          if ($code -ne 0) { exit 1 }
+      - name: Bigger screen
+        shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - name: Pictures of the window
+        timeout-minutes: 25
+        shell: pwsh
+        run: .\app\clearline_shots.ps1 -App dist\Clearline\Clearline.exe -Clip tears_of_steel_lab.mp4
+      - name: Make the installer
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" app\clearline.iss
+      - name: Pictures of the installer
+        timeout-minutes: 10
+        shell: pwsh
+        run: .\app\clearline_installer_shots.ps1 -Mouse -MaxInstallSeconds 300
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Clearline-${{ env.APP_VERSION }}
+          path: |
+            dist/Clearline-Setup.exe
+            clearline_gui_*.png
+            clearline_installer_*.png
+            selftest_log.txt
+            selftest_out/**/*.txt
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: bash app/clearline_release.sh "${{ github.ref_name }}" dist/Clearline-Setup.exe

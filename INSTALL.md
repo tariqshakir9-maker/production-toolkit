@@ -114,3 +114,61 @@ The window shows what happened, and the details are saved in
 - **Cancel** stops a job straight away; files already written are kept.
 - Running a script again keeps a copy of a workbook you corrected by hand.
 - Each results folder has `working files/Activity log.txt` if something needs explaining.
+
+---
+
+# Clearline for Windows and Mac: install and use
+
+**Clearline** is Scriptline's sister app: it cleans up and upscales AI-generated or old footage
+(and stills) to 4K for film and TV delivery. It is a separate program with its own installer,
+its own place in the Start menu or Applications, and its own settings. Installing or removing
+one never touches the other.
+
+Downloads for version 1.0.0 (each new version has its own link: change the number):
+- Windows: https://github.com/tariqshakir9-maker/production-toolkit/releases/download/clearline-v1.0.0/Clearline-Setup.exe
+- Mac (Apple chip): https://github.com/tariqshakir9-maker/production-toolkit/releases/download/clearline-v1.0.0/Clearline-Mac.dmg
+
+(The repository's "latest release" is always Scriptline, so these links name the Clearline version.)
+
+## Install Clearline on Windows (once)
+1. Download **Clearline-Setup.exe** and double-click it. If Windows says "Windows protected your
+   PC" (the app is new and not from a big company), click **More info**, then **Run anyway**.
+2. Windows asks "Do you want to allow this app to make changes to your device?": press **Yes**.
+   Clearline installs for everyone on the computer, in `Program Files\Clearline`.
+3. Press **Install** (leave **Desktop shortcut** ticked if you want one), then **Open Clearline**.
+   Clearline is in the Start menu from then on.
+
+## Install Clearline on a Mac (once)
+For Macs with an Apple chip (M1 or newer) running macOS 14 (Sonoma) or newer.
+1. Download **Clearline-Mac.dmg** and double-click it.
+2. In the window that opens, drag **Clearline** onto **Applications**.
+3. Open **Clearline** from Applications. The first time, the Mac says it *could not verify* the
+   app, because it is new and not yet registered with Apple. Press **Done**, open **System
+   Settings > Privacy & Security**, scroll down to *Security* and press **Open Anyway** next to
+   the line about Clearline. Press **Open Anyway** once more and type the Mac's password. This is
+   needed only once.
+4. If the Mac instead says the app *is damaged and should be moved to the Trash*, it is not
+   damaged: it is the same check, worded differently. Open **Terminal**, paste
+   `xattr -dr com.apple.quarantine /Applications/Clearline.app`, press Return, and open it again.
+
+## Using Clearline
+1. Drop a video or a picture anywhere on the window (or click the drop area to choose one).
+2. Clearline looks at it for a few seconds and says, in plain English, what it found and what it
+   will do (for example: steady the flicker, light noise clean-up, AI upscale to 4K, fine film
+   grain, deliver as ProRes 422 HQ) and roughly how long it will take on this computer. Drag the
+   line across the before/after picture to compare.
+3. Press **Make it 4K**. The window shows each step, the frames done and the time left. Cancel
+   stops it at once.
+4. When it finishes, press **Looks great** or **Not quite** (which offers the two or three
+   settings that matter). Both teach Clearline, so its next suggestion for a similar clip is closer
+   to what you like. **Adjust** shows those settings before you start, if you want them.
+
+It works on the computer itself, for free, with no account. A graphics card (Windows) or the
+Apple chip (Mac) makes it much faster; it picks the fastest by itself. An optional cloud engine
+(fal.ai, paid per clip) can be connected under **Settings**; Clearline shows the price first.
+
+Clearline's own files (settings, what it has learned, the optional extra-detail model) are in
+`%APPDATA%\Clearline` on Windows and `~/Library/Application Support/Clearline` on a Mac. If
+something goes wrong, the window says what happened and the details are in `last_error.txt` in
+that folder: send that file to Claude. To remove Clearline on Windows: **Settings > Apps >
+Installed apps > Clearline > Uninstall**; on a Mac, drag it from Applications to the Bin.

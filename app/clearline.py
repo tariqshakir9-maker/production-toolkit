@@ -1,0 +1,46 @@
+"""Entry point for the packaged Clearline app (Windows and Mac builds).
+
+  Clearline.exe                                  opens the window
+  Clearline.exe --selftest <media> <out> <log>   headless check of the build (prints SELFTEST OK / FAILED)
+  Clearline.exe --think <file>                   prints what Clearline makes of a clip, and its plan
+"""
+import multiprocessing
+import os
+import sys
+
+# A windowed app has no console: give libraries somewhere harmless to print progress.
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w")
+os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+
+# This file is called clearline.py, like the package: run from source, its own folder must not hide the
+# package, so look in the repository instead (the packaged app finds the package inside itself).
+_here = os.path.dirname(os.path.abspath(__file__))
+sys.path[:] = [p for p in sys.path if os.path.abspath(p or os.getcwd()) != _here]
+if not getattr(sys, "frozen", False):
+    sys.path.insert(0, os.path.dirname(_here))
+
+from clearline import gui  # noqa: E402
+
+
+def think(path: str) -> int:
+    from clearline import brain
+    r = brain.think(path)
+    print(r["summary"])
+    for line in r.get("reasons", []):
+        print("  - " + line)
+    plan = r["plan"].to_dict() if hasattr(r["plan"], "to_dict") else r["plan"]
+    print("Plan: " + ", ".join(f"{k}={v}" for k, v in plan.items()))
+    print(f"Confidence {r.get('confidence', 0):.0%}, learned from {r.get('learned_from', 0)} similar clip(s).")
+    return 0
+
+
+if __name__ == "__main__":
+    multiprocessing.freeze_support()
+    if len(sys.argv) >= 5 and sys.argv[1] == "--selftest":
+        sys.exit(gui.selftest(*sys.argv[2:5]))
+    if len(sys.argv) >= 3 and sys.argv[1] == "--think":
+        sys.exit(think(sys.argv[2]))
+    gui.main()

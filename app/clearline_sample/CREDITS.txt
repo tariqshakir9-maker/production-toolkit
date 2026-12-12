@@ -1,0 +1,5 @@
+tears_of_steel_lab.mp4 is four seconds of "Tears of Steel", made smaller and noisier on purpose
+so Clearline has something to clean up in its build checks and pictures.
+
+(CC) Blender Foundation | mango.blender.org
+Licensed under Creative Commons Attribution 3.0 (https://creativecommons.org/licenses/by/3.0/).

@@ -17,3 +17,6 @@ scenedetect[opencv-headless]>=0.6.4
 onnxruntime>=1.17
 huggingface_hub>=0.23
 ttconv>=1.1
+# Clearline (upscaling): ffmpeg as a Python package (Mac/Linux) and PyAV to read video without ffprobe
+imageio-ffmpeg>=0.5
+av>=12

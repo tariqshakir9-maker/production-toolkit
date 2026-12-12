@@ -9,3 +9,6 @@ output/
 toolkit/_version.py
 app/icon.ico
 app/art/
+clearline/_version.py
+app/clearline.ico
+app/clearline.icns

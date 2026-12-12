@@ -1,0 +1,149 @@
+name: clearline-mac-build
+# One try at building Clearline for Mac: builds Clearline.app on an Apple-chip runner, self-tests it on a
+# test clip, prints pictures of the window and of the disk image into the log (base64 between
+# CLEARLINE_MAC<NAME>_PNG_BASE64_START/END), makes Clearline-Mac.dmg, opens it as a person would and runs
+# the app from it. Called by clearline-mac.yml, which tries again when GitHub has no Mac machine free.
+# On a branch (the "preview" path) every check carries on past a failure, so one run shows every problem
+# and every picture: Mac machines are scarce. On a clearline-v* tag a failed check stops the release.
+on:
+  workflow_call:
+    outputs:
+      started:
+        description: "true once a Mac machine picked the job up (empty when GitHub never gave it one)"
+        value: ${{ jobs.build.outputs.started }}
+jobs:
+  build:
+    runs-on: macos-15   # Apple chip (M1 and later)
+    timeout-minutes: 120
+    outputs:
+      started: ${{ steps.mark.outputs.started }}
+    steps:
+      - id: mark
+        run: echo "started=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Version
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then V="${GITHUB_REF_NAME#clearline-v}"; else V="0.0.0-test"; fi
+          echo "APP_VERSION=$V" >> "$GITHUB_ENV"
+          echo "__version__ = \"$V\"" > clearline/_version.py
+          echo "Clearline $V"
+      - name: Install Python packages (only what Clearline needs)
+        run: |
+          python -m pip install --upgrade pip
+          # onnxruntime for Mac includes Core ML (the Apple chip's own engine); ffmpeg comes from imageio-ffmpeg
+          pip install numpy onnxruntime av pillow sv-ttk tkinterdnd2 keyring fal-client httpx certifi onnx imageio-ffmpeg pyinstaller pytest
+          pip list 2>/dev/null | grep -i -E "onnxruntime|^av |numpy|pillow|pyinstaller|imageio|fal"
+          python -c "import onnxruntime as o; print('ONNX RUNTIME', o.__version__, 'PROVIDERS ON THIS RUNNER:', o.get_available_providers())"
+      - name: ffmpeg for the test clip and the tests
+        run: |
+          mkdir -p ffmpeg_bin
+          cp "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" ffmpeg_bin/ffmpeg
+          chmod +x ffmpeg_bin/ffmpeg
+          ffmpeg_bin/ffmpeg -version | head -1
+      - name: App icon, disk image picture
+        run: |
+          python -c "from clearline import look; look.save_icon('app/clearline.icns')"
+          python app/clearline_mac/dmg_art.py app/art/clearline
+          tiffutil -cathidpicheck app/art/clearline/dmg.png app/art/clearline/dmg@2x.png -out app/art/clearline/dmg.tiff
+      - name: Entry script under a name of its own
+        # app/clearline.py would shadow the clearline package inside the built app (PyInstaller puts the
+        # script's folder first when it looks for modules), so the build uses a copy in a folder of its own.
+        shell: bash
+        run: mkdir -p build_entry && cp app/clearline.py build_entry/clearline_start.py
+      - name: Build the app
+        run: >
+          pyinstaller build_entry/clearline_start.py --name Clearline --icon app/clearline.icns --windowed --noconfirm
+          --osx-bundle-identifier com.clearline.app
+          --collect-all onnxruntime --collect-all av --collect-all imageio_ffmpeg --collect-all sv_ttk
+          --collect-all tkinterdnd2 --collect-all keyring --collect-all fal_client --collect-submodules httpx
+          --collect-data certifi
+          --add-data "clearline/models:clearline/models" --add-data "clearline/lessons:clearline/lessons"
+          --paths . --collect-submodules clearline
+          --hidden-import toolkit.art --hidden-import toolkit.brand --hidden-import toolkit.chrome --hidden-import toolkit.gui --hidden-import toolkit.learning
+          --exclude-module faster_whisper --exclude-module ctranslate2
+          --exclude-module tokenizers --exclude-module scenedetect --exclude-module cv2 --exclude-module anthropic
+          --exclude-module huggingface_hub --exclude-module screenplain --exclude-module pypdf --exclude-module openpyxl
+          --exclude-module pysubs2 --exclude-module torch --exclude-module matplotlib --exclude-module pandas
+          --exclude-module scipy --exclude-module IPython --exclude-module pytest
+      - name: Version on the app, and seal it
+        run: |
+          P=dist/Clearline.app/Contents/Info.plist
+          plutil -replace CFBundleShortVersionString -string "$APP_VERSION" "$P"
+          plutil -replace CFBundleVersion -string "$APP_VERSION" "$P"
+          plutil -replace CFBundleDisplayName -string "Clearline" "$P"
+          plutil -replace LSMinimumSystemVersion -string "14.0" "$P" || plutil -insert LSMinimumSystemVersion -string "14.0" "$P"
+          plutil -insert LSApplicationCategoryType -string "public.app-category.video" "$P" || true
+          plutil -insert NSHumanReadableCopyright -string "Clearline" "$P" || true
+          plutil -insert NSHighResolutionCapable -bool true "$P" || plutil -replace NSHighResolutionCapable -bool true "$P"
+          plutil -p "$P"
+          # No Apple Developer ID yet: the app is sealed without one ("ad hoc"), so a Mac asks before first opening it.
+          codesign --force --deep --sign - dist/Clearline.app
+          codesign --verify --deep --strict --verbose=2 dist/Clearline.app
+          du -sh dist/Clearline.app
+          ls dist/Clearline.app/Contents/Resources/clearline/models dist/Clearline.app/Contents/Resources/clearline/lessons || true
+          echo "macOS VERSIONS THE APP'S PARTS NEED (how many parts need each; the highest must not be above 14):"
+          find dist/Clearline.app -type f \( -name "*.dylib" -o -name "*.so" \) -print0 | xargs -0 -n 50 otool -l 2>/dev/null \
+            | awk '/minos/{print $2}' | sort -t. -k1,1n -k2,2n | uniq -c
+          echo "PARTS THAT NEED THE NEWEST:"
+          find dist/Clearline.app -type f \( -name "*.dylib" -o -name "*.so" \) -print0 | xargs -0 -n 50 otool -l 2>/dev/null \
+            | awk '/^dist/{f=$1} /minos/{print $2, f}' | sort -t. -k1,1n -k2,2n | tail -3
+      - name: Self-test the built app on a test clip
+        continue-on-error: ${{ github.ref_type != 'tag' }}   # on a branch, go on and show every problem in one go
+        timeout-minutes: 45
+        run: |
+          PATH="$PWD/ffmpeg_bin:$PATH" bash app/clearline_test_clip.sh tears_of_steel_lab.mp4
+          code=0
+          # a bare PATH, as when the app is opened from the Dock: it must use the ffmpeg inside itself
+          env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="$TMPDIR" CLEARLINE_HOME="$PWD/selftest_home" \
+            dist/Clearline.app/Contents/MacOS/Clearline --selftest tears_of_steel_lab.mp4 selftest_out selftest_log.txt || code=$?
+          cat selftest_log.txt || true
+          find selftest_out -type f -exec ls -la {} + || true
+          cat "selftest_out/Clearline report.txt" 2>/dev/null || true
+          echo "--- SPEED AND DEVICE (from the self-test log)"
+          grep -i -E "Probe|Think|Output|Upscaling|provider|device|core ?ml|processor|apple chip|speed|megapixel|SELFTEST" selftest_log.txt || true
+          echo "EXIT CODE: $code"
+          exit $code
+      - name: Pictures of the app
+        continue-on-error: ${{ github.ref_type != 'tag' }}
+        timeout-minutes: 25
+        run: bash app/clearline_mac/shots.sh dist/Clearline.app tears_of_steel_lab.mp4
+      - name: Make the disk image
+        timeout-minutes: 15
+        run: |
+          mkdir dmg_src && cp -R dist/Clearline.app dmg_src/
+          brew install create-dmg || true
+          create-dmg --volname "Clearline" --background app/art/clearline/dmg.tiff \
+            --window-pos 200 120 --window-size 660 448 --icon-size 110 --text-size 13 \
+            --icon "Clearline.app" 170 215 --hide-extension "Clearline.app" --app-drop-link 490 215 \
+            --no-internet-enable dist/Clearline-Mac.dmg dmg_src || true
+          if [ ! -f dist/Clearline-Mac.dmg ]; then
+            echo "PLAIN DISK IMAGE (the styled one could not be made here)"
+            ln -s /Applications dmg_src/Applications
+            hdiutil create -volname Clearline -srcfolder dmg_src -ov -format UDZO dist/Clearline-Mac.dmg
+          fi
+          ls -la dist/Clearline-Mac.dmg
+      - name: Open the disk image as a person would, and run the app from it
+        continue-on-error: ${{ github.ref_type != 'tag' }}
+        timeout-minutes: 45
+        run: bash app/clearline_mac/dmg_check.sh dist/Clearline-Mac.dmg tears_of_steel_lab.mp4
+      - name: Run Clearline's tests
+        # After the pictures, like Scriptline's Mac build: a test's little web server can make macOS ask a question on screen.
+        continue-on-error: ${{ github.ref_type != 'tag' }}
+        run: PATH="$PWD/ffmpeg_bin:$PATH" python -m pytest -q tests/test_clearline_*.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Clearline-Mac-${{ env.APP_VERSION }}
+          path: |
+            dist/Clearline-Mac.dmg
+            shots/*.png
+            selftest_log.txt
+            selftest_out/**/*.txt
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash app/clearline_release.sh "${{ github.ref_name }}" dist/Clearline-Mac.dmg
