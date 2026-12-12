@@ -341,6 +341,8 @@ def test_memory_is_capped(monkeypatch):
 
 def test_speed_learning_feeds_the_estimate(monkeypatch):
     monkeypatch.setattr(brain, "measured_speed", lambda model="natural", measure=False: None)   # model not started
+    from clearline import steady
+    monkeypatch.setattr(steady, "frame_seconds", lambda w, h: 0.0)   # calming shimmer has its own tests
     mem = Memory()
     m = Media("c.mp4", "video", 1280, 720, 24.0, 240, 10.0, True, "h264")
     plan = Plan()

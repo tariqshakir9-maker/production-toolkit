@@ -124,6 +124,9 @@ def test_plan_changes_in_words():
     words = gui.plan_changes(old, dict(old, model="smooth", quality="best", deband=True))
     assert words == ["AI passes one → two", "Model Natural → Smooth", "Smooth banding off → on"]
     assert gui.plan_changes(old, old) == []
+    assert gui.plan_changes(old, dict(old, steady=False)) == ["Calm shimmer on → off"]
+    older = {k: v for k, v in old.items() if k != "steady"}       # a plan saved before the switch existed
+    assert gui.plan_changes(older, old) == []
 
 
 def test_friendly_error():

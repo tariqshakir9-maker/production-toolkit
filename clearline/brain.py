@@ -476,7 +476,7 @@ def _features(findings: dict) -> dict:
 WEIGHTS = {"noise": 1.0, "blockiness": 1.0, "flicker": 0.8, "sharpness": 1.0, "banding": 0.6,
            "ai_generated": 1.2, "resolution": 1.0, "fps": 0.5, "image": 3.0}
 LEARNED_FIELDS = ("denoise", "deblock", "deflicker", "grain", "ai_strength", "quality", "model", "deinterlace",
-                  "deband")
+                  "deband", "steady")
 
 
 def distance(a: dict, b: dict) -> float:
@@ -659,8 +659,31 @@ def estimate(media: Media, plan: Plan, memory: Memory | None = None) -> float:
     if not r.passes:
         return OVERHEAD_S + finish * 2
     work = media.frames * media.width * media.height / 1e6 * r.work
-    _, speed, how = speed_for(r.model, memory)
-    return OVERHEAD_S + work / max(speed, 1e-3) + (0.0 if how == "learned" else finish)
+    provider, speed, how = speed_for(r.model, memory)
+    ai = work / max(speed, 1e-3)
+    if how == "learned":                       # a finished job's speed already has everything in it
+        return OVERHEAD_S + ai
+    calm = _steady_seconds(media, plan, r)
+    # on the processor the two share its cores; beside a graphics device the calming runs at the same time
+    return OVERHEAD_S + finish + (ai + calm if provider == "processor" else max(ai, calm))
+
+
+def steadies(media: Media, plan: Plan) -> bool:
+    """Whether this job calms shimmer: a video the model on this computer enlarges, with the step
+    switched on and the part that does it there (the same rule as engine._steadier)."""
+    if media.kind != "video" or not plan.steady or media.frames < 2 or plan.engine == "cloud":
+        return False
+    if not route(media, plan).passes:
+        return False
+    from . import steady
+    return steady.available()
+
+
+def _steady_seconds(media: Media, plan: Plan, r) -> float:
+    if not steadies(media, plan):
+        return 0.0
+    from . import steady
+    return media.frames * steady.frame_seconds(media.width * r.factor, media.height * r.factor)   # the model's frames
 
 
 def round_minutes(seconds: float) -> int:
@@ -782,6 +805,7 @@ FIELD_WORDS = {"denoise": {0: "no noise clean-up", 1: "light noise clean-up", 2:
                "deflicker": {True: "steady the flicker", False: "no flicker fix"},
                "deinterlace": {True: "remove interlacing", False: "no deinterlacing"},
                "deband": {True: "smooth colour banding", False: "no banding fix"},
+               "steady": {True: "calm shimmer", False: "no shimmer calming"},
                "quality": {"fast": "one AI pass", "best": "two AI passes"},
                "model": {"natural": "the natural model", "smooth": "the smooth model"}}
 
@@ -821,12 +845,15 @@ def suggest(findings: dict, memory: Memory | None = None) -> dict:
                           f"Learned from {n_similar} similar clip{'s' if n_similar != 1 else ''} you finished: "
                           f"{_describe(field, value)}")
             learned += 1
+    if steadies(media, plan):
+        why["steady"] = ("Calms shimmer: each frame is made with the frames beside it, so fine detail holds "
+                         "still instead of crawling")
     est = estimate(media, plan, memory)
     r = route(media, plan)
     if plan.engine != "cloud" and r.passes and r.need >= SECOND_PASS_FROM:
         why["stretch"] = (f"Growing {r.need:.1f} times is a lot: clean and natural, but not as crisp as footage "
                           "shot in 4K. The cloud engine can add more fine detail (Adjust)")
-    order = ["deinterlace", "deflicker", "deblock", "denoise", "model", "quality", "ai_strength", "deband",
+    order = ["deinterlace", "deflicker", "deblock", "denoise", "model", "quality", "ai_strength", "steady", "deband",
              "grain", "size", "deliver", "stretch"]
     reasons = list(dict.fromkeys(why[k] for k in order if k in why))
     if not any(k in why for k in ("denoise", "deblock", "deflicker", "deinterlace")):
@@ -886,6 +913,8 @@ def summary(findings: dict, plan: Plan, est: float) -> str:
         steps.append(f"AI upscale to {size}" + (" (smooth model)" if plan.model == "smooth" else ""))
     else:
         steps.append(f"no upscale needed (already {size})")
+    if steadies(media, plan):
+        steps.append("calm shimmer")
     if plan.deband:
         steps.append("smooth colour banding")
     if plan.grain:

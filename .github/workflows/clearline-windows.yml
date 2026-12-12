@@ -53,11 +53,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install numpy av pillow sv-ttk tkinterdnd2 keyring pywin32-ctypes fal-client httpx certifi pyinstaller pytest
+          # OpenCV calms the shimmer between frames (clearline/steady.py). Below 5.1, the same as the Mac build.
+          pip install "opencv-python-headless<5.1"
           # The graphics-card build of ONNX Runtime (DirectML): the plain one must not be there too,
           # or that is the one Python imports.
           pip uninstall -y onnxruntime onnxruntime-directml || true
           pip install onnxruntime-directml
-          pip list 2>/dev/null | grep -i -E "onnxruntime|^av |numpy|pillow|pyinstaller|fal"
+          pip list 2>/dev/null | grep -i -E "onnxruntime|^av |numpy|pillow|pyinstaller|fal|opencv"
           python -c "import onnxruntime as o; print('ONNX RUNTIME', o.__version__, 'PROVIDERS ON THIS RUNNER:', o.get_available_providers())"
       - name: Get ffmpeg
         shell: bash
@@ -77,6 +79,12 @@ jobs:
           python -c "from clearline import look; look.save_icon('app/clearline.ico')"
           python app/clearline_installer_art.py app/art/clearline
           ls -la app/clearline.ico app/art/clearline/setup | head -5
+      - name: OpenCV's licence texts, to ship inside the app
+        shell: bash
+        run: |
+          mkdir -p opencv_licence
+          cp "$(python -c 'import cv2, os; print(os.path.dirname(cv2.__file__))')"/LICENSE*.txt opencv_licence/
+          ls -la opencv_licence
       - name: Entry script under a name of its own
         # app/clearline.py would shadow the clearline package inside the built app (PyInstaller puts the
         # script's folder first when it looks for modules), so the build uses a copy in a folder of its own.
@@ -90,10 +98,11 @@ jobs:
           --collect-all keyring --collect-all win32ctypes --collect-all fal_client --collect-submodules httpx
           --collect-data certifi
           --add-data "clearline/models;clearline/models" --add-data "clearline/lessons;clearline/lessons"
+          --add-data "opencv_licence;licences/opencv"
           --paths . --collect-submodules clearline
           --hidden-import toolkit.art --hidden-import toolkit.brand --hidden-import toolkit.chrome --hidden-import toolkit.gui --hidden-import toolkit.learning
           --exclude-module imageio_ffmpeg --exclude-module faster_whisper --exclude-module ctranslate2
-          --exclude-module tokenizers --exclude-module scenedetect --exclude-module cv2 --exclude-module anthropic
+          --exclude-module tokenizers --exclude-module scenedetect --exclude-module anthropic
           --exclude-module huggingface_hub --exclude-module screenplain --exclude-module pypdf --exclude-module openpyxl
           --exclude-module pysubs2 --exclude-module torch --exclude-module matplotlib --exclude-module pandas
           --exclude-module scipy --exclude-module IPython --exclude-module pytest
@@ -101,6 +110,12 @@ jobs:
         shell: bash
         run: |
           du -sh dist/Clearline
+          # OpenCV's plug-in for reading video files is never used (Clearline reads video with ffmpeg and
+          # PyAV): 30 MB less to download. The self-test below proves the app is whole without it.
+          ls -la dist/Clearline/_internal/cv2 | head -20 || true
+          rm -f dist/Clearline/_internal/cv2/opencv_videoio_ffmpeg*.dll
+          du -sh dist/Clearline
+          ls dist/Clearline/_internal/licences/opencv
           ls dist/Clearline/_internal | head -80
           ls dist/Clearline/_internal/onnxruntime/capi || true
           ls dist/Clearline/_internal/clearline/models dist/Clearline/_internal/clearline/lessons dist/Clearline/_internal/ffmpeg
@@ -122,7 +137,7 @@ jobs:
           Get-ChildItem -Recurse selftest_out -ErrorAction SilentlyContinue | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 220
           Get-Content "selftest_out\Clearline report.txt" -ErrorAction SilentlyContinue
           "--- SPEED AND DEVICE (from the self-test log)"
-          Select-String -Path selftest_log.txt -Pattern "Look|Probe|Think|Output|Upscaling|provider|device|DirectML|processor|graphics|speed|megapixel|SELFTEST" -ErrorAction SilentlyContinue | ForEach-Object { $_.Line }
+          Select-String -Path selftest_log.txt -Pattern "Look|Probe|Think|Output|Upscaling|provider|device|DirectML|processor|graphics|speed|megapixel|shimmer|Preview|SELFTEST" -ErrorAction SilentlyContinue | ForEach-Object { $_.Line }
           "EXIT CODE: $code"
           if ($code -ne 0) { exit 1 }
       - name: Bigger screen

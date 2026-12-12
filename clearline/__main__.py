@@ -39,6 +39,8 @@ def _plan_from(args, path: str):
     for flag in ("deblock", "deflicker", "deinterlace", "deband"):
         if getattr(args, flag, False):
             setattr(plan, flag, True)
+    if getattr(args, "no_steady", False):
+        plan.steady = False
     return plan, findings
 
 
@@ -54,6 +56,8 @@ def _add_plan_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--deflicker", action="store_true")
     p.add_argument("--deinterlace", action="store_true")
     p.add_argument("--deband", action="store_true", help="smooth colour banding")
+    p.add_argument("--no-steady", dest="no_steady", action="store_true",
+                   help="video: do not calm shimmer (each frame is then made on its own)")
     p.add_argument("--grain", type=int, choices=[0, 1, 2])
 
 
@@ -88,7 +92,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == "gui":
             from . import gui
-            return gui.main() or 0
+            gui.main()
+            gui.leave()      # ends the process here: a preview thread may still be inside the model
         if args.cmd == "think":
             return _think(args.file)
         if args.cmd == "preview":

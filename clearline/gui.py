@@ -36,11 +36,12 @@ VIDEO_DELIVER = [("prores", "ProRes"), ("h264", "H.264"), ("h265", "H.265")]
 IMAGE_DELIVER = [("png", "PNG"), ("tiff", "TIFF")]
 DEFAULT_PLAN = {"size": "4k", "quality": "fast", "model": "natural", "ai_strength": 1.0, "denoise": 0,
                 "deblock": False, "deflicker": False, "deinterlace": False, "deband": False, "grain": 0,
-                "deliver": "prores", "engine": "local", "cloud_model": ""}
+                "steady": True, "deliver": "prores", "engine": "local", "cloud_model": ""}
 MODEL_NAMES = {"natural": "Natural", "smooth": "Smooth"}
 # shown in Settings (the natural model's licence, CC BY 4.0, asks for its maker to be named)
 MODEL_CREDITS = ("AI models: Natural is 2xNomosUni by Philip Hofmann (CC BY 4.0), Smooth is Real-ESRGAN by "
-                 "Xintao Wang and others (BSD); Clearline adds its own colour lock to both.")
+                 "Xintao Wang and others (BSD); Clearline adds its own colour lock to both. "
+                 "Shimmer is calmed with OpenCV (Apache 2.0).")
 PASS_NAMES = {"fast": "one", "best": "two"}
 
 # The job's log lines start with these phrases (engine.run), so the window can tick its steps.
@@ -185,8 +186,8 @@ def plan_changes(old: dict, new: dict) -> list[str]:
     """What differs between two plans, in plain words ('AI strength 100% → 80%')."""
     names = {"size": "Size", "quality": "AI passes", "model": "Model", "ai_strength": "AI strength",
              "denoise": "Noise clean-up", "deblock": "Fix blocks", "deflicker": "Steady flicker",
-             "deinterlace": "Remove interlacing", "deband": "Smooth banding", "grain": "Grain",
-             "deliver": "Delivery", "engine": "Engine", "cloud_model": "Cloud model"}
+             "deinterlace": "Remove interlacing", "deband": "Smooth banding", "steady": "Calm shimmer",
+             "grain": "Grain", "deliver": "Delivery", "engine": "Engine", "cloud_model": "Cloud model"}
     words = {"denoise": ["off", "light", "strong"], "grain": ["off", "fine", "filmic"]}
 
     def say(k, v):
@@ -463,8 +464,18 @@ def selftest(media: str, out: str, log_file: str) -> int:
             ok = outp.stat().st_size > 0 and (got.width, got.height) == tuple(want)
             if not ok:
                 raise RuntimeError(f"output is {got.width}x{got.height}, expected {want}")
-            before, after = engine.preview(media, plan)
-            log(f"Preview: {before.size} / {after.size}")
+            if m.kind == "video" and m.frames > 1 and res.get("passes"):
+                # every clip the model enlarges has its shimmer calmed: a build without that part is not
+                # the app that was tested
+                from . import steady
+                if not res.get("steady"):
+                    raise RuntimeError("shimmer was not calmed (is OpenCV in this build? "
+                                       f"available: {steady.available()})")
+                log(f"Calm shimmer: on (OpenCV {steady.version()}, about "
+                    f"{steady.frame_seconds(3840, 2160):.2f} s for a 4K frame on this processor)")
+            seen: list = []
+            before, after = engine.preview(media, plan, first=lambda b, a: seen.append(a.size))
+            log(f"Preview: {before.size} / {after.size}" + (", shown first on its own" if seen else ""))
             # the window runs jobs in a second process: check that works in the packaged app too
             import multiprocessing as mp
             ctx = mp.get_context("spawn")
@@ -492,6 +503,20 @@ def selftest(media: str, out: str, log_file: str) -> int:
             log(traceback.format_exc())
             log("SELFTEST FAILED")
             return 1
+
+
+def leave(code: int = 0) -> None:
+    """End the app's process at once, after the window has closed. A preview or a read can still be at
+    work inside the model on another thread; an ordinary exit takes the model's parts away from under
+    it, and the app then ends with a crash report instead of quietly (seen when a window closed in the
+    middle of a preview). Everything worth keeping was dealt with when the window closed: the settings
+    are saved, a running job is stopped and its half-made file removed."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except Exception:
+            pass
+    os._exit(code)
 
 
 # ------------------------------------------------------------------ the window
@@ -1347,7 +1372,8 @@ def main() -> None:
     def switches(p):
         f = tk.Frame(p, bg=BG)
         for key, text in (("deblock", "Fix compression blocks"), ("deband", "Smooth colour banding"),
-                          ("deflicker", "Steady flicker"), ("deinterlace", "Remove interlacing")):
+                          ("steady", "Calm shimmer"), ("deflicker", "Steady flicker"),
+                          ("deinterlace", "Remove interlacing")):
             r = tk.Frame(f, bg=BG)
             r.pack(fill="x", pady=(0, px(6)))
             ctl[key] = Switch(r, False, lambda v, k=key: changed(k, v))
@@ -2436,8 +2462,11 @@ def main() -> None:
                            VIDEO_DELIVER if kind == "video" else IMAGE_DELIVER)
         ctl["deinterlace"].set(bool(p.get("deinterlace", False)))
         ctl["deband"].set(bool(p.get("deband", False)))
-        for k in ("deflicker", "deinterlace"):
-            ctl[k + "_label"].configure(fg="#d6d9e6" if kind == "video" else "#5d636b")
+        ctl["steady"].set(bool(p.get("steady", True)))
+        for k in ("steady", "deflicker", "deinterlace"):
+            # for moving pictures only; calming shimmer is this computer's own step (the cloud has its own)
+            live = kind == "video" and not (k == "steady" and p.get("engine") == "cloud")
+            ctl[k + "_label"].configure(fg="#d6d9e6" if live else "#5d636b")
         ctl["engine"].set(p.get("engine", "local"))
         models = cloud_models(kind)
         if p.get("engine") == "cloud" and models:
@@ -2527,6 +2556,9 @@ def main() -> None:
             return
         st["prev_gen"] += 1
         gen = st["prev_gen"]
+        if st.get("prev_stop") is not None:
+            st["prev_stop"].set()              # a preview still being made is for an older plan: let it go
+        stop = st["prev_stop"] = threading.Event()
         compare.set_busy(compare.before is not None)
         cmp_note.configure(text="")
 
@@ -2542,26 +2574,37 @@ def main() -> None:
                 try:
                     from . import engine
                     p = engine.Plan.from_dict({**plan, "engine": "local"})
-                    box["pair"] = engine.preview(path, p)
+                    box["pair"] = engine.preview(path, p, first=lambda b, a: box.__setitem__("first", (b, a)),
+                                                 cancel=stop)
                 except Exception as e:
                     box["error"] = friendly_error(e)
             threading.Thread(target=work, daemon=True).start()
+
+            def show(pair, last: bool) -> None:
+                b, a = pair
+                first = compare.before is None
+                compare.set_busy(not last)
+                compare.show_pair(b, a, intro=first)
+                if not first:
+                    compare.draw_split()
+                cmp_note.configure(text=f"{a.width} × {a.height}")
+                if not last:
+                    cmp_foot.configure(text="Calming shimmer: reading the frames beside this one...")
+                    return
+                cmp_foot.configure(text="Drag the line to compare. 100% shows real pixels; drag to look around."
+                                   + ("  The cloud result will differ: this preview is made on this computer."
+                                      if plan.get("engine") == "cloud" else ""))
 
             def wait():
                 if gen != st["prev_gen"]:
                     return
                 if "pair" in box:
-                    b, a = box["pair"]
-                    first = compare.before is None
-                    compare.set_busy(False)
-                    compare.show_pair(b, a, intro=first)
-                    if not first:
-                        compare.draw_split()
-                    cmp_note.configure(text=f"{a.width} × {a.height}")
-                    cmp_foot.configure(text="Drag the line to compare. 100% shows real pixels; drag to look around."
-                                       + ("  The cloud result will differ: this preview is made on this computer."
-                                          if plan.get("engine") == "cloud" else ""))
+                    show(box["pair"], True)
                     return
+                if "first" in box and not box.get("first_shown"):
+                    # the frame made on its own, straight away; the one calmed by its neighbours follows
+                    box["first_shown"] = True
+                    show(box["first"], False)
                 if "error" in box:
                     compare.set_busy(False)
                     cmp_foot.configure(text=f"No preview: {box['error']}")
@@ -3078,6 +3121,8 @@ def main() -> None:
         settings.update(geometry=frame.geometry() if own_frame or root.state() == "normal" else settings.get("geometry"),
                         zoomed=frame.maximised if own_frame else root.state() == "zoomed")
         home.save_settings(settings)
+        if st.get("prev_stop") is not None:
+            st["prev_stop"].set()              # a preview still being made has nobody left to show it to
         root.destroy()
     root.protocol("WM_DELETE_WINDOW", on_close)
     quit_app["do"] = on_close
@@ -3206,6 +3251,8 @@ def main() -> None:
                 job = st.get("job") or {}
                 time.sleep(0.5)
                 remove_partial(job.get("out", ""), Path(job.get("path", "x")).stem, st["t0"])
+            if st.get("prev_stop") is not None:
+                st["prev_stop"].set()
             root.destroy()
         when_shown(int(env("CLEARLINE_GUI_SHOT_MS", "1500")), shot)
 

@@ -154,9 +154,11 @@ For Macs with an Apple chip (M1 or newer) running macOS 14 (Sonoma) or newer.
 ## Using Clearline
 1. Drop a video or a picture anywhere on the window (or click the drop area to choose one).
 2. Clearline looks at it for a few seconds and says, in plain English, what it found and what it
-   will do (for example: steady the flicker, light noise clean-up, AI upscale to 4K, fine film
+   will do (for example: light noise clean-up, AI upscale to 4K, calm shimmer, fine film
    grain, deliver as ProRes 422 HQ) and roughly how long it will take on this computer. Drag the
-   line across the before/after picture to compare.
+   line across the before/after picture to compare. (Calm shimmer makes each frame of a video
+   with the frames beside it, so fine detail holds still; the preview shows the frame at once and
+   then again with that done.)
 3. Press **Make it 4K**. The window shows each step, the frames done and the time left. Cancel
    stops it at once.
 4. When it finishes, press **Looks great** or **Not quite** (which offers the two or three

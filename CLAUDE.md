@@ -45,7 +45,8 @@ tags or create releases, so give riq the prefilled link
 `chrome.py`) and its rules (own title bar and pop-ups, never `messagebox`, riq sees pictures before
 anything ships). Read `clearline/DESIGN.md` before changing it: it explains how the picture is made
 (two shipped models with the colours locked to the source, 16 bits from end to end, the route, the
-colour tags) and the thinking tool (`brain.py`: the read, the plan, what it learns). A push to a
+colour tags, calming the shimmer between frames in `steady.py`, and the heavier models that were tried
+and left out) and the thinking tool (`brain.py`: the read, the plan, what it learns). A push to a
 `claude/` branch that touches `clearline/**` or `app/clearline*` runs `clearline-windows` and
 `clearline-mac`: each builds the app, self-tests it on a test clip (the log says which device ran the
 model and how fast), prints pictures of the window (`CLEARLINE_<NAME>_PNG_BASE64_START/END`) and makes

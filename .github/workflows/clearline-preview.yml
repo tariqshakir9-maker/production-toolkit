@@ -29,7 +29,7 @@ jobs:
       - name: Install Python packages
         shell: bash
         run: |
-          pip install numpy av pillow sv-ttk tkinterdnd2 keyring fal-client imageio-ffmpeg
+          pip install numpy av pillow sv-ttk tkinterdnd2 keyring fal-client imageio-ffmpeg "opencv-python-headless<5.1"
           pip install onnxruntime-directml
           python -c "import onnxruntime as o; print('PROVIDERS ON THIS RUNNER:', o.get_available_providers())"
       - name: Test clip

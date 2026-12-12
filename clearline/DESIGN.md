@@ -12,8 +12,8 @@ Windows menus, no hard process, one click, its own thinking tool that learns".
 2. The app THINKS at once (a few seconds, on this computer): it measures the clip and
    writes, in plain English, what it found and what it will do, e.g.
    "720p, 24 fps, 8 s, made by an AI video model (soft detail, slight flicker).
-    Plan: steady the flicker, light noise clean-up, AI upscale to 4K UHD, fine film grain,
-    deliver as ProRes 422 HQ. About 6 minutes on this computer."
+    Plan: steady the flicker, light noise clean-up, AI upscale to 4K UHD, calm shimmer, fine film
+    grain, deliver as ProRes 422 HQ. About 6 minutes on this computer."
    A before/after comparison of one frame appears (drag the divider) as soon as it is ready.
 3. One big button: "Make it 4K". Progress with steps, frames done, time left. Cancel works.
 4. Results card: the finished file, open folder, before/after again, and two buttons
@@ -26,6 +26,8 @@ Every option has a sensible automatic default; "Adjust" reveals the few settings
   (`%APPDATA%/Clearline`, `~/Library/Application Support/Clearline`, `~/.config/Clearline`;
   env `CLEARLINE_HOME` overrides, for tests), `load_settings()`, `save_settings(d)`.
 - `clearline/engine.py`   the local pipeline (ffmpeg + ONNX Runtime). No tkinter imports.
+- `clearline/steady.py`   calm shimmer: every frame the model makes is joined with the frames beside it
+  (OpenCV; see "How the picture is made").
 - `clearline/brain.py`    the thinking tool: analysis, plan suggestion, learning memory, speed learning.
 - `clearline/cloud.py`    optional fal.ai cloud upscaling + `clearline/keys.py` (fal key in the OS keychain).
 - `clearline/__main__.py` CLI: `python -m clearline think <file>`, `python -m clearline upscale <file> -o <dir> [--size 4k|1080p|2x|4x] [--deliver prores|h264|h265|png|tiff] [--engine local|cloud] ...`, `python -m clearline gui`.
@@ -62,6 +64,7 @@ class Plan:                         # everything the pipeline needs; all fields 
     cloud_model: str = ""           # an id from cloud.MODELS
     deinterlace: bool = False       # old interlaced tape/broadcast (ffmpeg bwdif); set by the thinking tool
     deband: bool = False            # smooth stepped skies and gradients after upscaling (ffmpeg deband at 16 bits)
+    steady: bool = True             # video: calm shimmer, each frame made with the frames beside it (steady.py)
     def to_dict(self) -> dict; @classmethod from_dict(cls, d) -> "Plan"   # unknown keys ignored, bad values -> defaults
 ```
 `engine.target_size(media, plan) -> (w, h)`: fit inside the box keeping aspect ratio (a portrait
@@ -90,6 +93,34 @@ clip uses the box turned on its side), even numbers, never smaller than the sour
 - **Colour.** Everything is tagged BT.709 except wide-colour/HDR sources (BT.2020 primaries, PQ or HLG),
   which keep their tags and are delivered as 10-bit H.265 even when H.264 was asked. Untagged sources
   are read as BT.709 when at least 1280 wide or over 576 high, else BT.601.
+- **Calm shimmer** (`steady.py`, `Plan.steady`, on by default; "Calm shimmer" under Adjust; not the
+  same thing as "Steady flicker", which evens out brightness before the model). The model makes every
+  frame on its own, so the detail it adds, and whatever the compression left, changes a little from
+  frame to frame. Each frame the model made is joined with the one before and the one after: the
+  motion between them is measured (OpenCV's DIS optical flow on a grey copy at most 960 wide), the
+  neighbours are moved onto the frame (bicubic) and averaged in wherever they then show the same thing
+  (weight `exp(-(d / 8 levels)²)`, d = the softened largest difference of the three colours), so a cut,
+  something coming into view or motion that could not be followed leaves that neighbour out at that
+  spot and nothing ghosts. First and last frames have one neighbour; a still clip comes back bit for
+  bit. It runs in the writer thread of `_run_video`, after the model and before finishing, only when the
+  model enlarges the clip (`_steadier`; `brain.steadies` is the same rule for the plan and the time).
+  If it fails part way the frames it holds are written as they are (`Steady.held`), the job carries on
+  without it and the report does not claim it.
+  Measured 2026-12-12 on film with a known answer (Tears of Steel, 2x from H.264, five scenes with
+  people, street, foliage, action and a close-up): closer to the real picture in every scene (+0.28 dB
+  on lightly squeezed clips, +0.12 on heavily squeezed ones), frame-to-frame shimmer on a pan about
+  halved, worst extra error 3.6 levels (no ghosting). Cost: about 0.4 s for a 4K frame on 4 processor
+  cores, a tenth to a sixth more time for a job the processor does alone; beside a graphics device it
+  runs while the model makes the next frame. Radius 2 (two neighbours each side) was not reliably
+  better and worse on fast action; sharpening afterwards hurt.
+- **Tried and left out (same film frames, 2026-12-12).** Seven heavier free models: 2xNomosUni ESRGAN
+  (no better than the SPAN one at 9 times the time), 1xDeH264 RealPLKSR as a first pass (invents skin
+  texture and shifts colour; locked and at half strength a small gain on heavy compression only, 20
+  times slower), and for 4x from small sources RealPLKSR web, ESRGAN otf, DAT2 hq and DAT2 web (about
+  3 dB further from the real picture than the natural model: eyes and fabric deformed, blocks
+  sharpened). ffmpeg's deblock before the model is neutral to slightly worse on clips that are not
+  blocky. A sharper result from small sources needs a video model that reads many frames at once (the
+  cloud path) or a much bigger local download; nothing free and small was found that adds true detail.
 - **Stretched pixels.** `probe` reports the size as shown; the model works on the stored size
   (`_video_info()["stored"]`) and the finishing scale sets square pixels.
 - **Sound.** Every sound track is kept: ProRes gets 24-bit PCM, MP4 copies AAC or encodes AAC at
@@ -123,7 +154,8 @@ clip uses the box turned on its side), even numbers, never smaller than the sour
   `threading.Event`-like object with `.is_set()` (checked between tiles, so Cancel answers in a second
   or two even on a 4K frame). Output goes to `out_dir/<source name> - Clearline <W>x<H>.<ext>`; also
   appends to `out_dir/Clearline report.txt` (what was found, what was done, time, device). Returns
-  `{"folder", "output", "width", "height", "frames", "seconds", "provider", "model", "passes", "plan"}`.
+  `{"folder", "output", "width", "height", "frames", "seconds", "provider", "model", "passes", "plan"}`,
+  and for a video `"steady"` (whether shimmer was calmed for the whole clip).
   The log lines it writes start with these phrases so the window can tick its steps:
   "Reading the clip", "Cleaning up", "Upscaling", "Finishing", "Done.".
   `findings` (from `brain.think`) only adds what was found to the report. Cancel raises `engine.Cancelled`
@@ -136,9 +168,12 @@ clip uses the box turned on its side), even numbers, never smaller than the sour
   Upscaler per model), `measured_speed(model, measure=False)`, `likely_provider() -> str` (plain name,
   no timing), `MODELS`, `ONE_PASS_UP_TO`, `DELIVER_NAMES`. Env `CLEARLINE_CPU_ONLY=1` skips graphics
   providers.
-- `preview(path, plan, at=None) -> (before: PIL.Image, after: PIL.Image)` one frame (middle of the
-  clip if `at` is None) at the target size, before = plain Lanczos upscale of the source frame, after =
-  the full treatment. Used by the before/after slider and by the cloud estimate.
+- `preview(path, plan, at=None, first=None, cancel=None) -> (before: PIL.Image, after: PIL.Image)` one
+  frame (middle of the clip if `at` is None) at the target size, before = plain Lanczos upscale of the
+  source frame, after = the full treatment. When shimmer is calmed the frames beside it go through the
+  model too (three times the work), so `first(before, after)` is called as soon as the frame made on its
+  own is ready: the window shows that and swaps the finished one in. `cancel` (an Event) lets a preview
+  for an older plan go. Used by the before/after slider and by the cloud estimate.
 - Errors raise exceptions with plain-English messages (the window shows `str(e)`).
 
 ## brain.py API (the "thinking tool"; no Claude needed, all on this computer)
@@ -162,7 +197,11 @@ clip uses the box turned on its side), even numbers, never smaller than the sour
   (`engine.measured_speed`) instead of guessing;
   `count() -> int` lessons learned. Shipped starter knowledge in `clearline/lessons/starter.json`
   (sensible rules for common sources: AI video 720p, old SD tape, phone footage, compressed web video).
-- `estimate(media, plan, memory) -> seconds`.
+- `estimate(media, plan, memory) -> seconds`. Calming shimmer is counted from `steady.frame_seconds(w, h)`
+  (a small test timed once on this processor, scaled to the frame size): added to the model's time when the processor does both, the longer of the two
+  beside a graphics device, nothing extra once a finished job has taught the real speed.
+  `steadies(media, plan) -> bool` says whether a job calms shimmer; `steady` is a learned field, so two
+  similar clips finished with it off turn it off for the next one.
 - Also: `think(path, memory=None)`, `suggest(findings, memory=None) -> {"plan", "reasons", "learned_from",
   "confidence", "estimate_s"}`, `summary(findings, plan, estimate_s) -> str`, `friendly_time(s) -> str`
   ("About 6 minutes"), `is_supported(path) -> bool`. Findings also carry `camera` (bool, the file names a
@@ -216,3 +255,9 @@ mac-app.yml), `clearline-preview.yml` (screenshots on real Windows), installer `
 pictures from `app/clearline_installer_art.py`. Release tag `clearline-vX.Y.Z` attaches
 `Clearline-Setup.exe` and `Clearline-Mac.dmg`, then makes the newest Scriptline `v*` release the
 "latest" again so Scriptline's always-latest download links keep working.
+Both builds ship OpenCV (`opencv-python-headless`, below 5.1 because 5.1 needs macOS 15) for
+`steady.py`, with its licence texts in `licences/opencv` inside the app; on Windows its video-reading
+plug-in (30 MB, never used: Clearline reads video with ffmpeg) is taken out. The self-test fails a build
+whose test clip did not have its shimmer calmed. The entry script ends the process with `gui.leave()`
+once the window has closed: a preview may still be inside the model on another thread, and an ordinary
+exit then ends in a crash report.

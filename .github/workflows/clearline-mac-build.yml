@@ -35,7 +35,9 @@ jobs:
           python -m pip install --upgrade pip
           # onnxruntime for Mac includes Core ML (the Apple chip's own engine); ffmpeg comes from imageio-ffmpeg
           pip install numpy onnxruntime av pillow sv-ttk tkinterdnd2 keyring fal-client httpx certifi imageio-ffmpeg pyinstaller pytest
-          pip list 2>/dev/null | grep -i -E "onnxruntime|^av |numpy|pillow|pyinstaller|imageio|fal"
+          # OpenCV calms the shimmer between frames (clearline/steady.py). Below 5.1: 5.1 needs macOS 15, the app runs on 14.
+          pip install "opencv-python-headless<5.1"
+          pip list 2>/dev/null | grep -i -E "onnxruntime|^av |numpy|pillow|pyinstaller|imageio|fal|opencv"
           python -c "import onnxruntime as o; print('ONNX RUNTIME', o.__version__, 'PROVIDERS ON THIS RUNNER:', o.get_available_providers())"
       - name: ffmpeg for the test clip and the tests
         run: |
@@ -48,6 +50,11 @@ jobs:
           python -c "from clearline import look; look.save_icon('app/clearline.icns')"
           python app/clearline_mac/dmg_art.py app/art/clearline
           tiffutil -cathidpicheck app/art/clearline/dmg.png app/art/clearline/dmg@2x.png -out app/art/clearline/dmg.tiff
+      - name: OpenCV's licence texts, to ship inside the app
+        run: |
+          mkdir -p opencv_licence
+          cp "$(python -c 'import cv2, os; print(os.path.dirname(cv2.__file__))')"/LICENSE*.txt opencv_licence/
+          ls -la opencv_licence
       - name: Entry script under a name of its own
         # app/clearline.py would shadow the clearline package inside the built app (PyInstaller puts the
         # script's folder first when it looks for modules), so the build uses a copy in a folder of its own.
@@ -61,10 +68,11 @@ jobs:
           --collect-all tkinterdnd2 --collect-all keyring --collect-all fal_client --collect-submodules httpx
           --collect-data certifi
           --add-data "clearline/models:clearline/models" --add-data "clearline/lessons:clearline/lessons"
+          --add-data "opencv_licence:licences/opencv"
           --paths . --collect-submodules clearline
           --hidden-import toolkit.art --hidden-import toolkit.brand --hidden-import toolkit.chrome --hidden-import toolkit.gui --hidden-import toolkit.learning
           --exclude-module faster_whisper --exclude-module ctranslate2
-          --exclude-module tokenizers --exclude-module scenedetect --exclude-module cv2 --exclude-module anthropic
+          --exclude-module tokenizers --exclude-module scenedetect --exclude-module anthropic
           --exclude-module huggingface_hub --exclude-module screenplain --exclude-module pypdf --exclude-module openpyxl
           --exclude-module pysubs2 --exclude-module torch --exclude-module matplotlib --exclude-module pandas
           --exclude-module scipy --exclude-module IPython --exclude-module pytest
@@ -87,6 +95,7 @@ jobs:
           codesign --verify --deep --strict --verbose=2 dist/Clearline.app
           du -sh dist/Clearline.app
           ls dist/Clearline.app/Contents/Resources/clearline/models dist/Clearline.app/Contents/Resources/clearline/lessons || true
+          ls dist/Clearline.app/Contents/Resources/licences/opencv
           echo "macOS VERSIONS THE APP'S PARTS NEED (how many parts need each; the highest must not be above 14):"
           find dist/Clearline.app -type f \( -name "*.dylib" -o -name "*.so" \) -print0 | xargs -0 -n 50 otool -l 2>/dev/null \
             | awk '/minos/{print $2}' | sort -t. -k1,1n -k2,2n | uniq -c
@@ -107,7 +116,7 @@ jobs:
           find selftest_out -type f -exec ls -la {} + || true
           cat "selftest_out/Clearline report.txt" 2>/dev/null || true
           echo "--- SPEED AND DEVICE (from the self-test log)"
-          grep -i -E "Look|Probe|Think|Output|Upscaling|provider|device|core ?ml|processor|apple chip|speed|megapixel|SELFTEST" selftest_log.txt || true
+          grep -i -E "Look|Probe|Think|Output|Upscaling|provider|device|core ?ml|processor|apple chip|speed|megapixel|shimmer|Preview|SELFTEST" selftest_log.txt || true
           echo "EXIT CODE: $code"
           exit $code
       - name: Pictures of the app

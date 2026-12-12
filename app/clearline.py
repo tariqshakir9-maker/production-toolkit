@@ -53,3 +53,4 @@ if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "--think":
         sys.exit(think(sys.argv[2]))
     gui.main()
+    gui.leave()          # the window has closed: end at once, whatever a preview thread is still doing

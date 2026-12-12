@@ -20,3 +20,5 @@ ttconv>=1.1
 # Clearline (upscaling): ffmpeg as a Python package (Mac/Linux) and PyAV to read video without ffprobe
 imageio-ffmpeg>=0.5
 av>=12
+# Clearline's "calm shimmer" (clearline/steady.py); scenedetect above already brings it for Scriptline
+opencv-python-headless>=4.8

@@ -105,6 +105,8 @@ class Plan:
     cloud_model: str = ""       # an id from cloud.MODELS
     deinterlace: bool = False   # old interlaced tape / broadcast footage
     deband: bool = False        # smooth colour banding in skies, walls and shadows
+    steady: bool = True         # video: each frame is made with the frames beside it, so fine detail does
+                                # not shimmer (steady.py); nothing to do for a single picture
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -796,6 +798,16 @@ def _cleanup_words(plan: Plan) -> list[str]:
     return words
 
 
+def _steadier(media: Media, plan: Plan, r: Route):
+    """The shimmer-calming step for this job, or None (a picture, switched off, nothing for the model to
+    enlarge, or OpenCV is not there). It is for the detail the model makes: a clip that is only cleaned
+    keeps its own frames."""
+    if media.kind != "video" or not plan.steady or media.frames < 2 or not r.passes:
+        return None
+    from . import steady
+    return steady.Steady() if steady.available() else None
+
+
 def _finish_words(plan: Plan) -> list[str]:
     words = []
     if plan.deband:
@@ -805,8 +817,9 @@ def _finish_words(plan: Plan) -> list[str]:
     return words
 
 
-def _decode_cmd(media: Media, plan: Plan, info: dict, at: float | None = None) -> list[str]:
-    """ffmpeg reading the clip: clean-up filters, then every frame as 16-bit RGB at the stored size."""
+def _decode_cmd(media: Media, plan: Plan, info: dict, at: float | None = None, count: int = 1) -> list[str]:
+    """ffmpeg reading the clip: clean-up filters, then every frame as 16-bit RGB at the stored size
+    (with `at`: `count` frames from that moment on)."""
     w, h = info["stored"]
     vf = _cleanup_filters(plan)
     if info.get("vfr") and at is None:
@@ -824,7 +837,7 @@ def _decode_cmd(media: Media, plan: Plan, info: dict, at: float | None = None) -
         cmd += ["-ss", f"{max(0.0, at - 1.0):.3f}"]
     cmd += ["-i", media.path, "-map", "0:v:0", "-an", "-sn", "-vf", ",".join(vf)]
     if at is not None:
-        cmd += ["-ss", f"{min(1.0, at):.3f}", "-frames:v", "1"]
+        cmd += ["-ss", f"{min(1.0, at):.3f}", "-frames:v", str(max(1, count))]
     return cmd + ["-f", "rawvideo", "-pix_fmt", "rgb48le", "-"]
 
 
@@ -1006,7 +1019,8 @@ def _write_report(media: Media, plan: Plan, r: Route, result: dict, findings: di
               f"{'two passes' if r.passes == 2 else 'one pass'}, AI strength {plan.ai_strength:.2f})")
     else:
         ai = "no AI upscale needed (already at the finished size)"
-    lines.append("Done: " + ", ".join(done) + "; " + ai + "".join(", " + w for w in _finish_words(plan)))
+    lines.append("Done: " + ", ".join(done) + "; " + ai + (", shimmer calmed (each frame made with the frames "
+                 "beside it)" if result.get("steady") else "") + "".join(", " + w for w in _finish_words(plan)))
     deliver = _deliver(media, plan, bool(info.get("hdr")))
     lines.append(f"Delivered: {Path(result['output']).name}, {result['width']}x{result['height']}, "
                  f"{DELIVER_NAMES[deliver]}")
@@ -1110,6 +1124,10 @@ def _run_video(media, plan, r, info, out_dir, up, log, progress, cancel) -> dict
         log(f"Upscaling with the AI on the {up.provider} ({_route_words(r, (sw, sh))})...")
     else:
         log("Upscaling: not needed, the clip is already this size.")
+    steadier = _steadier(media, plan, r)
+    calm = {"on": steadier is not None, "note": ""}
+    if steadier is not None:
+        log("Calming shimmer: each frame is made with the frames beside it.")
     dec = _popen(_decode_cmd(media, plan, info), stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
     enc = _popen(_encode_cmd(media, plan, (ow, oh), (tw, th), rate, part, info), stdin=subprocess.PIPE,
                  stderr=subprocess.PIPE, stdout=subprocess.DEVNULL)
@@ -1153,6 +1171,20 @@ def _run_video(media, plan, r, info, out_dir, up, log, progress, cancel) -> dict
         put(q_in, None)
 
     def writer():
+        def write(a):
+            enc.stdin.write(memoryview(np.ascontiguousarray(a, dtype="<u2")).cast("B"))
+
+        def steadied(item) -> list:
+            """The frames ready to write once `item` has come (None: the clip has ended). If the step fails
+            part way, the job carries on without it and no frame is lost."""
+            if not calm["on"]:
+                return [] if item is None else [item]
+            try:
+                return steadier.flush() if item is None else steadier.push(item)
+            except Exception as e:  # noqa: BLE001
+                calm["on"], calm["note"] = False, str(e)[:200]
+                return steadier.held()
+
         try:
             while True:
                 try:
@@ -1161,9 +1193,10 @@ def _run_video(media, plan, r, info, out_dir, up, log, progress, cancel) -> dict
                     if stop.is_set():
                         return
                     continue
+                for frame in steadied(item):
+                    write(frame)
                 if item is None:
                     break
-                enc.stdin.write(memoryview(np.ascontiguousarray(item, dtype="<u2")).cast("B"))
         except (BrokenPipeError, OSError, ValueError):
             if not stop.is_set():
                 errors.append("the encoder stopped early")
@@ -1235,44 +1268,81 @@ def _run_video(media, plan, r, info, out_dir, up, log, progress, cancel) -> dict
     os.replace(part, out)
     ticker.tick(done, force=True)
     busy = time.monotonic() - (busy_from or time.monotonic())
-    return {"output": str(out), "frames": done, "_busy": busy, "_work": done * sw * sh / 1e6 * r.work}
+    if calm["note"]:
+        log(f"Calming shimmer stopped part way ({calm['note']}); the rest of the clip was made without it.")
+    return {"output": str(out), "frames": done, "_busy": busy, "_work": done * sw * sh / 1e6 * r.work,
+            "steady": steadier is not None and not calm["note"]}
 
 
 # ---------------------------------------------------------------- before / after
 
-def _frame_at(media: Media, plan: Plan, info: dict, at: float | None) -> np.ndarray:
-    """One frame of a clip as 16-bit RGB at its stored size, through the plan's clean-up filters."""
+def _frames_at(media: Media, plan: Plan, info: dict, at: float | None,
+               beside: bool = False) -> tuple[list[np.ndarray], int]:
+    """The frame of a clip at `at` as 16-bit RGB at its stored size, through the plan's clean-up filters;
+    with `beside`, the frame before it and the frame after it too. Gives the frames and which one was
+    asked for."""
     t = media.duration / 2 if at is None else max(0.0, min(float(at), max(0.0, media.duration - 0.05)))
     w, h = info["stored"]
     need = w * h * 6
-    r = subprocess.run(_decode_cmd(media, plan, info, at=t), capture_output=True, creationflags=_no_window())
+    step = 1.0 / float(info["rate"]) if beside and info.get("rate") else 0.0
+    start, count = (max(0.0, t - step), 3) if beside else (t, 1)
+    want = 1 if beside and t > 0 else 0
+    r = subprocess.run(_decode_cmd(media, plan, info, at=start, count=count), capture_output=True,
+                       creationflags=_no_window())
     data = r.stdout
     if len(data) < need:  # very near the end: take the first frame instead
-        r = subprocess.run(_decode_cmd(media, plan, info, at=0.0), capture_output=True, creationflags=_no_window())
-        data = r.stdout
+        r = subprocess.run(_decode_cmd(media, plan, info, at=0.0, count=count), capture_output=True,
+                           creationflags=_no_window())
+        data, want = r.stdout, 0
     if len(data) < need:
         raise RuntimeError("Could not read a frame from the clip: " + _last_line(r.stderr))
-    return np.frombuffer(data[:need], "<u2").reshape(h, w, 3)
+    frames = [np.frombuffer(data[i * need:(i + 1) * need], "<u2").reshape(h, w, 3) for i in range(len(data) // need)]
+    return frames, min(want, len(frames) - 1)
 
 
-def preview(path: str | Path, plan: Plan | None = None, at: float | None = None):
+def _frame_at(media: Media, plan: Plan, info: dict, at: float | None) -> np.ndarray:
+    """One frame of a clip as 16-bit RGB at its stored size, through the plan's clean-up filters."""
+    frames, want = _frames_at(media, plan, info, at)
+    return frames[want]
+
+
+def preview(path: str | Path, plan: Plan | None = None, at: float | None = None, first=None, cancel=None):
     """(before, after) of one frame at the finished size: before is a plain Lanczos upscale of the
     source, after is the full treatment, finished exactly as the file will be (banding fix and grain
-    included). The middle of the clip when `at` is None."""
+    included). The middle of the clip when `at` is None.
+
+    When shimmer is being calmed the frame is made three times over (itself and the two beside it), so
+    `first(before, after)` is called as soon as the frame made on its own is ready: a window can show
+    that and swap the finished one in. `cancel` (an Event) stops the work between the model's tiles."""
     from PIL import Image
     plan = plan or Plan()
     media = probe(path)
     tw, th = target_size(media, plan)
+    steadier = None
     if media.kind == "image":
         info: dict = {}
         src = _load_image(media.path)[0]
-        clean = _clean_still(src, plan)
+        clean, want = [_clean_still(src, plan)], 0
+        r = route(media, plan)
     else:
         info = _video_info(media.path)
-        src = _frame_at(media, Plan(), info, at)
-        clean = _frame_at(media, plan, info, at) if _cleanup_filters(plan) else src
-    r = route(media, plan, info.get("stored"))
-    after16 = _treat(clean, get_upscaler(r.model) if r.passes else None, r, plan)
-    after = Image.fromarray(_finish_frame(after16, plan, (tw, th), _colour(info), deep=False, seed=1))
+        r = route(media, plan, info.get("stored"))
+        steadier = _steadier(media, plan, r)
+        raw, want = _frames_at(media, Plan(), info, at, beside=steadier is not None)
+        src = raw[want]
+        clean = _frames_at(media, plan, info, at, beside=steadier is not None)[0] if _cleanup_filters(plan) else raw
+        want = min(want, len(clean) - 1)
+    up = get_upscaler(r.model) if r.passes else None
+
+    def finished(frame16: np.ndarray):
+        return Image.fromarray(_finish_frame(frame16, plan, (tw, th), _colour(info), deep=False, seed=1))
     before = Image.fromarray(_to8(src)).resize((tw, th), Image.LANCZOS)
-    return before, after
+    alone = _treat(clean[want], up, r, plan, cancel)
+    if steadier is None or len(clean) < 2:
+        return before, finished(alone)
+    if first is not None:
+        first(before, finished(alone))
+    made: list[np.ndarray] = []
+    for i, frame in enumerate(clean):
+        made += steadier.push(alone if i == want else _treat(frame, up, r, plan, cancel))
+    return before, finished((made + steadier.flush())[want])
