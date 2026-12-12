@@ -1,0 +1,37 @@
+name: clearline-probe
+# A developer's quick look (about 3 minutes): runs app/probe/device_probe.py on a real Mac and a real
+# Windows machine and prints, for each of Clearline's models, whether the graphics device (Core ML,
+# DirectML) can run it, how fast, and how close its picture is to the processor's. Nothing is built.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - "app/probe/**"
+      - ".github/workflows/clearline-probe.yml"
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install onnx onnxruntime numpy
+      - run: sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize; sw_vers
+      - run: python app/probe/device_probe.py
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install onnx onnxruntime-directml numpy
+      - run: Get-CimInstance Win32_VideoController | Select-Object Name, AdapterRAM, DriverVersion | Format-List
+        shell: pwsh
+      - run: python app/probe/device_probe.py natural
