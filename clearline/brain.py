@@ -846,8 +846,7 @@ def suggest(findings: dict, memory: Memory | None = None) -> dict:
                           f"{_describe(field, value)}")
             learned += 1
     if steadies(media, plan):
-        why["steady"] = ("Calms shimmer: each frame is made with the frames beside it, so fine detail holds "
-                         "still instead of crawling")
+        why["steady"] = "Calms shimmer: each frame is made with its neighbours, so fine detail flickers less"
     est = estimate(media, plan, memory)
     r = route(media, plan)
     if plan.engine != "cloud" and r.passes and r.need >= SECOND_PASS_FROM:

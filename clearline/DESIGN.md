@@ -108,8 +108,12 @@ clip uses the box turned on its side), even numbers, never smaller than the sour
   without it and the report does not claim it.
   Measured 2026-12-12 on film with a known answer (Tears of Steel, 2x from H.264, five scenes with
   people, street, foliage, action and a close-up): closer to the real picture in every scene (+0.28 dB
-  on lightly squeezed clips, +0.12 on heavily squeezed ones), frame-to-frame shimmer on a pan about
-  halved, worst extra error 3.6 levels (no ghosting). Cost: about 0.4 s for a 4K frame on 4 processor
+  on lightly squeezed clips, +0.12 on heavily squeezed ones); shimmer 24% and 19% lower (the error
+  against the real picture, moved from one frame onto the next with the real picture's own motion, and
+  compared where that motion could be followed; 14 to 32% across the scenes), about half on a clean
+  test pan; worst extra error 3.6 levels (no ghosting). A refinement, not a transformation: a clip
+  whose background the encoder already holds still (a locked-off shot) gains little. A wider
+  tolerance (12, 16, 24 levels) lowers shimmer no further and hurts fast action. Cost: about 0.4 s for a 4K frame on 4 processor
   cores, a tenth to a sixth more time for a job the processor does alone; beside a graphics device it
   runs while the model makes the next frame. Radius 2 (two neighbours each side) was not reliably
   better and worse on fast action; sharpening afterwards hurt.

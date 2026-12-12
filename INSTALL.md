@@ -157,8 +157,8 @@ For Macs with an Apple chip (M1 or newer) running macOS 14 (Sonoma) or newer.
    will do (for example: light noise clean-up, AI upscale to 4K, calm shimmer, fine film
    grain, deliver as ProRes 422 HQ) and roughly how long it will take on this computer. Drag the
    line across the before/after picture to compare. (Calm shimmer makes each frame of a video
-   with the frames beside it, so fine detail holds still; the preview shows the frame at once and
-   then again with that done.)
+   with the frames beside it, so fine detail flickers less as the picture moves; the preview shows
+   the frame at once and then again with that done.)
 3. Press **Make it 4K**. The window shows each step, the frames done and the time left. Cancel
    stops it at once.
 4. When it finishes, press **Looks great** or **Not quite** (which offers the two or three

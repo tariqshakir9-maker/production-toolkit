@@ -8,10 +8,11 @@ wherever a neighbour then shows the same thing, the three are averaged. Where it
 came into view, a cut, motion that could not be followed) that neighbour is left out at that spot, so
 nothing ghosts.
 
-Measured on film with a known answer (2x from H.264, people, action, foliage, 2026-12-12): closer to
-the real picture in every scene (0.3 dB on lightly compressed clips), and on a slow pan the
-frame-to-frame shimmer is halved. Heavier still-picture models were tried first and did not do this:
-they invent detail instead.
+Measured on film with a known answer (2x from H.264, people, street, foliage, action, 2026-12-12):
+closer to the real picture in every scene (0.3 dB on lightly compressed clips) and about a fifth to a
+quarter less shimmer where the picture moves (half on a clean test pan). A refinement, not a
+transformation. Heavier still-picture models were tried first and did not do this: they invent
+detail instead.
 
 Needs OpenCV (`cv2`); `available()` says whether it is there. All of it runs on the processor.
 """
