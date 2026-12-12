@@ -1,0 +1,111 @@
+# Builds Cutline for Windows: the app (PyInstaller, with ffmpeg inside), a self-test of the built app on a
+# generated film, pictures of the app and the installer, and Cutline-Setup.exe.
+# Start it by hand (Actions > cutline-app > Run workflow), or push a tag cutline-vX.Y.Z to also attach the
+# installer to that release. (Scriptline's own builds use tags vX.Y.Z, so the two never start each other.)
+name: cutline-app
+on:
+  workflow_dispatch:
+  push:
+    tags: ["cutline-v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env:
+      APP_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.0.0-test' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python packages
+        run: |
+          pip install -r requirements.txt
+          pip install pyinstaller
+      - name: Get ffmpeg
+        shell: bash
+        run: |
+          curl -sSL -o ffmpeg.zip https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip
+          python -c "import zipfile; zipfile.ZipFile('ffmpeg.zip').extractall('ffmpeg_src')"
+          mkdir -p ffmpeg_bin
+          cp ffmpeg_src/*/bin/ffmpeg.exe ffmpeg_src/*/bin/ffprobe.exe ffmpeg_bin/
+          cp ffmpeg_src/*/LICENSE.txt ffmpeg_bin/FFMPEG-LICENSE.txt
+      - name: Run the trailer tests
+        shell: bash
+        run: PATH="$PWD/ffmpeg_bin:$PATH" python -m pytest -q tests/test_trailer*.py
+      - name: Name, icon, installer pictures and version
+        shell: bash
+        run: |
+          echo "APP_NAME=$(python -c 'from toolkit.trailer.look import NAME; print(NAME)')" >> "$GITHUB_ENV"
+          python -m toolkit.trailer.look icon app/cutline.ico
+          python app/cutline_installer_art.py app/art
+          V="${APP_VERSION#cutline-}"; V="${V#v}"
+          echo "__version__ = \"$V\"" > toolkit/_version.py
+          echo "VERSION_NUMBER=$V" >> "$GITHUB_ENV"
+          mkdir -p toolkit/trailer/lessons
+      - name: Build the app
+        shell: bash
+        run: >
+          pyinstaller app/cutline.py --name "$APP_NAME" --icon app/cutline.ico --console --hide-console hide-early --noconfirm
+          --add-binary "ffmpeg_bin/ffmpeg.exe;ffmpeg" --add-binary "ffmpeg_bin/ffprobe.exe;ffmpeg"
+          --add-data "ffmpeg_bin/FFMPEG-LICENSE.txt;ffmpeg"
+          --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers
+          --collect-all av --collect-all onnxruntime --collect-all scenedetect --collect-all cv2
+          --collect-all pysubs2 --collect-all huggingface_hub --collect-all anthropic
+          --collect-all tkinterdnd2 --collect-all keyring --collect-all win32ctypes
+          --add-data "toolkit/trailer/fonts;toolkit/trailer/fonts"
+          --add-data "toolkit/trailer/lessons;toolkit/trailer/lessons"
+          --add-data "toolkit/lessons;toolkit/lessons"
+          --paths . --collect-submodules toolkit
+      - name: Self-test the built app on a generated film
+        timeout-minutes: 30
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $s.Rate = -1
+          $s.SetOutputToWaveFile("$PWD\voice.wav")
+          $s.Speak("They told us the storm would pass by morning. It didn't. Whatever happens tonight, we stay together. Listen to me. There is no going back.")
+          $s.Dispose()
+          # only Windows itself on the PATH: the app must use the ffmpeg packed inside it
+          $env:PATH = "C:\Windows\System32;C:\Windows"
+          & "dist\$env:APP_NAME\$env:APP_NAME.exe" --self-test --voice voice.wav --out selftest_out --log selftest_log.txt --teach --minutes 25 2>&1 | Out-Host
+          $code = $LASTEXITCODE
+          Get-ChildItem -Recurse selftest_out -ErrorAction SilentlyContinue | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 300 | Out-Host
+          if ($code -ne 0) { exit 1 }
+      - name: Screenshots of the built app
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          .\app\cutline_shots.ps1 -Exe "dist\$env:APP_NAME\$env:APP_NAME.exe" -Name $env:APP_NAME -Out app_shots
+      - name: Make the installer
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" app\cutline_installer.iss
+      - name: Screenshots of the installer
+        shell: pwsh
+        run: .\app\cutline_shots.ps1 -Installer "dist\$env:APP_NAME-Setup.exe" -Name $env:APP_NAME -MaxInstallSeconds 300 -Out installer_shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ env.APP_NAME || 'Cutline' }}-${{ env.APP_VERSION }}
+          path: |
+            dist/*-Setup.exe
+            selftest_log.txt
+            selftest_out/**
+            app_shots/**
+            installer_shots/**
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          # The release may already exist (made on the GitHub website): then just attach the installer.
+          if gh release view "${{ github.ref_name }}" > /dev/null 2>&1; then
+            gh release upload "${{ github.ref_name }}" "dist/$APP_NAME-Setup.exe" --clobber
+          else
+            gh release create "${{ github.ref_name }}" "dist/$APP_NAME-Setup.exe" --title "$APP_NAME $VERSION_NUMBER" --notes "Download $APP_NAME-Setup.exe and double-click it."
+          fi
