@@ -1,5 +1,5 @@
 
-Qualcomm AI Hub Workbenchaihub-2026.11.20.0:öç¯
+Qualcomm AI Hub Workbenchaihub-2026.11.20.0:çò¯
 ´
 image
 model.body.0.weight
@@ -1145,9 +1145,9 @@ asymmetric *
     return self.model(image)
   File "/home/ubuntu/actions-runner/_work/ai-hub-models-internal/ai-hub-models-internal/build/ci-envs/qaihm-build/lib/python3.12/site-packages/qai_hub_models/extern/basicsr/archs/srvgg_arch.py", line 81, in forward
     base = F.interpolate(x, scale_factor=self.upscale, mode="nearest")
-ž	
+—	
 pixel_shuffle
-upsample_nearest2dupscaled_imagenode_add"AddJ¸
+upsample_nearest2dnet_outnode_add"AddJ¸
 	namespaceª: qai_hub_models.models.real_esrgan_general_x4v3.model.Real_ESRGAN_General_x4v3/model: qai_hub_models.extern.basicsr.archs.srvgg_arch.SRVGGNetCompact/add: aten.add.TensorJÉ
 pkg.torch.onnx.class_hierarchy¦['qai_hub_models.models.real_esrgan_general_x4v3.model.Real_ESRGAN_General_x4v3', 'qai_hub_models.extern.basicsr.archs.srvgg_arch.SRVGGNetCompact', 'aten.add.Tensor']Jœ
 pkg.torch.onnx.fx_node%add : [num_users=1] = call_function[target=torch.ops.aten.add.Tensor](args = (%pixel_shuffle, %upsample_nearest2d), kwargs = {})J2
@@ -1155,7 +1155,54 @@ asymmetric *
 pkg.torch.onnx.stack_traceàFile "/home/ubuntu/actions-runner/_work/ai-hub-models-internal/ai-hub-models-internal/build/ci-envs/qaihm-build/lib/python3.12/site-packages/qai_hub_models/models/templates/super_resolution/model.py", line 81, in forward
     return self.model(image)
   File "/home/ubuntu/actions-runner/_work/ai-hub-models-internal/ai-hub-models-internal/build/ci-envs/qaihm-build/lib/python3.12/site-packages/qai_hub_models/extern/basicsr/archs/srvgg_arch.py", line 82, in forward
-    out += base
+    out += base
+n
+net_out
+lock_shrink_w
+lock_smalllock_shrink"Conv*
+group *
+kernel_shape@@ *
+strides@@ 
+-
+image
+
+lock_small	lock_difflock_sub"Sub
+n
+	lock_diff
+lock_soft_w	lock_softlock_soften"Conv*
+group *
+kernel_shape@@ *
+pads@@@@ 
+}
+	lock_soft
+ 
+lock_scaleslock_uplock_enlarge"Resize*/
+coordinate_transformation_mode"
+half_pixel *
+mode"linear 
+)
+net_out
+lock_uplockedlock_add"Add
+t
+image
+ 
+lock_scalesplain	mix_plain"Resize*/
+coordinate_transformation_mode"
+half_pixel *
+mode"linear 
+)
+locked
+plain
+mix_detailmix_sub"Sub
+0
+
+mix_detail
+strength
+mix_scaledmix_mul"Mul
++
+plain
+
+mix_scaledupscaledmix_add"Add
 main_graph*š@Bmodel.body.0.biasJ€@¢?|??ð~@Š=Ð—?Ï‚N?ñyÀ’7 @9À¡œÊ=F¶FÀÓÀ~C@j?º¬Ñ&?¸†BÁ„„­À%íh?Êm?µ=u>Œ×X?ŒØ.?ús?×ÁÌÆÿ¾ð¡?@Úa›?ùC@Bãê?†À’?ŽpÈ?°„k@Æ?Cþ>Õ‘ÀëÑ>?‹µÚ?ô¾¼?=†*À¤ê'¿gUÁcgÙ?É´ŠÁÎ·ÀáË¡?4÷å½K%@#ÝÙ? [¼TaÖ?5w?€‡¾ÀÕ Aª8ÀœPð@àþ<§¬@>c?‹J6?¸¢^@Ÿo˜ÁE™ì?”Â¹ÀBs#?*š@Bmodel.body.2.biasJ€XxÁÊŸÃ@7yHÀ];£@ìÐ¿ò=&A»Þ'Àš5j?ŠžV@Ll¾T(AdÀÔ?¡”yÀ»ÂÊ>¥`@~»æ?”¢c@öEÀd· @¾]Àc©@ÁÓK@šr¿ªuÀžàÙ@¡`sÀ$|‘¾4U?òî´Àqyº@ÇºaÀ+x¿XpjÁ~2G¿¹@ü^*@Á7@Ú•;A!È8AHÌcÀhYÁrüŸ?áxÃÀÜ&Á?¹têÀQ Á^«A¤<AöÇ?u¡@,€-> 9×Áðåœ@&pÁš|Ý@¿ZAoã@.ò{@ú.@P ¦=D&AÊoX@˜ŽÀ¿ê:N@*š@Bmodel.body.4.biasJ€¢0À0-H½îqÀSæ™?¢=“@Ò„@ÚŽºÀÞSÁÈUÆ½)`S@¾Á?Da
 @~6ÀÄì¹¿nÓ@ºB@¡P@–À¿HG¸@¬}¿2 ‰@;(/À&§8?]Ã¾ÀÏ²›?¥¹‚@OÛE@Úä?’—o@5”O?Å¢¾@ A[<«U@û¬@VCð@à‡…?÷› @ŒÀ¼@”UÀ	Ü?J=zÀ¢‰¼?š¿@¥ù¾Xì ¿~Lß?¨å@ÒÉ|@EyÂ?Akv@ ’'<>€ÀŒ¶ž?2ÑÄ?ŒÀàú]¿ö”ÀèDj¾t[t¿€OP¼0ù‡?T˜Ì¿| ¯@ñ¡E?*š@Bmodel.body.6.biasJ€§y„@ó?+
 tÀ‡¦˜?ôýÝ?Iã=ž_X¿ÏëÀ7À£@5§€?Í‹µ?¢H@šO°¿xF
@@ -17747,23 +17794,23 @@ y¹?:·©»jŒº&Ü»Ê:9;ô9ëð9ù‹±9*99H(»>­Æ;ªËm»¶Âuºm €:á¦Ï9_Â*:«GøºžC>ºPþ#:ï
 <±Â:ùÊ:!- :²¬;V¸[»g’9»5<ùko»3Bª:€Z;0Ù4»9¢îB¸IÏÊ9:ý³ºf¨;ÎF°¹¡!¼b—¼¼gšº„ö¤:OkŠ»L\}ºÂá;ƒFð;Åo–º)¼)!Òºïì¹ÛØ¥:±&ºz;G:T'B»})&ºÂeË9ë‹k<Üí"8£ý¢9éþ8.+oºèL9,;âºoÿ:§‰!»´
 šºï#9ìN¹·6¾ºØœ ¹ûŒ;ÂwÌ;C'9ØSo¸¸(÷¸G¿:¡7»Ö%@ººˆ¼‘3<¨i: 2‡:¸¯u;ÿUÇ:Rg‰9Ù79¾9”îy¹p*—;<8–;^èÕ·h#;Àï±º"_5:Pu'ºôÎ¥º"¾:BÎ³:ký»*0:Ó¯»`1“º®3ÿ¸tŸ:2©:¬°:¾Ù!=â»;pw¯7ïaÝ:d~ˆ:žš¹¢ùu:iT¹h+:z¿â;&%;Ë¸v9õñ¹.BºŸÕ&:*}3ºÆj]:0Éº@<`<.±¿:õ—Ðº½+”»™$W8â|w9\eá¹VXP¹DÖÖº•$Èºn ¹·@°<<Ä¸ºþª9·é–ºZi9ñ®»´ü;÷¶>º ß®·S½×;Ï:H'Í¹*ùB:/}²¹2Wƒ¹F…ºÜˆù:Ð“ºó`¹:ðF~;¹“Õ¹žÑÍ:4~$9Ô»,ºì·;`ä:³òº}m‹;šÙ¹Öš8@Øp8¯û9¨éƒ8hø»¼@b=»}æß8L(¢:>~•¸a#	ºñÔ-:Œ"¬¹V¯7r·÷»Ä| »HW<¹ƒ÷¡»Î$:¨Ò­9ðëºKyh:©r:C s¼Ëj×º¶Ôc:9M²»!µPº—¿Q:³3]ºÁPº„_ª9˜;ýç‘ºÂAÆºW» 	:<Et8ë8:Ú“sº@ªé:TC; ±H¼T"h9\Ôà:ˆÀäº¥—/¹‚‰':¼¤:A†a:DÎ@<€9‹:üÉÆ¸ç@Ê;DŸºÒW:ÝKºÏ*:œ°:=Lz»üƒÍºÏ	:AÑ—º¼£:ðW:åºº§ô
 :POSº<DÈ•;É%Ä9“k?»Nkº
-øû¹£¸fíN¹†œ³::};Ž¨úºðŒzº§@¢ºi‡:Ü¶ò¸•ÄH9ÙfLºMà†º!üÃ»‚AùºŠ½Vºœé82àž9ùÝr9CEïººxj¹-ái:qµ2;È’»Äq8Èš´:ª»	A²¹WOA9À:ž‰º®;E:%á[9„Ì&ºi:%O6:	M»–2<ÕÊ»„i:ž»k¾:áIá;‚8°»ñä:ÙF¬:fXw¹ÔÀX¹æç×»'I¶¹e)=9€Lè¸¤%ë:È0:ÅŸ©»ªÞLº	=»&“Å;i	p¹‘Ý¹³˜:Mí‰:ÿÞ4ºÀ]£:E:²Sô9˜S<žòº'iY»»û¼Ïœ^º©®¹c•:Lî0:žº]Ë;TL“»…Ú:³Ò »€fç:€5¸,Žë:F“N9ŠqcºÀµj¹÷ÔÔ¹Ö¸X:ƒÅºd29Nã":+óÌ:ô›A»9éŠ;= û»Œ:±3˜»+ÙŒ;s#¢»F@½¹ºlUØ9¶…V¹ËŸ<úÝ„º¢À‡:Õ1:oìŽ8Åˆ;Ó=™; ôS»þ:þkÛº¥Zi:‘mö¹Pë°9,S‚»wÀÈ9í):Pý9Åu€9üÃ‘:E”	<§LC:"Ì;\xÜ»6”!¹ˆüò¸j¡v9àsà8ØŽ:ÞÛr;h0/ºv#»Zoì¸u„¹03: ÃM5²€c9‹c»Èº¦¬Š¸D_;Õä¡¹P9’Ì×:{Ý¹Ó6¸9”­/¼ÀÊÂ6 ÊÇ9b~:;çÀ§ºý‘Æ¹=ÞT9!¶¹8.ºZ3O»‘¡:|]wº”òÄ:¸&‚:Q”¾¹ð ,¹FÀ¹á0‘:Pj¼yØ:,!/:)ƒÇ;ƒKø:p *Bval_34J  €?  €?  €@  €@ZŸ
+øû¹£¸fíN¹†œ³::};Ž¨úºðŒzº§@¢ºi‡:Ü¶ò¸•ÄH9ÙfLºMà†º!üÃ»‚AùºŠ½Vºœé82àž9ùÝr9CEïººxj¹-ái:qµ2;È’»Äq8Èš´:ª»	A²¹WOA9À:ž‰º®;E:%á[9„Ì&ºi:%O6:	M»–2<ÕÊ»„i:ž»k¾:áIá;‚8°»ñä:ÙF¬:fXw¹ÔÀX¹æç×»'I¶¹e)=9€Lè¸¤%ë:È0:ÅŸ©»ªÞLº	=»&“Å;i	p¹‘Ý¹³˜:Mí‰:ÿÞ4ºÀ]£:E:²Sô9˜S<žòº'iY»»û¼Ïœ^º©®¹c•:Lî0:žº]Ë;TL“»…Ú:³Ò »€fç:€5¸,Žë:F“N9ŠqcºÀµj¹÷ÔÔ¹Ö¸X:ƒÅºd29Nã":+óÌ:ô›A»9éŠ;= û»Œ:±3˜»+ÙŒ;s#¢»F@½¹ºlUØ9¶…V¹ËŸ<úÝ„º¢À‡:Õ1:oìŽ8Åˆ;Ó=™; ôS»þ:þkÛº¥Zi:‘mö¹Pë°9,S‚»wÀÈ9í):Pý9Åu€9üÃ‘:E”	<§LC:"Ì;\xÜ»6”!¹ˆüò¸j¡v9àsà8ØŽ:ÞÛr;h0/ºv#»Zoì¸u„¹03: ÃM5²€c9‹c»Èº¦¬Š¸D_;Õä¡¹P9’Ì×:{Ý¹Ó6¸9”­/¼ÀÊÂ6 ÊÇ9b~:;çÀ§ºý‘Æ¹=ÞT9!¶¹8.ºZ3O»‘¡:|]wº”òÄ:¸&‚:Q”¾¹ð ,¹FÀ¹á0‘:Pj¼yØ:,!/:)ƒÇ;ƒKø:p *Bval_34J  €?  €?  €@  €@*ÜBlock_shrink_wJÀ  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=  €=*æBlock_soft_wJÌ/§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§</§<*#Block_scalesJ  €?  €?  €@  €@Z!
 image
 
 
 
 h
-w"=
-/pkg.torch.export.graph_signature.InputSpec.kind
-USER_INPUT"=
-5pkg.torch.export.graph_signature.InputSpec.persistentNonebk
-upscaled_image
+wZ
+strength
+
+
+b$
+upscaled
 
 
 
 H
-W"?
-0pkg.torch.export.graph_signature.OutputSpec.kindUSER_OUTPUT‚‡2
+W‚‡2
 0pkg.torch.export.ExportedProgram.graph_signatureÒ1
 # inputs
 p_model_body_0_weight: PARAMETER target='model.body.0.weight'

@@ -60,22 +60,36 @@ def test_target_size(w, h, size, expect):
     assert tw % 2 == 0 and th % 2 == 0
 
 
-def test_model_input_size():
-    m = media(1280, 720)
-    assert engine.model_input_size(m, Plan(quality="fast")) == (960, 540)       # 4x lands on 4K
-    assert engine.model_input_size(m, Plan(quality="best")) == (1280, 720)      # the source itself
-    assert engine.model_input_size(media(3840, 2160), Plan(quality="best"))[0] <= 1920  # capped
-    assert engine.model_input_size(media(64, 48), Plan(size="2x")) == (32, 24)
+def test_route():
+    """How much the picture grows decides how the AI is used; it always reads the source at full size."""
+    hd, small, big = media(1920, 1080), media(1280, 720), media(3840, 2160)
+    r = engine.route(hd, Plan())
+    assert (r.model, r.passes, r.factor, r.shrink, r.work) == ("natural", 1, 2, 1, 1.0) and r.need == 2.0
+    assert engine.route(small, Plan()).passes == 1                       # 3 times: one pass and a plain resize
+    r = engine.route(small, Plan(quality="best"))
+    assert (r.passes, r.factor, r.work) == (2, 4, 5.0)                   # or a second pass on request
+    assert engine.route(hd, Plan(quality="best")).passes == 1            # twice: a second pass would add nothing
+    r = engine.route(big, Plan())
+    assert (r.model, r.passes, r.factor, r.work) == ("", 0, 1, 0.0)      # already 4K: no AI at all
+    r = engine.route(hd, Plan(model="smooth"))
+    assert (r.model, r.passes, r.factor, r.shrink) == ("smooth", 1, 2, 2)  # the 4x model, halved on the way out
+    r = engine.route(small, Plan(model="smooth"))
+    assert (r.factor, r.shrink) == (4, 1)
+    wide_tape = engine.route(media(1024, 576), Plan(), stored=(720, 576))  # stretched pixels: stored size counts
+    assert abs(wide_tape.need - 3840 / 720) < 1e-6
 
 
 def test_plan_round_trip():
-    p = Plan(size="1080p", quality="best", ai_strength=0.6, denoise=2, deblock=True, grain=1, deliver="h265")
+    p = Plan(size="1080p", quality="best", model="smooth", ai_strength=0.6, denoise=2, deblock=True, deband=True,
+             grain=1, deliver="h265")
     d = p.to_dict()
     assert Plan.from_dict(d) == p
     assert Plan.from_dict({**d, "unknown": 1}) == p
     q = Plan.from_dict({"denoise": "7", "ai_strength": 3, "deblock": "true", "grain": "x"})
     assert q.denoise == 2 and q.ai_strength == 1.0 and q.deblock is True and q.grain == 0
     assert Plan.from_dict(None) == Plan()
+    old = Plan.from_dict({"model": "finest", "quality": "ultra"})      # names from an earlier version
+    assert (old.model, old.quality) == ("natural", "fast")
 
 
 def test_grid_covers_with_overlap():
@@ -117,37 +131,132 @@ def test_probe_rotated_clip_reports_shown_size(tmp_path):
 
 # ---------------------------------------------------------------- the model
 
-def test_upscaler_is_4x_and_keeps_colour_order():
-    up = engine.get_upscaler("general")
+def natural_picture(w=96, h=72, seed=3):
+    """A soft picture with some detail (random blobs enlarged), 8-bit."""
+    rng = np.random.default_rng(seed)
+    return np.asarray(Image.fromarray(rng.integers(0, 255, (h // 6, w // 6, 3), dtype=np.uint8)).resize((w, h), Image.BICUBIC))
+
+
+def test_upscaler_doubles_and_keeps_colour_order():
+    up = engine.get_upscaler("natural")
     img = np.zeros((40, 52, 3), np.uint8)
     img[:, :, 0] = 220                      # red picture
     out = up.upscale(img)
-    assert out.shape == (160, 208, 3)
-    assert out[..., 0].mean() > 150 and out[..., 2].mean() < 60
-    assert up.provider == "processor"
+    assert out.shape == (80, 104, 3) and out.dtype == np.uint8
+    assert out[..., 0].mean() > 200 and out[..., 2].mean() < 20
+    deep = up.upscale(img.astype(np.uint16) * 257)
+    assert deep.dtype == np.uint16 and deep.shape == (80, 104, 3)
+    assert abs(deep[..., 0].mean() / 257 - out[..., 0].mean()) < 1
+    assert up.provider == "processor" and up.scale == 2
+    assert up.speed > 0 and any("megapixels a second" in n for n in up.notes)   # it timed itself
+    assert engine.measured_speed("natural") == ("processor", up.speed)
+
+
+def test_smooth_model_is_4x_or_halved():
+    up = engine.get_upscaler("smooth")
+    img = natural_picture(48, 36)
+    assert up.upscale(img).shape == (144, 192, 3)
+    half = up.upscale(img, shrink=2)
+    assert half.shape == (72, 96, 3)
+    assert abs(half.mean() - img.mean()) < 1.0
+
+
+@pytest.mark.parametrize("model", ["natural", "smooth"])
+def test_source_lock_keeps_colour_and_brightness(model):
+    """Whatever the network does, the result averaged back down is the source (the grade does not drift)."""
+    up = engine.get_upscaler(model)
+    img = natural_picture()
+    deep = img.astype(np.uint16) * 257
+    out = up.upscale(deep).astype(np.float64)
+    k = up.scale
+    back = out.reshape(img.shape[0], k, img.shape[1], k, 3).mean(axis=(1, 3)) / 257
+    assert abs(back.mean() - img.mean()) < 0.15                       # overall level, in 8-bit steps
+    for c in range(3):
+        assert abs(back[..., c].mean() - img[..., c].mean()) < 0.2     # and each colour
+    if model == "natural":
+        inner = np.abs(back - img)[4:-4, 4:-4]
+        assert inner.mean() < 4                                        # locally close too (the lock is soft on purpose)
+
+
+def test_strength_mixes_with_a_plain_enlargement():
+    up = engine.get_upscaler("natural")
+    img = natural_picture().astype(np.uint16) * 257
+    full, half, none = (up.upscale(img, strength=k).astype(np.float64) for k in (1.0, 0.5, 0.0))
+    plain = np.dstack([np.asarray(Image.fromarray(img[..., c].astype(np.float32), "F").resize(
+        (img.shape[1] * 2, img.shape[0] * 2), Image.BILINEAR)) for c in range(3)])
+    assert np.abs(none - plain)[4:-4, 4:-4].mean() < 40                # strength 0 is the plain enlargement
+    assert np.abs(full - none).mean() > 50                             # strength 1 is not
+    assert np.abs(half - (full + none) / 2).mean() < 2                 # and 0.5 lies exactly between
 
 
 def test_tiles_leave_no_seams(monkeypatch):
-    """Tiled (as on a graphics card: fixed tiles) and whole-picture results match closely."""
-    rng = np.random.default_rng(3)
-    base = np.asarray(Image.fromarray(rng.integers(0, 255, (24, 36, 3), dtype=np.uint8)).resize((200, 150), Image.BICUBIC))
-    up = engine.Upscaler("general")
+    """Tiled (as on a graphics card: fixed tiles, padded pieces) and whole-picture results match closely."""
+    base = natural_picture(200, 150).astype(np.uint16) * 257
+    up = engine.Upscaler("natural")
     whole = up.upscale(base).astype(int)
-    monkeypatch.setitem(engine.Upscaler.GPU_TILE, "general", 128)
+    monkeypatch.setattr(up, "gpu_tile", 96)
     monkeypatch.setattr(up, "provider_id", "FakeGPU")       # fixed-size tiles path
-    monkeypatch.setattr(up, "_run", lambda x: up.session.run(None, {"image": x})[0])
-    tiled = up.upscale(base).astype(int)
-    diff = np.abs(whole - tiled)
+    assert up._tile_size() == (96, True)
+    calls = []
+    tiled = up.upscale(base, on_tile=lambda done, total: calls.append((done, total))).astype(int)
+    assert calls and calls[-1][0] == calls[-1][1] and calls[-1][1] > 1
+    diff = np.abs(whole - tiled) / 257
     assert diff.mean() < 0.5 and np.percentile(diff, 99.5) <= 3
 
 
-def test_blend_strength():
-    ai = np.full((8, 8, 3), 200, np.uint8)
-    small = np.full((2, 2, 3), 100, np.uint8)
-    assert engine.blend(ai, small, 1.0) is ai
-    mid = engine.blend(ai, small, 0.5)
-    assert abs(int(mid.mean()) - 150) <= 1
-    assert abs(int(engine.blend(ai, small, 0.0).mean()) - 100) <= 1
+def test_cancel_between_tiles(monkeypatch):
+    up = engine.Upscaler("natural")
+    monkeypatch.setattr(up, "cpu_tile", 64)
+    stop = threading.Event()
+    with pytest.raises(engine.Cancelled):
+        up.upscale(natural_picture(200, 150), cancel=stop, on_tile=lambda done, total: stop.set())
+
+
+# ---------------------------------------------------------------- finishing
+
+def ramp16(w=640, h=64, lo=0.0, hi=1.0):
+    x = np.linspace(lo * 65535, hi * 65535, w)[None, :, None] * np.ones((h, 1, 3))
+    return x.astype(np.uint16)
+
+
+@pytest.mark.parametrize("plan", [Plan(grain=1), Plan(deband=True), Plan(grain=2, deband=True), Plan()])
+def test_finishing_keeps_levels(plan):
+    """Size, banding fix and grain must not shift brightness or colour (a wrong range would lift the blacks)."""
+    frame = ramp16(lo=0.1, hi=0.9)
+    for target in ((640, 64), (1280, 128)):
+        out = engine._finish_frame(frame, plan, target).astype(np.float64)
+        assert out.shape == (target[1], target[0], 3)
+        ref = np.linspace(0.1 * 65535, 0.9 * 65535, target[0])
+        err = (out.mean(axis=(0, 2)) - ref)[16:-16] / 257
+        assert abs(err.mean()) < 0.15 and np.abs(err).max() < (4.5 if plan.grain else 1.0)   # grain is random
+    patch = np.zeros((32, 96, 3), np.uint16)
+    patch[:, :32], patch[:, 32:64], patch[:, 64:] = (60000, 5000, 5000), (5000, 60000, 5000), (5000, 5000, 60000)
+    out = engine._finish_frame(patch, Plan(deband=True), (96, 32)).astype(int)
+    for i, colour in enumerate(((60000, 5000, 5000), (5000, 60000, 5000), (5000, 5000, 60000))):
+        assert np.abs(out[16, i * 32 + 16] - colour).max() < 40       # strong colours come back the same
+
+
+def test_grain_is_fine_and_on_brightness_only():
+    frame = ramp16(lo=0.4, hi=0.6, h=128)
+    clean = engine._finish_frame(frame, Plan(), (640, 128)).astype(np.float64)
+    fine = engine._finish_frame(frame, Plan(grain=1), (640, 128), seed=1).astype(np.float64)
+    filmic = engine._finish_frame(frame, Plan(grain=2), (640, 128), seed=1).astype(np.float64)
+    n1, n2 = (fine - clean) / 257, (filmic - clean) / 257
+    assert 1.5 < n1.std() < 5 and n2.std() > n1.std() * 1.6
+    assert np.abs(n1[..., 0] - n1[..., 1]).mean() < 0.1 and np.abs(n1[..., 1] - n1[..., 2]).mean() < 0.1  # no colour speckle
+    assert len(np.unique(fine[..., 1])) > 2000                        # the grain lies on 16-bit steps, not 8-bit ones
+    again = engine._finish_frame(frame, Plan(grain=1), (640, 128), seed=1)
+    assert np.array_equal(again, fine.astype(np.uint16))              # the same seed, the same grain (previews)
+
+
+def test_banding_fix_softens_steps():
+    x = (np.linspace(60, 80, 640) // 2 * 2)                           # a slope made of 2-level steps, 64 px wide
+    frame = (x[None, :, None] * np.ones((96, 1, 3)) * 257).astype(np.uint16)
+    plain = engine._finish_frame(frame, Plan(), (640, 96)).astype(np.float64).mean(axis=(0, 2)) / 257
+    fixed = engine._finish_frame(frame, Plan(deband=True), (640, 96)).astype(np.float64).mean(axis=(0, 2)) / 257
+    assert np.abs(np.diff(plain)).max() > 1.9                         # the hard steps
+    assert np.abs(np.diff(fixed)).max() < 1.0                         # are ramps now
+    assert abs(fixed.mean() - plain.mean()) < 0.1
 
 
 # ---------------------------------------------------------------- whole jobs
@@ -171,6 +280,46 @@ def test_image_end_to_end(tmp_path):
     with av.open(r["output"]) as c:
         s = c.streams.video[0]
         assert s.codec_context.pix_fmt.startswith("rgb48") and (s.width, s.height) == (80, 60)
+    deep, _, was_deep = engine._load_image(r["output"])
+    assert was_deep and (deep % 257 != 0).mean() > 0.5                # real 16-bit numbers, not 8-bit ones padded
+
+
+def test_16_bit_pictures_stay_16_bit(tmp_path):
+    src = tmp_path / "deep.png"
+    frame = ramp16(w=80, h=40, lo=0.30, hi=0.32)                      # a slope of 80 steps inside 5 8-bit levels
+    engine._save_image(frame, None, src, "png", deep=True)
+    assert engine._is_deep(src) and not engine._is_deep(__file__)
+    back, alpha, deep = engine._load_image(str(src))
+    assert deep and alpha is None and np.array_equal(back, frame)     # read without losing a bit
+    r = engine.run(src, Plan(size="2x", deliver="png"), tmp_path / "out", log=lambda s: None)
+    out, _, deep = engine._load_image(r["output"])
+    assert deep and out.shape == (80, 160, 3)
+    assert len(np.unique(out[40, :, 1])) > 60                         # the slope is still smooth, not 5 flat bands
+
+
+def test_picture_with_transparency_keeps_it(tmp_path):
+    src = tmp_path / "logo.png"
+    im = Image.fromarray(natural_picture(40, 30)).convert("RGBA")
+    im.putalpha(Image.linear_gradient("L").resize((40, 30)))
+    im.save(src)
+    for deliver in ("png", "tiff"):
+        r = engine.run(src, Plan(size="2x", deliver=deliver), tmp_path / "out", log=lambda s: None)
+        with av.open(r["output"]) as c:
+            assert "a" in c.streams.video[0].codec_context.pix_fmt     # rgba / rgba64
+    out = Image.open(tmp_path / "out" / "logo - Clearline 80x60.png")
+    a = np.asarray(out.getchannel("A")).astype(int)
+    assert a[2].mean() < 30 and a[-3].mean() > 225                     # the fade is still there
+
+
+def test_nothing_to_enlarge_means_no_ai(tmp_path, monkeypatch):
+    monkeypatch.setitem(engine.BOXES, "1080p", (64, 48))               # pretend 64x48 is the finished size
+    clip = make_clip(tmp_path / "c.mp4", size="64x48", audio=False)
+    logs = []
+    r = engine.run(clip, Plan(size="1080p", deliver="h264", deband=True), tmp_path / "out", log=logs.append)
+    assert (r["passes"], r["model"], r["provider"]) == (0, "", "processor")
+    assert (r["width"], r["height"], r["frames"]) == (64, 48, 24)
+    assert any(line.startswith("Upscaling: not needed") for line in logs)
+    assert "no AI upscale needed" in (tmp_path / "out" / "Clearline report.txt").read_text()
 
 
 @pytest.mark.parametrize("deliver,codec,pix", [("prores", "prores", "yuv422p10le"), ("h264", "h264", "yuv420p"),
@@ -224,7 +373,7 @@ def test_run_records_speed(tmp_path):
     from clearline.brain import Memory
     clip = make_clip(tmp_path / "c.mp4", size="160x90", audio=False)
     engine.run(clip, Plan(size="2x", deliver="h264"), tmp_path / "out", log=lambda s: None)
-    assert Memory().speed("processor", "general", "fast") > 0
+    assert Memory().speed("processor", "natural") > 0
 
 
 def test_preview_sizes(tmp_path):
@@ -252,29 +401,66 @@ def test_cli_think_and_upscale(tmp_path, capsys):
     assert main(["upscale", str(tmp_path / "nothing.mp4"), "-o", str(tmp_path / "o")]) == 1
 
 
-def _tiny_fixed_model(path, size=16):
-    """A stand-in 4x model with a fixed 16x16 input (like the downloaded "finest" one before conversion)."""
-    onnx = pytest.importorskip("onnx")
-    from onnx import TensorProto, helper
-    x = helper.make_tensor_value_info("image", TensorProto.FLOAT, [1, 3, size, size])
-    y = helper.make_tensor_value_info("upscaled_image", TensorProto.FLOAT, [1, 3, size * 4, size * 4])
-    scales = helper.make_tensor("scales", TensorProto.FLOAT, [4], [1, 1, 4, 4])
-    node = helper.make_node("Resize", ["image", "", "scales"], ["upscaled_image"], mode="nearest")
-    model = helper.make_model(helper.make_graph([node], "tiny", [x], [y], [scales]),
-                              opset_imports=[helper.make_opsetid("", 13)], ir_version=8)
-    onnx.save(model, str(path))
-    return path
+def colour_tags(path):
+    with av.open(str(path)) as c:
+        cc = c.streams.video[0].codec_context
+        return cc.color_primaries, cc.color_trc, cc.colorspace, cc.color_range
 
 
-def test_fixed_size_model_runs_in_tiles_and_can_be_made_dynamic(tmp_path, monkeypatch):
-    fixed = _tiny_fixed_model(tmp_path / "fixed.onnx")
-    monkeypatch.setattr(engine, "GENERAL_MODEL", fixed)
-    up = engine.Upscaler("general")
-    assert up.fixed == 16
-    img = np.random.default_rng(1).integers(0, 255, (30, 41, 3), dtype=np.uint8)
-    out = up.upscale(img)
-    expect = img.repeat(4, axis=0).repeat(4, axis=1)
-    assert out.shape == expect.shape and np.abs(out.astype(int) - expect).max() <= 1
-    assert engine._make_dynamic(fixed, tmp_path / "dynamic.onnx")
-    monkeypatch.setattr(engine, "GENERAL_MODEL", tmp_path / "dynamic.onnx")
-    assert engine.Upscaler("general").fixed is None
+@pytest.mark.parametrize("deliver", ["prores", "h264", "h265"])
+def test_colour_tags_are_complete(tmp_path, deliver):
+    """A master with 'unknown' colour is flagged at quality control and shown wrongly by some players."""
+    clip = make_clip(tmp_path / "c.mp4", size="64x48", audio=False)
+    r = engine.run(clip, Plan(size="2x", deliver=deliver), tmp_path / "out", log=lambda s: None)
+    assert colour_tags(r["output"]) == (1, 1, 1, 1)                    # BT.709 primaries, curve, matrix; video range
+
+
+def test_prores_is_really_10_bit(tmp_path):
+    clip = make_clip(tmp_path / "c.mp4", size="96x64", audio=False)
+    r = engine.run(clip, Plan(size="2x", deliver="prores"), tmp_path / "out", log=lambda s: None)
+    with av.open(r["output"]) as c:
+        frame = next(c.decode(video=0))
+        y = frame.to_ndarray(format="yuv422p10le")[:frame.height]
+    assert (y % 4 != 0).mean() > 0.4                                   # 8-bit data in a 10-bit file would be 0
+
+
+def test_hdr_colour_is_kept(tmp_path):
+    hdr = tmp_path / "hdr.mp4"
+    subprocess.run([engine.ffmpeg_exe(), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=64x48:r=24:d=0.5",
+                    "-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc",
+                    "-c:v", "libx265", "-x265-params", "log-level=error", "-preset", "ultrafast", str(hdr)], check=True)
+    info = engine._video_info(str(hdr))
+    assert info["wide"] and info["hdr"] and info["trc"] == "smpte2084"
+    logs = []
+    r = engine.run(hdr, Plan(size="2x", deliver="h264"), tmp_path / "out", log=logs.append)
+    with av.open(r["output"]) as c:
+        assert c.streams.video[0].codec_context.name == "hevc"         # 8-bit H.264 cannot carry HDR
+    assert colour_tags(r["output"])[:3] == (9, 16, 9)                  # BT.2020, PQ, BT.2020 matrix
+    assert "HDR" in logs[0] and "HDR" in (tmp_path / "out" / "Clearline report.txt").read_text()
+    r = engine.run(hdr, Plan(size="2x", deliver="prores"), tmp_path / "out", log=lambda s: None)
+    assert colour_tags(r["output"])[:3] == (9, 16, 9)
+
+
+def test_stretched_pixels_come_out_square(tmp_path):
+    """Old wide-screen tape stores narrow pixels: the result has the shape it is shown at, in square pixels."""
+    tape = tmp_path / "tape.mp4"
+    subprocess.run([engine.ffmpeg_exe(), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=72x58:r=25:d=0.4",
+                    "-vf", "setsar=64/45", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast",
+                    str(tape)], check=True)
+    m = engine.probe(tape)
+    assert (m.width, m.height) == (104, 58)                            # 72 x 64/45 = 102.4, rounded up to even
+    assert engine._video_info(str(tape))["stored"] == (72, 58)
+    r = engine.run(tape, Plan(size="2x", deliver="h264"), tmp_path / "out", log=lambda s: None)
+    assert (r["width"], r["height"]) == (208, 116)
+    with av.open(r["output"]) as c:
+        v = c.streams.video[0]
+        assert (v.width, v.height) == (208, 116) and v.sample_aspect_ratio in (None, 1)
+    before, after = engine.preview(tape, Plan(size="2x"))
+    assert before.size == after.size == (208, 116)
+
+
+def test_shipped_models_are_there_and_small():
+    for name, spec in engine.MODELS.items():
+        f = engine.MODEL_DIR / spec["file"]
+        assert f.is_file() and f.stat().st_size < 8_000_000, name
+        assert spec["credit"]

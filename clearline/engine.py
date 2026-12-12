@@ -3,15 +3,27 @@
 For a video, two copies of ffmpeg do the reading and the writing while the AI
 model works in between, so all three run at the same time:
 
-    ffmpeg (decode + clean-up filters + pre-scale)  ->  raw RGB frames over a pipe
-    -> the upscaling model (ONNX Runtime, in tiles) -> blend with a plain Lanczos upscale
-    -> ffmpeg (exact size, film grain, colour tags, ProRes / H.264 / H.265, original sound)
+    ffmpeg (decode + clean-up filters)        ->  raw 16-bit RGB frames over a pipe
+    -> the upscaling model (ONNX Runtime, in tiles, always fed the source at its full size)
+    -> ffmpeg (exact size, banding fix, film grain, colour tags, ProRes / H.264 / H.265, original sound)
 
-Pictures go the same way without ffmpeg (Pillow does the reading and writing).
+Every step keeps 16 bits per colour, so a 10-bit ProRes master really holds 10 bits.
+Pictures go the same way (Pillow or ffmpeg reads them, ffmpeg cleans and finishes single frames).
 
-The model is Real-ESRGAN "general x4v3" (BSD-3 licence, 5 MB, shipped in
-clearline/models). The "finest" model (Real-ESRGAN x4plus, about 13 times slower)
-is downloaded the first time someone asks for it.
+Two models are shipped in clearline/models (built by models/build_models.py):
+
+    natural  2x, the default. Keeps skin, film grain and texture as they are and adds real detail.
+             (2xNomosUni_span_multijpg by Philip Hofmann, CC BY 4.0)
+    smooth   4x, for rough sources. Cleans noise and compression harder, at the price of a smoother look.
+             (Real-ESRGAN realesr-general-x4v3 by Xintao Wang and others, BSD 3-Clause)
+
+Both carry Clearline's "source lock" inside the model file: whatever the network does, the colours and
+brightness of the result are pulled back onto the source, so the grade does not drift.
+
+How much bigger the picture has to get decides the route (see route()): nothing to enlarge = no AI at
+all; up to about 2.4 times = one pass; more = one pass and a plain enlargement for the rest, or a second
+pass ("best") when the time allows. The model never gets a shrunken copy of the source: measured on
+film frames, that was worse than no AI.
 
 Nothing here draws on the screen: the window (gui.py) and the command line
 (__main__.py) both call run(), preview() and probe().
@@ -33,11 +45,14 @@ from pathlib import Path
 import numpy as np
 
 MODEL_DIR = Path(__file__).resolve().parent / "models"
-GENERAL_MODEL = MODEL_DIR / "general_x4v3.onnx"
-FINEST_NAME = "real_esrgan_x4plus.onnx"
-FINEST_URL = ("https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models/"
-              "real_esrgan_x4plus/releases/v0.68.0/real_esrgan_x4plus-onnx-float.zip")
-FINEST_MB = 62
+MODELS = {
+    "natural": {"file": "natural_x2.onnx", "scale": 2, "gpu_tile": 512, "cpu_tile": 640, "name": "Natural",
+                "credit": "2xNomosUni_span_multijpg by Philip Hofmann (CC BY 4.0)"},
+    "smooth": {"file": "smooth_x4.onnx", "scale": 4, "gpu_tile": 384, "cpu_tile": 512, "name": "Smooth",
+               "credit": "Real-ESRGAN realesr-general-x4v3 by Xintao Wang and others (BSD 3-Clause)"},
+}
+ONE_PASS_UP_TO = 2.4           # enlargements up to this need one 2x pass (the rest is a plain resize)
+NO_AI_UP_TO = 1.02             # nothing (worth mentioning) to enlarge: clean up and finish only
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".bmp"}
 BOXES = {"4k": (3840, 2160), "1080p": (1920, 1080)}
@@ -45,12 +60,12 @@ SIZE_NAMES = {"4k": "4K UHD", "1080p": "HD 1080p", "2x": "twice the size", "4x":
 DELIVER_NAMES = {"prores": "ProRes 422 HQ", "h264": "H.264", "h265": "H.265 (10-bit)",
                  "png": "PNG", "tiff": "16-bit TIFF"}
 DELIVER_EXT = {"prores": "mov", "h264": "mp4", "h265": "mp4", "png": "png", "tiff": "tif"}
-BEST_INPUT_CAP = 1920          # "best" quality: longest side the model is given
 PROVIDER_NAMES = {"DmlExecutionProvider": "graphics card (DirectML)",
                   "CoreMLExecutionProvider": "Apple chip (Core ML)",
                   "CUDAExecutionProvider": "graphics card (CUDA)",
                   "CPUExecutionProvider": "processor"}
 GPU_PROVIDERS = ["DmlExecutionProvider", "CoreMLExecutionProvider", "CUDAExecutionProvider"]
+CPU = "CPUExecutionProvider"
 
 
 class Cancelled(RuntimeError):
@@ -63,8 +78,8 @@ class Cancelled(RuntimeError):
 class Media:
     path: str
     kind: str            # "video" | "image"
-    width: int           # as it is shown (a phone clip filmed upright is taller than wide)
-    height: int
+    width: int           # as it is shown (a phone clip filmed upright is taller than wide; old wide-screen
+    height: int          # tape with stretched pixels counts at the width it is shown at)
     fps: float           # 0 for images
     frames: int          # 1 for images (an estimate for video)
     duration: float      # seconds, 0 for images
@@ -76,9 +91,10 @@ class Media:
 class Plan:
     """Everything the pipeline needs. Every field has a sensible default."""
     size: str = "4k"            # "4k" (3840x2160 box) | "1080p" (1920x1080 box) | "2x" | "4x"
-    quality: str = "fast"       # "fast": model runs at target/4 | "best": model runs at source size (capped)
-    model: str = "general"      # "general" (shipped) | "finest" (downloaded on first use)
-    ai_strength: float = 0.85   # 0..1 blend of the AI result over a plain Lanczos upscale
+    quality: str = "fast"       # "fast": one pass of the model | "best": a second pass when the picture
+                                # has to grow more than about 2.4 times (5 times the work)
+    model: str = "natural"      # "natural" | "smooth" (see MODELS)
+    ai_strength: float = 1.0    # 0..1: how much of the AI's detail is kept over a plain enlargement
     denoise: int = 0            # 0 off, 1 light, 2 strong
     deblock: bool = False       # compression blocks
     deflicker: bool = False     # AI-video flicker
@@ -87,6 +103,7 @@ class Plan:
     engine: str = "local"       # "local" | "cloud"
     cloud_model: str = ""       # an id from cloud.MODELS
     deinterlace: bool = False   # old interlaced tape / broadcast footage
+    deband: bool = False        # smooth colour banding in skies, walls and shadows
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -111,7 +128,26 @@ class Plan:
         plan.ai_strength = min(1.0, max(0.0, plan.ai_strength))
         plan.denoise = min(2, max(0, plan.denoise))
         plan.grain = min(2, max(0, plan.grain))
+        if plan.model not in MODELS:
+            plan.model = "natural"
+        if plan.quality not in ("fast", "best"):
+            plan.quality = "fast"
         return plan
+
+
+@dataclass
+class Route:
+    """How a clip gets to its finished size (decided by route())."""
+    model: str           # "natural" | "smooth"; "" when the AI is not needed
+    passes: int          # times the model runs on each frame: 0, 1 or 2
+    factor: int          # how many times bigger the model's result is than the source: 1, 2 or 4
+    shrink: int          # the smooth model always makes 4x; 2 = it is halved on the way out
+    need: float          # how many times bigger the finished picture is than the source
+
+    @property
+    def work(self) -> float:
+        """Megapixels the model reads for each megapixel of source (a second pass reads the 2x result)."""
+        return 0.0 if not self.passes else 1.0 + 4.0 * (self.passes - 1)
 
 
 # ---------------------------------------------------------------- tools and reading
@@ -165,16 +201,9 @@ def probe(path: str | Path) -> Media:
             elif c.duration:
                 duration = c.duration / 1_000_000
             frames = int(v.frames or 0) or int(round(duration * float(rate)))
-            w, h = v.codec_context.width or v.width, v.codec_context.height or v.height
-            rotation = 0
-            try:
-                for frame in c.decode(video=0):
-                    rotation = int(getattr(frame, "rotation", 0) or 0)
-                    break
-            except Exception:
-                pass
-            if rotation % 180:
-                w, h = h, w
+            (w, h), sar = _stored_size(c, v), _pixel_shape(v)
+            if sar != 1:
+                w = _even_up(w * sar)                # shown wider (or narrower) than it is stored
             return Media(path, "video", int(w), int(h), round(float(rate), 3), max(1, frames), round(duration, 3),
                          bool(c.streams.audio), v.codec_context.name or "")
     except ValueError:
@@ -191,15 +220,69 @@ def _rate_of(stream) -> Fraction:
     return Fraction(24)
 
 
+def _stored_size(container, stream) -> tuple[int, int]:
+    """The picture's size in stored pixels, turned the way it is shown."""
+    w = stream.codec_context.width or stream.width
+    h = stream.codec_context.height or stream.height
+    rotation = 0
+    try:
+        for frame in container.decode(video=0):
+            rotation = int(getattr(frame, "rotation", 0) or 0)
+            break
+    except Exception:
+        pass
+    return (int(h), int(w)) if rotation % 180 else (int(w), int(h))
+
+
+def _pixel_shape(stream) -> Fraction:
+    """Width of one stored pixel compared with its height (1 for nearly everything; old tape and DVD differ)."""
+    for src in (stream, stream.codec_context):
+        try:
+            sar = getattr(src, "sample_aspect_ratio", None)
+            if sar and 0.5 < float(sar) < 2.5 and abs(float(sar) - 1) > 0.01:
+                return Fraction(sar.numerator, sar.denominator)
+        except Exception:
+            pass
+    return Fraction(1)
+
+
+# ffmpeg's numbers for the colour tags Clearline keeps (wide colour and HDR)
+_TRC_NAMES = {16: "smpte2084", 18: "arib-std-b67", 14: "bt2020-10", 15: "bt2020-12"}
+
+
 def _video_info(path: str) -> dict:
-    """What the pipeline needs beyond Media: the exact rate, variable rate, colour tags."""
+    """What the pipeline needs beyond Media: the exact rate, variable rate, stored size, colour, sync."""
     import av
     with av.open(path) as c:
         v = c.streams.video[0]
+        cc = v.codec_context
         avg, base = v.average_rate, v.base_rate or v.guessed_rate
         vfr = bool(avg and base and abs(float(avg) - float(base)) > 0.01 * float(base))
-        return {"rate": _rate_of(v), "vfr": vfr, "tagged": v.codec_context.colorspace not in (0, 2, None),
-                "height": v.codec_context.height}
+        primaries, trc = int(getattr(cc, "color_primaries", 2) or 2), int(getattr(cc, "color_trc", 2) or 2)
+        wide = primaries == 9 or trc in (16, 18)
+        offset = 0.0
+        try:  # the picture starts later (or earlier) than the sound in some files: keep them together
+            if c.streams.audio and v.start_time is not None and c.streams.audio[0].start_time is not None:
+                a = c.streams.audio[0]
+                offset = float(v.start_time * v.time_base) - float(a.start_time * a.time_base)
+        except Exception:
+            pass
+        info = {"rate": _rate_of(v), "vfr": vfr, "tagged": cc.colorspace not in (0, 2, None), "height": cc.height,
+                "wide": wide, "hdr": trc in (16, 18), "trc": _TRC_NAMES.get(trc, "bt709"),
+                "offset": offset if 0.001 < abs(offset) < 10 else 0.0}
+        if c.streams.audio:
+            info["audio_codec"] = c.streams.audio[0].codec_context.name or ""
+        info["stored"] = _stored_size(c, v)
+        return info
+
+
+def _colour(info: dict | None) -> dict:
+    """How colour is written in the finished file: HD colour (BT.709) for everything, except wide-colour
+    and HDR clips, which keep their own (BT.2020, PQ or HLG) untouched."""
+    if info and info.get("wide"):
+        return {"matrix": "bt2020", "tags": ("bt2020", info.get("trc", "bt709"), "bt2020nc"),
+                "hdr": bool(info.get("hdr"))}
+    return {"matrix": "bt709", "tags": ("bt709", "bt709", "bt709"), "hdr": False}
 
 
 def _even_up(x: float) -> int:
@@ -220,17 +303,19 @@ def target_size(media: Media, plan: Plan) -> tuple[int, int]:
     return _even_up(w * scale), _even_up(h * scale)
 
 
-def model_input_size(media: Media, plan: Plan) -> tuple[int, int]:
-    """The size the AI model is given. Fast: a quarter of the target (the 4x model lands on it). Best: the
-    source itself, capped so the model's result is never more than twice the target (or 1920 long)."""
+def route(media: Media, plan: Plan, stored: tuple[int, int] | None = None) -> Route:
+    """How this clip gets to its finished size. `stored` is the size in stored pixels when that differs
+    from the size shown (old tape with stretched pixels): the model works on the stored pixels."""
+    w, h = stored or (media.width, media.height)
     tw, th = target_size(media, plan)
-    w, h = media.width, media.height
-    if plan.quality == "best":
-        cap = min(BEST_INPUT_CAP, max(tw, th) / 2)
-        s = min(1.0, cap / max(w, h))
-    else:
-        s = min(1.0, max(tw / 4 / w, th / 4 / h))
-    return max(8, int(math.ceil(w * s))), max(8, int(math.ceil(h * s)))
+    need = max(tw / max(1, w), th / max(1, h))
+    if need <= NO_AI_UP_TO:
+        return Route("", 0, 1, 1, need)
+    if plan.model == "smooth":
+        factor = 2 if need <= ONE_PASS_UP_TO else 4
+        return Route("smooth", 1, factor, 4 // factor, need)
+    passes = 2 if plan.quality == "best" and need > ONE_PASS_UP_TO else 1
+    return Route("natural", passes, 2 ** passes, 1, need)
 
 
 def output_path(media: Media, plan: Plan, out_dir: str | Path) -> Path:
@@ -238,95 +323,16 @@ def output_path(media: Media, plan: Plan, out_dir: str | Path) -> Path:
     return Path(out_dir) / f"{Path(media.path).stem} - Clearline {tw}x{th}.{DELIVER_EXT[_deliver(media, plan)]}"
 
 
-def _deliver(media: Media, plan: Plan) -> str:
-    """The delivery format that fits the source (a picture cannot become ProRes, a clip not a PNG)."""
+def _deliver(media: Media, plan: Plan, hdr: bool = False) -> str:
+    """The delivery format that fits the source (a picture cannot become ProRes, a clip not a PNG, and
+    8-bit H.264 cannot carry HDR, so an HDR clip asked for as H.264 is written as 10-bit H.265)."""
     if media.kind == "image":
         return plan.deliver if plan.deliver in ("png", "tiff") else "png"
-    return plan.deliver if plan.deliver in ("prores", "h264", "h265") else "prores"
+    deliver = plan.deliver if plan.deliver in ("prores", "h264", "h265") else "prores"
+    return "h265" if hdr and deliver == "h264" else deliver
 
 
 # ---------------------------------------------------------------- the AI model
-
-def finest_path() -> Path:
-    from .home import app_home
-    return app_home() / "models" / FINEST_NAME
-
-
-def finest_ready() -> bool:
-    return finest_path().is_file()
-
-
-def ensure_finest(progress=None, log=print) -> Path:
-    """Download the "finest" model the first time (62 MB), make it accept any picture size, keep it."""
-    dest = finest_path()
-    if dest.is_file():
-        return dest
-    import tempfile
-    import urllib.request
-    import zipfile
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    log(f"Reading the clip: first use of the finest model, downloading it once ({FINEST_MB} MB)...")
-    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
-        zpath = Path(tmp) / "model.zip"
-        try:
-            ctx = None
-            try:  # the packaged Mac app has no system certificates for Python; certifi has them
-                import ssl
-
-                import certifi
-                ctx = ssl.create_default_context(cafile=certifi.where())
-            except Exception:
-                pass
-            with urllib.request.urlopen(FINEST_URL, timeout=60, context=ctx) as r, open(zpath, "wb") as f:
-                total = int(r.headers.get("Content-Length") or FINEST_MB * 1_000_000)
-                done, last = 0, 0.0
-                while chunk := r.read(1 << 20):
-                    f.write(chunk)
-                    done += len(chunk)
-                    if progress and time.monotonic() - last > 0.3:
-                        last = time.monotonic()
-                        progress(min(0.99, done / total), f"downloading the finest model, {done >> 20} of {total >> 20} MB")
-        except OSError as e:
-            raise RuntimeError("Could not download the finest model (is the internet connected?). "
-                               "The standard model works without it.") from e
-        with zipfile.ZipFile(zpath) as z:
-            names = [n for n in z.namelist() if n.endswith(".onnx") or n.endswith(".data")]
-            for n in names:
-                (Path(tmp) / Path(n).name).write_bytes(z.read(n))
-        onnx_file = next(Path(tmp).glob("*.onnx"), None)
-        if onnx_file is None:
-            raise RuntimeError("The finest model download was not what was expected; please try again later.")
-        part = dest.with_suffix(".part")
-        if not _make_dynamic(onnx_file, part):
-            # keep the fixed-size model as it is (it is then run in 128-pixel tiles)
-            for f in Path(tmp).iterdir():
-                if f.suffix == ".data":
-                    shutil.copy(f, dest.parent / f.name)
-            shutil.copy(onnx_file, part)
-        os.replace(part, dest)
-    if progress:
-        progress(1.0, "finest model ready")
-    return dest
-
-
-def _make_dynamic(src: Path, dst: Path) -> bool:
-    """Rewrite a fixed-size model so it accepts any height and width (needs the onnx package)."""
-    try:
-        import onnx
-    except ImportError:
-        return False
-    try:
-        m = onnx.load(str(src))  # also loads the weights kept beside it (.data)
-        for value, (hn, wn) in ((m.graph.input[0], ("h", "w")), (m.graph.output[0], ("H", "W"))):
-            dims = value.type.tensor_type.shape.dim
-            dims[2].ClearField("dim_value"); dims[2].dim_param = hn
-            dims[3].ClearField("dim_value"); dims[3].dim_param = wn
-        del m.graph.value_info[:]
-        onnx.save(m, str(dst))
-        return True
-    except Exception:
-        return False
-
 
 def likely_provider() -> str:
     """The plain name of the fastest device ONNX Runtime offers here (no timing, for estimates)."""
@@ -335,6 +341,8 @@ def likely_provider() -> str:
         avail = ort.get_available_providers()
     except Exception:
         return "processor"
+    if os.environ.get("CLEARLINE_CPU_ONLY"):
+        return "processor"
     for p in GPU_PROVIDERS:
         if p in avail:
             return PROVIDER_NAMES[p]
@@ -342,84 +350,107 @@ def likely_provider() -> str:
 
 
 class Upscaler:
-    """Runs the 4x model in tiles on the fastest device this computer has.
+    """Runs one of the shipped models in tiles on the fastest device this computer has.
 
     On a graphics card every tile has the same size, so the card prepares (compiles) the model once;
     tiles overlap and are blended with soft edges, so no seams show. On the processor the model takes
-    big tiles of any size. If the graphics card fails at any point, the job carries on on the processor.
+    big tiles of any size. A graphics card is used only if a timed tile shows it beats the processor,
+    and if it fails at any point the job carries on on the processor.
+
+    `speed` is what was measured on that timed tile: megapixels of source the model reads a second.
     """
 
-    GPU_TILE = {"general": 384, "finest": 256}
-    CPU_TILE = {"general": 720, "finest": 384}
     OVERLAP = 32
+    TIMING_TILE = 256
 
-    def __init__(self, model: str = "general", providers: list[str] | None = None, progress=None, log=print):
+    def __init__(self, model: str = "natural", providers: list[str] | None = None):
         import onnxruntime as ort
         self._ort = ort
-        self.model = "finest" if model == "finest" else "general"
-        self.path = str(ensure_finest(progress, log) if self.model == "finest" else GENERAL_MODEL)
+        self.model = model if model in MODELS else "natural"
+        spec = MODELS[self.model]
+        self.scale: int = spec["scale"]
+        self.path = str(MODEL_DIR / spec["file"])
         if not Path(self.path).is_file():
             raise RuntimeError("The upscaling model is missing from the app; please reinstall Clearline.")
         avail = ort.get_available_providers()
         wanted = providers if providers is not None else [p for p in GPU_PROVIDERS if p in avail]
         if os.environ.get("CLEARLINE_CPU_ONLY"):
             wanted = []
-        self.session = self._session("CPUExecutionProvider")
-        self.fixed = self._fixed_tile(self.session)
-        self.provider_id = "CPUExecutionProvider"
+        self.session = self._session(CPU)
+        self.provider_id = CPU
+        self.gpu_tile: int = spec["gpu_tile"]
+        self.cpu_tile: int = spec["cpu_tile"]
         self.notes: list[str] = [f"devices offered: {', '.join(avail)}"]   # how the device was chosen (for the logs)
+        t = self.TIMING_TILE
+        x = np.random.default_rng(0).random((1, 3, t, t), dtype=np.float32)
+        self._cpu_time = self._time(self.session, x)
+        self.speed = t * t / 1e6 / max(self._cpu_time, 1e-6)
+        self.notes.append(f"processor: {self._cpu_time * 1000:.0f} ms a {t}x{t} tile "
+                          f"({self.speed:.2f} megapixels a second)")
         for gpu in wanted:
             if gpu in avail and self._try_gpu(gpu):
                 break
 
     # -- sessions
-    def _session(self, provider: str):
+    def _session(self, provider: str, tile: int | None = None, options: dict | None = None):
         ort = self._ort
         so = ort.SessionOptions()
         so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         so.log_severity_level = 3
-        if provider == "CPUExecutionProvider":
-            so.intra_op_num_threads = max(1, os.cpu_count() or 1)
-            return ort.InferenceSession(self.path, so, providers=["CPUExecutionProvider"])
-        options = {}
-        if provider == "CoreMLExecutionProvider":
-            options = {"MLComputeUnits": "ALL", "ModelFormat": "MLProgram"}
+        if provider == CPU:
+            return ort.InferenceSession(self.path, so, providers=[CPU])
+        if tile:  # one fixed tile size: graphics cards and Apple chips are far quicker when they know it
+            so.add_free_dimension_override_by_name("h", tile)
+            so.add_free_dimension_override_by_name("w", tile)
         if provider == "DmlExecutionProvider":
             so.enable_mem_pattern = False
             so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-        return ort.InferenceSession(self.path, so, providers=[(provider, options), "CPUExecutionProvider"])
+        return ort.InferenceSession(self.path, so, providers=[(provider, options or {}), CPU])
 
-    @staticmethod
-    def _fixed_tile(session) -> int | None:
-        shape = session.get_inputs()[0].shape
-        return shape[2] if isinstance(shape[2], int) else None
+    def _gpu_session(self, provider: str, tile: int):
+        if provider != "CoreMLExecutionProvider":
+            return self._session(provider, tile)
+        full = {"MLComputeUnits": "ALL", "ModelFormat": "MLProgram", "RequireStaticInputShapes": "1"}
+        try:  # keep Apple's prepared copy of the model, so only the first start waits for it
+            from .home import app_home
+            cache = app_home() / "cache" / "coreml"
+            cache.mkdir(parents=True, exist_ok=True)
+            return self._session(provider, tile, {**full, "ModelCacheDirectory": str(cache)})
+        except Exception:
+            pass
+        try:
+            return self._session(provider, tile, full)
+        except Exception:
+            return self._session(provider, tile, {"MLComputeUnits": "ALL", "ModelFormat": "MLProgram"})
 
     def _try_gpu(self, provider: str) -> bool:
         """Use the graphics provider only if it works and beats the processor on a warm tile."""
-        t = self.fixed or self.GPU_TILE[self.model]
+        t = self.gpu_tile
         x = np.random.default_rng(0).random((1, 3, t, t), dtype=np.float32)
         try:
-            gpu = self._session(provider)
+            gpu = self._gpu_session(provider, t)
             if provider not in gpu.get_providers():
                 self.notes.append(f"{provider}: not usable on this computer")
                 return False
             gpu_time = self._time(gpu, x)
-            cpu_time = self._time(self.session, x)
         except Exception as e:  # noqa: BLE001 (any driver trouble means: use the processor)
             self.notes.append(f"{provider}: failed ({type(e).__name__}: {str(e)[:200]})")
             return False
-        self.notes.append(f"{provider}: {gpu_time * 1000:.0f} ms a {t}x{t} tile, processor {cpu_time * 1000:.0f} ms")
+        cpu_time = self._cpu_time * (t / self.TIMING_TILE) ** 2      # the processor's time grows with the area
+        speed = t * t / 1e6 / max(gpu_time, 1e-6)
+        self.notes.append(f"{provider}: {gpu_time * 1000:.0f} ms a {t}x{t} tile ({speed:.2f} megapixels a second), "
+                          f"processor about {cpu_time * 1000:.0f} ms")
         if gpu_time < cpu_time * 0.9:
-            self.session, self.provider_id = gpu, provider
+            self.session, self.provider_id, self.speed = gpu, provider, speed
             return True
         return False
 
     @staticmethod
     def _time(session, x) -> float:
-        name = session.get_inputs()[0].name
-        session.run(None, {name: x})
+        feed = {"image": x, "strength": np.ones(1, np.float32)}
+        session.run(None, feed)
         t0 = time.perf_counter()
-        session.run(None, {name: x})
+        session.run(None, feed)
         return time.perf_counter() - t0
 
     @property
@@ -428,59 +459,85 @@ class Upscaler:
 
     @property
     def on_gpu(self) -> bool:
-        return self.provider_id != "CPUExecutionProvider"
+        return self.provider_id != CPU
 
-    def _run(self, x: np.ndarray) -> np.ndarray:
-        name = self.session.get_inputs()[0].name
+    def _run(self, x: np.ndarray, strength: np.ndarray) -> np.ndarray:
+        feed = {"image": x, "strength": strength}
         try:
-            return self.session.run(None, {name: x})[0]
-        except Exception:
+            return self.session.run(None, feed)[0]
+        except Exception as e:
             if not self.on_gpu:
                 raise
             # the graphics card failed (driver, memory): carry on on the processor
-            self.session, self.provider_id = self._session("CPUExecutionProvider"), "CPUExecutionProvider"
-            return self.session.run(None, {self.session.get_inputs()[0].name: x})[0]
+            self.notes.append(f"{self.provider_id}: stopped working during the job ({type(e).__name__}); "
+                              "carried on on the processor")
+            self.session, self.provider_id = self._session(CPU), CPU
+            self.speed = self.TIMING_TILE ** 2 / 1e6 / max(self._cpu_time, 1e-6)
+            return self.session.run(None, feed)[0]
 
     # -- tiles
     def _tile_size(self) -> tuple[int, bool]:
         """(tile size, every tile the same size?)"""
-        if self.fixed:
-            return self.fixed, True
-        if self.on_gpu:
-            return self.GPU_TILE[self.model], True
-        return self.CPU_TILE[self.model], False
+        return (self.gpu_tile, True) if self.on_gpu else (self.cpu_tile, False)
 
-    def upscale(self, rgb: np.ndarray) -> np.ndarray:
-        """A picture (height x width x 3, uint8) four times bigger."""
+    def upscale(self, rgb: np.ndarray, strength: float = 1.0, shrink: int = 1, cancel=None,
+                on_tile=None) -> np.ndarray:
+        """A picture (height x width x 3; 8-bit or 16-bit, the result is the same kind) made
+        `scale / shrink` times bigger. `strength` is the AI strength (1 = all of the model's detail,
+        0 = a plain enlargement). `on_tile(done, total)` is called as the work goes."""
         h, w = rgb.shape[:2]
+        top = 255.0 if rgb.dtype == np.uint8 else 65535.0
         tile, same = self._tile_size()
         overlap = min(self.OVERLAP, max(0, tile // 4))
         ys, th = _grid(h, tile, overlap, same)
         xs, tw = _grid(w, tile, overlap, same)
-        src = rgb.astype(np.float32) * (1 / 255)
-        if len(ys) == 1 and len(xs) == 1:
-            return self._tile(src, 0, 0, h, w, th, tw)
-        acc = np.zeros((h * 4, w * 4, 3), np.float32)
-        wsum = np.zeros((h * 4, w * 4, 1), np.float32)
-        for y in ys:
-            for x in xs:
-                ph, pw = min(th, h - y), min(tw, w - x)
-                out = self._tile(src, y, x, ph, pw, th, tw).astype(np.float32)
-                wy = _ramp(ph * 4, overlap * 4, y > 0, y + ph < h)
-                wx = _ramp(pw * 4, overlap * 4, x > 0, x + pw < w)
-                weight = (wy[:, None] * wx[None, :])[..., None]
-                acc[y * 4:(y + ph) * 4, x * 4:(x + pw) * 4] += out * weight
-                wsum[y * 4:(y + ph) * 4, x * 4:(x + pw) * 4] += weight
-        return np.clip(acc / np.maximum(wsum, 1e-6) + 0.5, 0, 255).astype(np.uint8)
+        s = self.scale // shrink
+        k = np.array([min(1.0, max(0.0, float(strength)))], np.float32)
+        total = len(ys) * len(xs)
+        if total == 1:
+            out = self._tile(rgb, top, k, 0, 0, h, w, th, tw, shrink)
+            if on_tile:
+                on_tile(1, 1)
+        else:
+            out = np.zeros((h * s, w * s, 3), np.float32)
+            wsum = np.zeros((h * s, w * s, 1), np.float32)
+            done = 0
+            for y in ys:
+                for x in xs:
+                    if cancel is not None and cancel.is_set():
+                        raise Cancelled("Stopped. Nothing was saved.")
+                    ph, pw = min(th, h - y), min(tw, w - x)
+                    piece = self._tile(rgb, top, k, y, x, ph, pw, th, tw, shrink)
+                    wy = _ramp(ph * s, overlap * s, y > 0, y + ph < h)
+                    wx = _ramp(pw * s, overlap * s, x > 0, x + pw < w)
+                    weight = (wy[:, None] * wx[None, :])[..., None]
+                    piece *= weight
+                    out[y * s:(y + ph) * s, x * s:(x + pw) * s] += piece
+                    wsum[y * s:(y + ph) * s, x * s:(x + pw) * s] += weight
+                    done += 1
+                    if on_tile:
+                        on_tile(done, total)
+            np.maximum(wsum, 1e-6, out=wsum)
+            out /= wsum
+        out *= top
+        out += 0.5
+        np.clip(out, 0, top, out=out)
+        return out.astype(rgb.dtype)
 
-    def _tile(self, src: np.ndarray, y: int, x: int, ph: int, pw: int, th: int, tw: int) -> np.ndarray:
-        """Run one tile; a piece smaller than the tile is padded by mirroring and the padding cut off after."""
-        piece = src[y:y + ph, x:x + pw]
+    def _tile(self, rgb: np.ndarray, top: float, k: np.ndarray, y: int, x: int, ph: int, pw: int, th: int,
+              tw: int, shrink: int) -> np.ndarray:
+        """Run one tile (0..1 numbers out); a piece smaller than a fixed tile is padded by mirroring and
+        the padding cut off after."""
+        x_in = rgb[y:y + ph, x:x + pw].transpose(2, 0, 1)[None].astype(np.float32)
+        x_in *= np.float32(1.0 / top)
         if (ph, pw) != (th, tw) and self._tile_size()[1]:
-            piece = np.pad(piece, ((0, th - ph), (0, tw - pw), (0, 0)), mode="reflect" if min(ph, pw) > 1 else "edge")
-        x_in = np.ascontiguousarray(piece.transpose(2, 0, 1)[None])
-        out = self._run(x_in)[0, :, :ph * 4, :pw * 4]
-        return np.clip(out.transpose(1, 2, 0) * 255 + 0.5, 0, 255).astype(np.uint8)
+            x_in = np.pad(x_in, ((0, 0), (0, 0), (0, th - ph), (0, tw - pw)),
+                          mode="reflect" if min(ph, pw) > 1 else "edge")
+        out = self._run(np.ascontiguousarray(x_in), k)[0, :, :ph * self.scale, :pw * self.scale]
+        if shrink > 1:
+            c, oh, ow = out.shape
+            out = out.reshape(c, oh // shrink, shrink, ow // shrink, shrink).mean(axis=(2, 4))
+        return np.ascontiguousarray(out.transpose(1, 2, 0), dtype=np.float32)
 
 
 def _grid(n: int, tile: int, overlap: int, same: bool) -> tuple[list[int], int]:
@@ -508,42 +565,49 @@ def _ramp(n: int, width: int, fade_start: bool, fade_end: bool) -> np.ndarray:
 
 
 _UPSCALERS: dict[str, Upscaler] = {}
+_UPSCALER_LOCK = threading.Lock()
 
 
-def get_upscaler(model: str = "general", progress=None, log=print) -> Upscaler:
+def get_upscaler(model: str = "natural") -> Upscaler:
     """One Upscaler per model, kept for the life of the program (choosing the device takes a second)."""
-    key = "finest" if model == "finest" else "general"
-    if key not in _UPSCALERS:
-        _UPSCALERS[key] = Upscaler(key, progress=progress, log=log)
-    return _UPSCALERS[key]
+    key = model if model in MODELS else "natural"
+    with _UPSCALER_LOCK:
+        if key not in _UPSCALERS:
+            _UPSCALERS[key] = Upscaler(key)
+        return _UPSCALERS[key]
+
+
+def measured_speed(model: str = "natural", measure: bool = False) -> tuple[str, float] | None:
+    """(device name, megapixels of source a second) as timed on this computer, or None when the model has
+    not been started yet in this run of the program and `measure` is False (starting it takes a moment)."""
+    key = model if model in MODELS else "natural"
+    if key not in _UPSCALERS and not measure:
+        return None
+    try:
+        up = get_upscaler(key)
+    except Exception:
+        return None
+    return up.provider, up.speed
 
 
 # ---------------------------------------------------------------- treatment of one frame
 
-def blend(ai: np.ndarray, small: np.ndarray, strength: float) -> np.ndarray:
-    """Mix the AI result with a plain Lanczos upscale of the same frame (keeps natural texture)."""
-    if strength >= 0.995:
-        return ai
-    from PIL import Image
-    plain = np.asarray(Image.fromarray(small).resize((ai.shape[1], ai.shape[0]), Image.LANCZOS))
-    a = int(round(strength * 256))
-    out = ai.astype(np.uint16) * a
-    out += plain.astype(np.uint16) * (256 - a)
-    out += 128
-    return (out >> 8).astype(np.uint8)
+DEBAND = "deband=1thr=0.012:2thr=0.012:3thr=0.012:range=22:blur=1"   # gentle: only near-flat steps are smoothed
 
 
-def _treat(small: np.ndarray, up: Upscaler, plan: Plan) -> np.ndarray:
-    return blend(up.upscale(small), small, plan.ai_strength)
-
-
-def _add_grain(rgb: np.ndarray, level: int, seed: int | None = None) -> np.ndarray:
-    """Fine (1) or filmic (2) grain on the brightness only, like the film grain on the video path."""
-    if not level:
-        return rgb
-    sigma = 2.2 if level == 1 else 4.5
-    noise = np.random.default_rng(seed).normal(0, sigma, rgb.shape[:2]).astype(np.float32)
-    return np.clip(rgb.astype(np.float32) + noise[..., None] + 0.5, 0, 255).astype(np.uint8)
+def _treat(frame: np.ndarray, up: Upscaler | None, r: Route, plan: Plan, cancel=None, on_part=None) -> np.ndarray:
+    """The AI part for one frame: the route's passes of the model. `on_part(0..1)` follows the work."""
+    if not r.passes or up is None:
+        return frame
+    shares = [1.0, 4.0][:r.passes]            # the second pass reads four times the pixels
+    total, before, out = sum(shares), 0.0, frame
+    for share in shares:
+        tick = None
+        if on_part is not None:
+            tick = lambda done, of, b=before, s=share: on_part((b + s * done / of) / total)  # noqa: E731
+        out = up.upscale(out, plan.ai_strength, r.shrink, cancel, tick)
+        before += share
+    return out
 
 
 def to_rgb(im):
@@ -551,38 +615,120 @@ def to_rgb(im):
     from PIL import Image
     if im.mode in ("I;16", "I;16B", "I;16L", "I", "F"):
         a = np.asarray(im).astype(np.float32)
-        top = 65535.0 if im.mode.startswith("I;16") or a.max() > 255 else 255.0
-        im = Image.fromarray(np.clip(a / top * 255 + 0.5, 0, 255).astype(np.uint8))
+        im = Image.fromarray(np.clip(a / _grey_top(im.mode, a) * 255 + 0.5, 0, 255).astype(np.uint8))
     return im.convert("RGB")
 
 
-def _pil_cleanup(img, plan: Plan):
-    """The picture equivalents of the video clean-up filters (gentle: the AI model cleans up too)."""
-    from PIL import Image, ImageFilter
-    if plan.deblock:
-        img = Image.blend(img, img.filter(ImageFilter.GaussianBlur(0.8)), 0.45)
-    if plan.denoise:
-        smooth = img.filter(ImageFilter.MedianFilter(3))
-        if plan.denoise >= 2:
-            smooth = smooth.filter(ImageFilter.GaussianBlur(0.6))
-        img = Image.blend(img, smooth, 0.5 if plan.denoise == 1 else 0.8)
-    return img
+def _grey_top(mode: str, a: np.ndarray) -> float:
+    """The number that means white in a deep greyscale picture."""
+    peak = float(a.max()) if a.size else 0.0
+    if mode == "F" and peak <= 1.0:
+        return 1.0
+    return 65535.0 if mode.startswith("I;16") or peak > 255 else 255.0
 
 
-def _cleanup_filters(plan: Plan, info: dict | None = None) -> list[str]:
-    """ffmpeg filters that run on the source before the model."""
-    f = []
-    if plan.deinterlace:
-        f.append("bwdif=mode=send_frame:deint=all")
+def to_rgb16(im) -> np.ndarray:
+    """Any Pillow picture as 16-bit RGB numbers (an 8-bit picture fills the 16 bits exactly)."""
+    if im.mode in ("I;16", "I;16B", "I;16L", "I", "F"):
+        a = np.asarray(im).astype(np.float32)
+        g = np.clip(a / _grey_top(im.mode, a) * 65535 + 0.5, 0, 65535).astype(np.uint16)
+        return np.dstack([g, g, g])
+    return np.asarray(im.convert("RGB")).astype(np.uint16) * np.uint16(257)
+
+
+def _to8(a: np.ndarray) -> np.ndarray:
+    """16-bit numbers rounded to 8-bit."""
+    if a.dtype == np.uint8:
+        return a
+    return ((a.astype(np.uint32) + 128) // 257).astype(np.uint8)
+
+
+def _is_deep(path: str | Path) -> bool:
+    """Does the picture file hold 16 bits per colour? (PNG and TIFF can.)"""
+    try:
+        ext = Path(path).suffix.lower()
+        if ext == ".png":
+            with open(path, "rb") as f:
+                head = f.read(26)
+            return len(head) >= 25 and head[:8] == b"\x89PNG\r\n\x1a\n" and head[24] == 16
+        if ext in (".tif", ".tiff"):
+            from PIL import Image
+            with Image.open(path) as im:
+                bits = im.tag_v2.get(258)
+                return bool(bits) and max(bits if isinstance(bits, tuple) else (bits,)) == 16
+    except Exception:
+        pass
+    return False
+
+
+def _no_window() -> int:
+    return subprocess.CREATE_NO_WINDOW if sys.platform.startswith("win") else 0  # type: ignore[attr-defined]
+
+
+def _load_image(path: str):
+    """(16-bit RGB numbers, the transparency as a Pillow picture or None, was the file 16 bits per colour?)"""
+    from PIL import Image, ImageOps
+    deep = _is_deep(path)
+    with Image.open(path) as im:
+        size, mode = im.size, im.mode
+        turned = im.getexif().get(0x0112, 1) not in (1, None)
+        im = ImageOps.exif_transpose(im)
+        alpha = im.getchannel("A") if "A" in im.getbands() else None
+        rgb = None
+        if deep and not turned and not mode.startswith(("I", "F")):
+            # Pillow drops 16-bit colour to 8 bits; ffmpeg keeps all of it
+            r = subprocess.run([ffmpeg_exe(), "-nostdin", "-v", "error", "-noautorotate", "-f", "image2",
+                                "-pattern_type", "none", "-i", path, "-frames:v", "1", "-f", "rawvideo",
+                                "-pix_fmt", "rgb48le", "-"], capture_output=True, creationflags=_no_window())
+            if r.returncode == 0 and len(r.stdout) == size[0] * size[1] * 6:
+                rgb = np.frombuffer(r.stdout, "<u2").reshape(size[1], size[0], 3)
+        if rgb is None:
+            rgb = to_rgb16(im)
+    return rgb, alpha, deep
+
+
+def _through_ffmpeg(frame: np.ndarray, vf: list[str], out_size: tuple[int, int] | None = None,
+                    out_fmt: str = "rgb48le") -> np.ndarray:
+    """One 16-bit frame through ffmpeg filters and back (16-bit, or 8-bit with out_fmt "rgb24")."""
+    h, w = frame.shape[:2]
+    ow, oh = out_size or (w, h)
+    cmd = [ffmpeg_exe(), "-nostdin", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-s", f"{w}x{h}",
+           "-i", "-", "-vf", ",".join(vf), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", out_fmt, "-"]
+    r = subprocess.run(cmd, input=np.ascontiguousarray(frame, dtype="<u2").tobytes(), capture_output=True,
+                       creationflags=_no_window())
+    deep = out_fmt == "rgb48le"
+    need = ow * oh * (6 if deep else 3)
+    if r.returncode != 0 or len(r.stdout) < need:
+        raise RuntimeError("Could not finish the picture: " + _last_line(r.stderr))
+    return np.frombuffer(r.stdout[:need], "<u2" if deep else np.uint8).reshape(oh, ow, 3)
+
+
+def _cleanup_filters(plan: Plan, still: bool = False) -> list[str]:
+    """ffmpeg filters that run on the source before the model. They work in 16 bits, so what they smooth
+    comes out as fine steps, not as new banding. Interlacing is undone first, on the lines as stored."""
+    first, f = [], []
+    if plan.deinterlace and not still:
+        first.append("bwdif=mode=send_frame:deint=all")
     if plan.deblock:
         f.append("deblock=filter=strong:block=8")
     if plan.denoise == 1:
         f.append("hqdn3d=2:1.5:4:3")
     elif plan.denoise >= 2:
         f.append("hqdn3d=5:4:9:7")
-    if plan.deflicker:
+    if plan.deflicker and not still:
         f.append("deflicker=size=7:mode=pm")
-    return f
+    return first + (["format=yuv444p16le"] + f if f else [])
+
+
+def _clean_still(rgb: np.ndarray, plan: Plan) -> np.ndarray:
+    """The clean-up filters for a single picture (the same ones a video gets, minus those that need time)."""
+    vf = _cleanup_filters(plan, still=True)
+    if not vf:
+        return rgb
+    vf = ["scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int"] + vf + \
+         ["scale=in_color_matrix=bt709:in_range=tv:out_range=pc:flags=accurate_rnd+full_chroma_int",
+          "format=rgb48le"]
+    return _through_ffmpeg(rgb, vf)
 
 
 def _cleanup_words(plan: Plan) -> list[str]:
@@ -598,54 +744,108 @@ def _cleanup_words(plan: Plan) -> list[str]:
     return words
 
 
-def _decode_cmd(media: Media, plan: Plan, size: tuple[int, int], info: dict, at: float | None = None) -> list[str]:
-    mw, mh = size
-    vf = _cleanup_filters(plan, info)
+def _finish_words(plan: Plan) -> list[str]:
+    words = []
+    if plan.deband:
+        words.append("smooth colour banding")
+    if plan.grain:
+        words.append("fine film grain" if plan.grain == 1 else "filmic grain")
+    return words
+
+
+def _decode_cmd(media: Media, plan: Plan, info: dict, at: float | None = None) -> list[str]:
+    """ffmpeg reading the clip: clean-up filters, then every frame as 16-bit RGB at the stored size."""
+    w, h = info["stored"]
+    vf = _cleanup_filters(plan)
     if info.get("vfr") and at is None:
         vf.append(f"fps={info['rate']}")
-    matrix = "" if info.get("tagged") else (":in_color_matrix=bt709" if (info.get("height") or 0) >= 720
-                                             else ":in_color_matrix=bt601")
-    vf.append(f"scale={mw}:{mh}:flags=lanczos+accurate_rnd+full_chroma_int{matrix},format=rgb24")
+    if info.get("tagged"):
+        matrix = ""
+    elif info.get("wide"):
+        matrix = ":in_color_matrix=bt2020"
+    else:
+        # nothing in the file says which: HD colour for HD-sized pictures, SD colour below (as players do)
+        matrix = ":in_color_matrix=bt709" if w >= 1280 or h > 576 else ":in_color_matrix=bt601"
+    vf += [f"scale={w}:{h}:flags=lanczos+accurate_rnd+full_chroma_int{matrix}", "setsar=1", "format=rgb48le"]
     cmd = [ffmpeg_exe(), "-nostdin", "-v", "error"]
     if at is not None:
         cmd += ["-ss", f"{max(0.0, at - 1.0):.3f}"]
     cmd += ["-i", media.path, "-map", "0:v:0", "-an", "-sn", "-vf", ",".join(vf)]
     if at is not None:
         cmd += ["-ss", f"{min(1.0, at):.3f}", "-frames:v", "1"]
-    return cmd + ["-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    return cmd + ["-f", "rawvideo", "-pix_fmt", "rgb48le", "-"]
+
+
+def _finish_filters(plan: Plan, target: tuple[int, int], colour: dict, seed: int | None = None) -> list[str]:
+    """ffmpeg filters after the model: the exact size, then, in 16-bit YUV, the banding fix and the grain
+    (grain goes on the brightness only; in 16 bits it lies on top of the picture's fine steps)."""
+    tw, th = target
+    f = [f"scale={tw}:{th}:flags=lanczos+accurate_rnd+full_chroma_int:out_color_matrix={colour['matrix']}"
+         ":out_range=tv", "setsar=1", "format=yuv444p16le"]
+    if plan.deband:
+        f.append(DEBAND)
+    if plan.grain:
+        strength = 5 if plan.grain == 1 else 10
+        f.append(f"noise=c0s={strength}:c0f=t" + (f":c0_seed={seed}" if seed is not None else ""))
+    return f
+
+
+def _finish_frame(frame: np.ndarray, plan: Plan, target: tuple[int, int], colour: dict | None = None,
+                  deep: bool = True, seed: int | None = None) -> np.ndarray:
+    """One frame finished the way the video encoder finishes every frame: exact size, banding fix, grain.
+    16-bit numbers back, or 8-bit when `deep` is False (for showing on screen)."""
+    colour = colour or _colour(None)
+    h, w = frame.shape[:2]
+    if plan.deband or plan.grain:
+        vf = _finish_filters(plan, target, colour, seed)
+        vf += [f"scale=in_color_matrix={colour['matrix']}:in_range=tv:out_range=pc"
+               ":flags=accurate_rnd+full_chroma_int", "format=rgb48le"]
+        frame = _through_ffmpeg(frame, vf, target)
+    elif (w, h) != tuple(target):
+        frame = _through_ffmpeg(frame, [f"scale={target[0]}:{target[1]}:flags=lanczos+accurate_rnd",
+                                        "format=rgb48le"], target)
+    return frame if deep else _to8(frame)
 
 
 def _encode_cmd(media: Media, plan: Plan, src: tuple[int, int], target: tuple[int, int], rate: Fraction,
-                out: Path) -> list[str]:
-    deliver = _deliver(media, plan)
+                out: Path, info: dict | None = None) -> list[str]:
+    """ffmpeg writing the finished file from 16-bit RGB frames (`src` is their size)."""
+    info = info or {}
+    colour = _colour(info)
+    deliver = _deliver(media, plan, colour["hdr"])
     sw, sh = src
-    tw, th = target
-    vf = [f"scale={tw}:{th}:flags=lanczos+accurate_rnd+full_chroma_int:out_color_matrix=bt709:out_range=tv"]
     pix = {"prores": "yuv422p10le", "h264": "yuv420p", "h265": "yuv420p10le"}[deliver]
-    if plan.grain:
-        strength = 5 if plan.grain == 1 else 10
-        vf += ["format=yuv444p", f"noise=c0s={strength}:c0f=t"]
-    vf.append(f"format={pix}")
-    cmd = [ffmpeg_exe(), "-nostdin", "-v", "error", "-y",
-           "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{sw}x{sh}", "-r", str(rate), "-i", "-"]
+    primaries, trc, space = colour["tags"]
+    # the colour tags go on the frames themselves: ffmpeg writes what the frames say into the file
+    vf = _finish_filters(plan, target, colour) + [
+        f"format={pix}", f"setparams=color_primaries={primaries}:color_trc={trc}:colorspace={space}:range=tv"]
+    offset = float(info.get("offset") or 0.0)
+    cmd = [ffmpeg_exe(), "-nostdin", "-v", "error", "-y"]
+    if offset > 0:
+        cmd += ["-itsoffset", f"{offset:.4f}"]
+    cmd += ["-f", "rawvideo", "-pix_fmt", "rgb48le", "-s", f"{sw}x{sh}", "-r", str(rate), "-i", "-"]
     if media.has_audio:
-        cmd += ["-i", media.path, "-map", "0:v:0", "-map", "1:a:0?"]
+        if offset < 0:
+            cmd += ["-itsoffset", f"{-offset:.4f}"]
+        cmd += ["-i", media.path, "-map", "0:v:0", "-map", "1:a?"]
     else:
         cmd += ["-map", "0:v:0"]
-    cmd += ["-vf", ",".join(vf), "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+    cmd += ["-vf", ",".join(vf), "-color_primaries", primaries, "-color_trc", trc, "-colorspace", space,
             "-color_range", "tv"]
+    keep_sound = ["-c:a", "copy"] if info.get("audio_codec") == "aac" else ["-c:a", "aac", "-b:a", "320k"]
     if deliver == "prores":
         cmd += ["-c:v", "prores_ks", "-profile:v", "3", "-vendor", "apl0", "-pix_fmt", pix]
-        cmd += ["-c:a", "pcm_s16le"] if media.has_audio else []
+        cmd += ["-c:a", "pcm_s24le"] if media.has_audio else []
         cmd += ["-f", "mov"]
     elif deliver == "h264":
         cmd += ["-c:v", "libx264", "-crf", "14", "-preset", "slow", "-pix_fmt", pix, "-movflags", "+faststart"]
-        cmd += ["-c:a", "aac", "-b:a", "320k"] if media.has_audio else []
+        cmd += keep_sound if media.has_audio else []
         cmd += ["-f", "mp4"]
     else:
+        x265 = "log-level=error" + (":hdr-opt=1:repeat-headers=1" if colour["hdr"] else "")
         cmd += ["-c:v", "libx265", "-crf", "16", "-preset", "medium", "-pix_fmt", pix, "-tag:v", "hvc1",
-                "-x265-params", "log-level=error", "-movflags", "+faststart"]
-        cmd += ["-c:a", "aac", "-b:a", "320k"] if media.has_audio else []
+                "-x265-params", x265, "-movflags", "+faststart"]
+        cmd += keep_sound if media.has_audio else []
         cmd += ["-f", "mp4"]
     return cmd + ["-r", str(rate), str(out)]
 
@@ -668,7 +868,8 @@ class _Ticker:
         self.last = 0.0
         self.start = None
 
-    def tick(self, done: int, force: bool = False) -> None:
+    def tick(self, done: float, force: bool = False) -> None:
+        """`done` may carry a fraction: the part of the frame being worked on (slow computers)."""
         if not self.progress:
             return
         now = time.monotonic()
@@ -677,14 +878,20 @@ class _Ticker:
         if not force and now - self.last < 0.3:
             return
         self.last = now
-        total = max(self.total, done)
+        total = max(self.total, int(done))
         left = ""
-        if done and now - self.start > 1:
+        if done >= 0.5 and now - self.start > 1:
             left = f", {_hms((now - self.start) / done * (total - done))} left"
-        self.progress(min(1.0, done / total), f"frame {done} of {total}{left}")
+        self.progress(min(1.0, done / total), f"frame {min(total, int(done) + 1)} of {total}{left}")
 
 
 # ---------------------------------------------------------------- the whole job
+
+def _route_words(r: Route, src: tuple[int, int]) -> str:
+    w, h = src
+    return (f"{w}x{h} to {w * r.factor}x{h * r.factor}, {MODELS[r.model]['name'].lower()} model"
+            + (", two passes" if r.passes == 2 else ""))
+
 
 def run(path: str | Path, plan: Plan, out_dir: str | Path, log=print, progress=None, cancel=None,
         findings: dict | None = None) -> dict:
@@ -696,39 +903,45 @@ def run(path: str | Path, plan: Plan, out_dir: str | Path, log=print, progress=N
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     tw, th = target_size(media, plan)
+    info = _video_info(media.path) if media.kind == "video" else {}
+    r = route(media, plan, info.get("stored"))
     if media.kind == "image":
         log(f"Reading the clip: a {media.width}x{media.height} picture.")
     else:
         log(f"Reading the clip: {media.width}x{media.height}, {media.fps:g} fps, {media.frames} frames, "
-            f"{_hms(media.duration)}{', with sound' if media.has_audio else ''}.")
-    up = get_upscaler(plan.model, progress=progress, log=log)
+            f"{_hms(media.duration)}{', with sound' if media.has_audio else ''}"
+            f"{', HDR' if info.get('hdr') else ''}.")
+    up = get_upscaler(r.model) if r.passes else None
     if media.kind == "image":
-        result = _run_image(media, plan, out_dir, up, log, progress, cancel)
+        result = _run_image(media, plan, r, out_dir, up, log, progress, cancel)
     else:
-        result = _run_video(media, plan, out_dir, up, log, progress, cancel)
+        result = _run_video(media, plan, r, info, out_dir, up, log, progress, cancel)
     seconds = time.monotonic() - started
+    provider = up.provider if up else "processor"
     result.update({"folder": str(out_dir), "width": tw, "height": th, "seconds": round(seconds, 1),
-                   "provider": up.provider, "plan": plan.to_dict()})
-    _learn_speed(up, plan, result)
-    _write_report(media, plan, result, findings)
-    log(f"Done. Saved {Path(result['output']).name} ({tw}x{th}) in {_hms(seconds)} on the {up.provider}.")
+                   "provider": provider, "plan": plan.to_dict(), "model": r.model, "passes": r.passes})
+    _learn_speed(up, r, result)
+    _write_report(media, plan, r, result, findings, info)
+    log(f"Done. Saved {Path(result['output']).name} ({tw}x{th}) in {_hms(seconds)} on the {provider}.")
     return result
 
 
-def _learn_speed(up: Upscaler, plan: Plan, result: dict) -> None:
+def _learn_speed(up: Upscaler | None, r: Route, result: dict) -> None:
     """Tell the thinking tool how fast this computer really was, so its time estimates improve."""
     busy = result.pop("_busy", 0.0)
-    mpx = result.pop("_mpx", 0.0)
-    if busy <= 0.2 or mpx <= 0:
+    work = result.pop("_work", 0.0)
+    if up is None or busy <= 0.2 or work <= 0:
         return
     try:
         from .brain import Memory
-        Memory().record_speed(up.provider, plan.model, plan.quality, mpx / busy)
+        Memory().record_speed(up.provider, r.model, work / busy)
     except Exception:
         pass
 
 
-def _write_report(media: Media, plan: Plan, result: dict, findings: dict | None) -> None:
+def _write_report(media: Media, plan: Plan, r: Route, result: dict, findings: dict | None,
+                  info: dict | None = None) -> None:
+    info = info or {}
     lines = [f"=== {Path(media.path).name}  ({time.strftime('%Y-%m-%d %H:%M')})",
              f"Source: {media.width}x{media.height}" + (f", {media.fps:g} fps, {media.frames} frames, "
                                                        f"{_hms(media.duration)}" if media.kind == "video" else "")]
@@ -736,11 +949,20 @@ def _write_report(media: Media, plan: Plan, result: dict, findings: dict | None)
         for note in findings.get("notes", []):
             lines.append(f"Found: {note}")
     done = _cleanup_words(plan) or ["no clean-up needed"]
-    lines.append("Done: " + ", ".join(done) + f"; AI upscale ({plan.model} model, {plan.quality} quality, "
-                 f"AI strength {plan.ai_strength:.2f})" + (", fine film grain" if plan.grain == 1 else
-                                                           ", filmic grain" if plan.grain == 2 else ""))
+    if r.passes:
+        ai = (f"AI upscale ({MODELS[r.model]['name'].lower()} model, "
+              f"{'two passes' if r.passes == 2 else 'one pass'}, AI strength {plan.ai_strength:.2f})")
+    else:
+        ai = "no AI upscale needed (already at the finished size)"
+    lines.append("Done: " + ", ".join(done) + "; " + ai + "".join(", " + w for w in _finish_words(plan)))
+    deliver = _deliver(media, plan, bool(info.get("hdr")))
     lines.append(f"Delivered: {Path(result['output']).name}, {result['width']}x{result['height']}, "
-                 f"{DELIVER_NAMES[_deliver(media, plan)]}")
+                 f"{DELIVER_NAMES[deliver]}")
+    if info.get("wide"):
+        lines.append("Colour: kept as in the source (" + ("HDR, " if info.get("hdr") else "wide colour, ")
+                     + f"BT.2020 {info.get('trc', '')}); mastering details of the source file are not copied")
+    if deliver != plan.deliver and media.kind == "video" and plan.deliver == "h264":
+        lines.append("Note: H.264 cannot carry HDR well, so this was written as 10-bit H.265")
     lines.append(f"Time: {_hms(result['seconds'])} on the {result['provider']}")
     try:
         with open(Path(result["folder"]) / "Clearline report.txt", "a", encoding="utf-8") as f:
@@ -749,65 +971,67 @@ def _write_report(media: Media, plan: Plan, result: dict, findings: dict | None)
         pass
 
 
-def _run_image(media, plan, out_dir, up, log, progress, cancel) -> dict:
-    from PIL import Image, ImageOps
+def _run_image(media, plan, r, out_dir, up, log, progress, cancel) -> dict:
+    from PIL import Image
     tw, th = target_size(media, plan)
-    mw, mh = model_input_size(media, plan)
-    with Image.open(media.path) as im:
-        im = ImageOps.exif_transpose(im)
-        alpha = im.getchannel("A") if "A" in im.getbands() else None
-        rgb = to_rgb(im)
-    words = _cleanup_words(plan)
-    log("Cleaning up: " + (", ".join(w for w in words if w != "steady the flicker") or "nothing needed") + ".")
-    rgb = _pil_cleanup(rgb, plan)
-    if (mw, mh) != rgb.size:
-        rgb = rgb.resize((mw, mh), Image.LANCZOS)
+    rgb, alpha, deep = _load_image(media.path)
+    words = [w for w in _cleanup_words(plan) if w not in ("steady the flicker", "remove interlacing")]
+    log("Cleaning up: " + (", ".join(words) or "nothing needed") + ".")
+    rgb = _clean_still(rgb, plan)
     if cancel is not None and cancel.is_set():
         raise Cancelled("Stopped. Nothing was saved.")
-    log(f"Upscaling with the AI on the {up.provider}...")
+    h, w = rgb.shape[:2]
+    if r.passes:
+        log(f"Upscaling with the AI on the {up.provider} ({_route_words(r, (w, h))})...")
+    else:
+        log("Upscaling: not needed, the picture is already this size.")
     if progress:
-        progress(0.05, "upscaling the picture")
+        progress(0.03, "upscaling the picture")
     t0 = time.monotonic()
-    small = np.asarray(rgb)
-    big = _treat(small, up, plan)
+    big = _treat(rgb, up, r, plan, cancel,
+                 (lambda part: progress(0.03 + 0.9 * part, "upscaling the picture")) if progress else None)
     busy = time.monotonic() - t0
     if cancel is not None and cancel.is_set():
         raise Cancelled("Stopped. Nothing was saved.")
-    log("Finishing: final size, " + ("grain, " if plan.grain else "") + "saving.")
-    img = Image.fromarray(big)
-    if img.size != (tw, th):
-        img = img.resize((tw, th), Image.LANCZOS)
-    img = Image.fromarray(_add_grain(np.asarray(img), plan.grain))
+    log("Finishing: final size, " + "".join(w + ", " for w in _finish_words(plan)) + "saving.")
+    done = _finish_frame(big, plan, (tw, th))
+    if alpha is not None and alpha.size != (tw, th):
+        alpha = alpha.resize((tw, th), Image.LANCZOS)
     out = output_path(media, plan, out_dir)
     part = out.with_name(f".{out.stem}.part{out.suffix}")
     try:
-        if _deliver(media, plan) == "tiff":
-            _save_tiff16(np.asarray(img), alpha.resize((tw, th), Image.LANCZOS) if alpha else None, part)
-        else:
-            if alpha is not None:
-                img.putalpha(alpha.resize((tw, th), Image.LANCZOS))
-            img.save(part, format="PNG", compress_level=4)
+        _save_image(done, alpha, part, _deliver(media, plan), deep)
         os.replace(part, out)
     finally:
         part.unlink(missing_ok=True)
     if progress:
         progress(1.0, "picture done")
-    return {"output": str(out), "frames": 1, "_busy": busy, "_mpx": big.shape[0] * big.shape[1] / 1e6}
+    return {"output": str(out), "frames": 1, "_busy": busy, "_work": w * h / 1e6 * r.work}
 
 
-def _save_tiff16(rgb: np.ndarray, alpha, path: Path) -> None:
-    """A 16-bit TIFF (Pillow cannot write 16-bit colour, so ffmpeg does)."""
+def _save_image(rgb: np.ndarray, alpha, path: Path, fmt: str, deep: bool) -> None:
+    """Write the finished picture: a 16-bit TIFF, or a PNG with as many bits as the source had."""
+    from PIL import Image
+    if fmt != "tiff" and not deep:
+        img = Image.fromarray(_to8(rgb))
+        if alpha is not None:
+            img.putalpha(alpha)
+        img.save(path, format="PNG", compress_level=4)
+        return
     h, w = rgb.shape[:2]
-    data, fmt = rgb, "rgb24"
+    data, in_fmt = np.ascontiguousarray(rgb, dtype="<u2"), "rgb48le"
     if alpha is not None:
-        data, fmt = np.dstack([rgb, np.asarray(alpha)]), "rgba"
-    out_fmt = "rgba64le" if alpha is not None else "rgb48le"
-    cmd = [ffmpeg_exe(), "-nostdin", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", fmt, "-s", f"{w}x{h}",
-           "-i", "-", "-frames:v", "1", "-pix_fmt", out_fmt, "-compression_algo", "deflate", "-f", "image2",
-           "-c:v", "tiff", str(path)]
-    r = subprocess.run(cmd, input=np.ascontiguousarray(data).tobytes(), capture_output=True)
+        a = np.asarray(alpha.convert("L")).astype(np.uint16) * np.uint16(257)
+        data, in_fmt = np.ascontiguousarray(np.dstack([data, a]), dtype="<u2"), "rgba64le"
+    cmd = [ffmpeg_exe(), "-nostdin", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", in_fmt, "-s", f"{w}x{h}",
+           "-i", "-", "-frames:v", "1", "-update", "1", "-f", "image2"]
+    if fmt == "tiff":
+        cmd += ["-pix_fmt", in_fmt, "-compression_algo", "deflate", "-c:v", "tiff"]
+    else:
+        cmd += ["-pix_fmt", "rgba64be" if alpha is not None else "rgb48be", "-c:v", "png"]
+    r = subprocess.run(cmd + [str(path)], input=data.tobytes(), capture_output=True, creationflags=_no_window())
     if r.returncode != 0:
-        raise RuntimeError("Could not write the TIFF file: " + _last_line(r.stderr))
+        raise RuntimeError("Could not write the picture file: " + _last_line(r.stderr))
 
 
 def _last_line(err: bytes) -> str:
@@ -816,31 +1040,33 @@ def _last_line(err: bytes) -> str:
 
 
 def _popen(cmd: list[str], **kw) -> subprocess.Popen:
-    flags = subprocess.CREATE_NO_WINDOW if sys.platform.startswith("win") else 0  # type: ignore[attr-defined]
-    return subprocess.Popen(cmd, creationflags=flags, **kw)
+    return subprocess.Popen(cmd, creationflags=_no_window(), **kw)
 
 
-def _run_video(media, plan, out_dir, up, log, progress, cancel) -> dict:
-    info = _video_info(media.path)
+def _run_video(media, plan, r, info, out_dir, up, log, progress, cancel) -> dict:
     rate = info["rate"]
     tw, th = target_size(media, plan)
-    mw, mh = model_input_size(media, plan)
-    ow, oh = mw * 4, mh * 4
+    sw, sh = info["stored"]
+    ow, oh = sw * r.factor, sh * r.factor
+    hdr = bool(info.get("hdr"))
+    deliver = _deliver(media, plan, hdr)
     out = output_path(media, plan, out_dir)
     part = out.with_name(f".{out.stem}.part{out.suffix}")
     words = _cleanup_words(plan)
     log("Cleaning up: " + (", ".join(words) or "nothing needed") + ".")
-    log(f"Upscaling with the AI on the {up.provider} ({mw}x{mh} to {ow}x{oh}, {plan.model} model)...")
-    dec = _popen(_decode_cmd(media, plan, (mw, mh), info), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                 bufsize=0)
-    enc = _popen(_encode_cmd(media, plan, (ow, oh), (tw, th), rate, part), stdin=subprocess.PIPE,
+    if r.passes:
+        log(f"Upscaling with the AI on the {up.provider} ({_route_words(r, (sw, sh))})...")
+    else:
+        log("Upscaling: not needed, the clip is already this size.")
+    dec = _popen(_decode_cmd(media, plan, info), stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+    enc = _popen(_encode_cmd(media, plan, (ow, oh), (tw, th), rate, part, info), stdin=subprocess.PIPE,
                  stderr=subprocess.PIPE, stdout=subprocess.DEVNULL)
     stop = threading.Event()
-    q_in: queue.Queue = queue.Queue(maxsize=3)
-    q_out: queue.Queue = queue.Queue(maxsize=3)
+    q_in: queue.Queue = queue.Queue(maxsize=2)
+    q_out: queue.Queue = queue.Queue(maxsize=2)
     errors: list[str] = []
     dec_err, enc_err = bytearray(), bytearray()
-    frame_bytes = mw * mh * 3
+    frame_bytes = sw * sh * 6
 
     def drain(stream, buf):
         for chunk in iter(lambda: stream.read(4096), b""):
@@ -868,7 +1094,7 @@ def _run_video(media, plan, out_dir, up, log, progress, cancel) -> dict:
                     got += n
                 if got < frame_bytes:
                     break
-                if not put(q_in, np.frombuffer(buf, np.uint8).reshape(mh, mw, 3)):
+                if not put(q_in, np.frombuffer(buf, "<u2").reshape(sh, sw, 3)):
                     return
         except Exception as e:  # noqa: BLE001
             errors.append(f"reading failed ({e})")
@@ -885,7 +1111,7 @@ def _run_video(media, plan, out_dir, up, log, progress, cancel) -> dict:
                     continue
                 if item is None:
                     break
-                enc.stdin.write(item.tobytes())
+                enc.stdin.write(memoryview(np.ascontiguousarray(item, dtype="<u2")).cast("B"))
         except (BrokenPipeError, OSError, ValueError):
             if not stop.is_set():
                 errors.append("the encoder stopped early")
@@ -909,21 +1135,21 @@ def _run_video(media, plan, out_dir, up, log, progress, cancel) -> dict:
             if errors or enc.poll() is not None:
                 break
             try:
-                small = q_in.get(timeout=0.2)
+                frame = q_in.get(timeout=0.2)
             except queue.Empty:
                 continue
-            if small is None:
+            if frame is None:
                 break
             if busy_from is None:
                 busy_from = time.monotonic()
-            frame = _treat(small, up, plan)
+            frame = _treat(frame, up, r, plan, cancel, lambda part, n=done: ticker.tick(n + part * 0.999))
             if not put(q_out, frame, threads[1]):
                 break
             done += 1
             ticker.tick(done)
         put(q_out, None, threads[1])
-        log("Finishing: " + ("adding fine grain, " if plan.grain else "") +
-            f"writing {DELIVER_NAMES[_deliver(media, plan)]}" + (" with the original sound." if media.has_audio else "."))
+        log("Finishing: " + "".join(w + ", " for w in _finish_words(plan)) +
+            f"writing {DELIVER_NAMES[deliver]}" + (" with the original sound." if media.has_audio else "."))
         while enc.poll() is None:
             if cancel is not None and cancel.is_set():
                 raise Cancelled("Stopped. Nothing was saved.")
@@ -957,50 +1183,44 @@ def _run_video(media, plan, out_dir, up, log, progress, cancel) -> dict:
     os.replace(part, out)
     ticker.tick(done, force=True)
     busy = time.monotonic() - (busy_from or time.monotonic())
-    return {"output": str(out), "frames": done, "_busy": busy, "_mpx": done * ow * oh / 1e6}
+    return {"output": str(out), "frames": done, "_busy": busy, "_work": done * sw * sh / 1e6 * r.work}
 
 
 # ---------------------------------------------------------------- before / after
 
-def _frame_at(media: Media, plan: Plan, size: tuple[int, int], at: float | None, clean: bool) -> np.ndarray:
-    """One frame as RGB at `size` (with the clean-up filters when `clean`)."""
-    if media.kind == "image":
-        from PIL import Image, ImageOps
-        with Image.open(media.path) as im:
-            img = to_rgb(ImageOps.exif_transpose(im))
-        if clean:
-            img = _pil_cleanup(img, plan)
-        if img.size != size:
-            img = img.resize(size, Image.LANCZOS)
-        return np.asarray(img)
-    info = _video_info(media.path)
+def _frame_at(media: Media, plan: Plan, info: dict, at: float | None) -> np.ndarray:
+    """One frame of a clip as 16-bit RGB at its stored size, through the plan's clean-up filters."""
     t = media.duration / 2 if at is None else max(0.0, min(float(at), max(0.0, media.duration - 0.05)))
-    p = plan if clean else Plan()
-    r = subprocess.run(_decode_cmd(media, p, size, info, at=t), capture_output=True,
-                       creationflags=subprocess.CREATE_NO_WINDOW if sys.platform.startswith("win") else 0)
+    w, h = info["stored"]
+    need = w * h * 6
+    r = subprocess.run(_decode_cmd(media, plan, info, at=t), capture_output=True, creationflags=_no_window())
     data = r.stdout
-    need = size[0] * size[1] * 3
     if len(data) < need:  # very near the end: take the first frame instead
-        r = subprocess.run(_decode_cmd(media, p, size, info, at=0.0), capture_output=True)
+        r = subprocess.run(_decode_cmd(media, plan, info, at=0.0), capture_output=True, creationflags=_no_window())
         data = r.stdout
     if len(data) < need:
         raise RuntimeError("Could not read a frame from the clip: " + _last_line(r.stderr))
-    return np.frombuffer(data[:need], np.uint8).reshape(size[1], size[0], 3)
+    return np.frombuffer(data[:need], "<u2").reshape(h, w, 3)
 
 
 def preview(path: str | Path, plan: Plan | None = None, at: float | None = None):
     """(before, after) of one frame at the finished size: before is a plain Lanczos upscale of the
-    source, after is the full treatment. The middle of the clip when `at` is None."""
+    source, after is the full treatment, finished exactly as the file will be (banding fix and grain
+    included). The middle of the clip when `at` is None."""
     from PIL import Image
     plan = plan or Plan()
     media = probe(path)
     tw, th = target_size(media, plan)
-    src = _frame_at(media, plan, (media.width, media.height), at, clean=False)
-    before = Image.fromarray(src).resize((tw, th), Image.LANCZOS)
-    small = _frame_at(media, plan, model_input_size(media, plan), at, clean=True)
-    up = get_upscaler(plan.model)
-    after = Image.fromarray(_treat(small, up, plan))
-    if after.size != (tw, th):
-        after = after.resize((tw, th), Image.LANCZOS)
-    after = Image.fromarray(_add_grain(np.asarray(after), plan.grain, seed=1))
+    if media.kind == "image":
+        info: dict = {}
+        src = _load_image(media.path)[0]
+        clean = _clean_still(src, plan)
+    else:
+        info = _video_info(media.path)
+        src = _frame_at(media, Plan(), info, at)
+        clean = _frame_at(media, plan, info, at) if _cleanup_filters(plan) else src
+    r = route(media, plan, info.get("stored"))
+    after16 = _treat(clean, get_upscaler(r.model) if r.passes else None, r, plan)
+    after = Image.fromarray(_finish_frame(after16, plan, (tw, th), _colour(info), deep=False, seed=1))
+    before = Image.fromarray(_to8(src)).resize((tw, th), Image.LANCZOS)
     return before, after

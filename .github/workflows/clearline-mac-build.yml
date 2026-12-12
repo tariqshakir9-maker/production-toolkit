@@ -34,7 +34,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           # onnxruntime for Mac includes Core ML (the Apple chip's own engine); ffmpeg comes from imageio-ffmpeg
-          pip install numpy onnxruntime av pillow sv-ttk tkinterdnd2 keyring fal-client httpx certifi onnx imageio-ffmpeg pyinstaller pytest
+          pip install numpy onnxruntime av pillow sv-ttk tkinterdnd2 keyring fal-client httpx certifi imageio-ffmpeg pyinstaller pytest
           pip list 2>/dev/null | grep -i -E "onnxruntime|^av |numpy|pillow|pyinstaller|imageio|fal"
           python -c "import onnxruntime as o; print('ONNX RUNTIME', o.__version__, 'PROVIDERS ON THIS RUNNER:', o.get_available_providers())"
       - name: ffmpeg for the test clip and the tests

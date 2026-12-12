@@ -1,9 +1,9 @@
 """Clearline from the command line.
 
     python -m clearline think <file>
-    python -m clearline upscale <file> -o <folder> [--auto] [--size 4k|1080p|2x|4x] [--quality fast|best]
-                                  [--model general|finest] [--strength 0.85] [--denoise 0|1|2] [--deblock]
-                                  [--deflicker] [--deinterlace] [--grain 0|1|2]
+    python -m clearline upscale <file> -o <folder> [--auto] [--size 4k|1080p|2x|4x] [--passes 1|2]
+                                  [--model natural|smooth] [--strength 1.0] [--denoise 0|1|2] [--deblock]
+                                  [--deflicker] [--deinterlace] [--deband] [--grain 0|1|2]
                                   [--deliver prores|h264|h265|png|tiff] [--engine local|cloud]
     python -m clearline preview <file> -o before-after.png [--at SECONDS] [--auto]
     python -m clearline gui
@@ -29,13 +29,14 @@ def _plan_from(args, path: str):
         plan, findings = t["plan"], t["findings"]
     elif Path(path).suffix.lower() in (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".bmp"):
         plan.deliver = "png"
-    for field, value in (("size", args.size), ("quality", args.quality), ("model", args.model),
+    quality = {1: "fast", 2: "best"}.get(args.passes)
+    for field, value in (("size", args.size), ("quality", quality), ("model", args.model),
                          ("ai_strength", args.strength), ("denoise", args.denoise), ("grain", args.grain),
                          ("deliver", getattr(args, "deliver", None)), ("engine", getattr(args, "engine", None)),
                          ("cloud_model", getattr(args, "cloud_model", None))):
         if value is not None:
             setattr(plan, field, value)
-    for flag in ("deblock", "deflicker", "deinterlace"):
+    for flag in ("deblock", "deflicker", "deinterlace", "deband"):
         if getattr(args, flag, False):
             setattr(plan, flag, True)
     return plan, findings
@@ -44,13 +45,15 @@ def _plan_from(args, path: str):
 def _add_plan_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--auto", action="store_true", help="let the thinking tool choose (flags given still win)")
     p.add_argument("--size", choices=["4k", "1080p", "2x", "4x"])
-    p.add_argument("--quality", choices=["fast", "best"])
-    p.add_argument("--model", choices=["general", "finest"])
-    p.add_argument("--strength", type=float, help="AI strength 0..1 (default 0.85)")
+    p.add_argument("--passes", type=int, choices=[1, 2], help="times the AI model runs (2 only matters when "
+                   "the picture grows more than 2.4 times)")
+    p.add_argument("--model", choices=["natural", "smooth"])
+    p.add_argument("--strength", type=float, help="AI strength 0..1 (default 1.0)")
     p.add_argument("--denoise", type=int, choices=[0, 1, 2])
     p.add_argument("--deblock", action="store_true")
     p.add_argument("--deflicker", action="store_true")
     p.add_argument("--deinterlace", action="store_true")
+    p.add_argument("--deband", action="store_true", help="smooth colour banding")
     p.add_argument("--grain", type=int, choices=[0, 1, 2])
 
 

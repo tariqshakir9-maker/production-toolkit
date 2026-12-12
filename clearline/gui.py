@@ -34,9 +34,14 @@ SIZE_NAMES = {"4k": "4K UHD", "1080p": "HD 1080p", "2x": "2× larger", "4x": "4�
 DELIVER_NAMES = {"prores": "ProRes 422 HQ", "h264": "H.264", "h265": "H.265 10-bit", "png": "PNG", "tiff": "TIFF"}
 VIDEO_DELIVER = [("prores", "ProRes"), ("h264", "H.264"), ("h265", "H.265")]
 IMAGE_DELIVER = [("png", "PNG"), ("tiff", "TIFF")]
-DEFAULT_PLAN = {"size": "4k", "quality": "fast", "model": "general", "ai_strength": 0.85, "denoise": 0,
-                "deblock": False, "deflicker": False, "deinterlace": False, "grain": 0, "deliver": "prores",
-                "engine": "local", "cloud_model": ""}
+DEFAULT_PLAN = {"size": "4k", "quality": "fast", "model": "natural", "ai_strength": 1.0, "denoise": 0,
+                "deblock": False, "deflicker": False, "deinterlace": False, "deband": False, "grain": 0,
+                "deliver": "prores", "engine": "local", "cloud_model": ""}
+MODEL_NAMES = {"natural": "Natural", "smooth": "Smooth"}
+# shown in Settings (the natural model's licence, CC BY 4.0, asks for its maker to be named)
+MODEL_CREDITS = ("AI models: Natural is 2xNomosUni by Philip Hofmann (CC BY 4.0), Smooth is Real-ESRGAN by "
+                 "Xintao Wang and others (BSD); Clearline adds its own colour lock to both.")
+PASS_NAMES = {"fast": "one", "best": "two"}
 
 # The job's log lines start with these phrases (engine.run), so the window can tick its steps.
 STEPS = [("Read the clip", "reading the clip"), ("Clean up", "cleaning up"), ("AI upscale", "upscaling"),
@@ -44,10 +49,11 @@ STEPS = [("Read the clip", "reading the clip"), ("Clean up", "cleaning up"), ("A
 
 # "Not quite": what the person can say was off, and what Clearline changes for it.
 NOT_QUITE = [
-    ("plastic", "Too smooth / plastic", "Less AI, more of the real texture, a little film grain"),
+    ("plastic", "Too smooth / plastic", "The natural model, less clean-up, a little film grain"),
     ("noisy", "Too sharp / noisy", "More noise clean-up, a gentler AI"),
-    ("blocky", "Still blocky", "Fix compression blocks, the finest model, best quality"),
+    ("blocky", "Still blocky", "Fix compression blocks and use the smooth model, which cleans harder"),
     ("flicker", "Flickers", "Steady the flicker between frames"),
+    ("banding", "Bands in skies / walls", "Smooth the colour banding and add fine grain so it stays away"),
     ("colour", "Colours look off", "Keep more of the original picture and deliver in ProRes"),
 ]
 
@@ -175,10 +181,10 @@ def default_results_folder() -> Path:
 
 
 def plan_changes(old: dict, new: dict) -> list[str]:
-    """What differs between two plans, in plain words ('AI strength 85% → 65%')."""
-    names = {"size": "Size", "quality": "Quality", "model": "Model", "ai_strength": "AI strength",
+    """What differs between two plans, in plain words ('AI strength 100% → 80%')."""
+    names = {"size": "Size", "quality": "AI passes", "model": "Model", "ai_strength": "AI strength",
              "denoise": "Noise clean-up", "deblock": "Fix blocks", "deflicker": "Steady flicker",
-             "deinterlace": "Remove interlacing", "grain": "Grain",
+             "deinterlace": "Remove interlacing", "deband": "Smooth banding", "grain": "Grain",
              "deliver": "Delivery", "engine": "Engine", "cloud_model": "Cloud model"}
     words = {"denoise": ["off", "light", "strong"], "grain": ["off", "fine", "filmic"]}
 
@@ -195,6 +201,10 @@ def plan_changes(old: dict, new: dict) -> list[str]:
             return SIZE_NAMES.get(v, v)
         if k == "engine":
             return {"local": "this computer", "cloud": "fal.ai"}.get(v, v)
+        if k == "model":
+            return MODEL_NAMES.get(v, str(v))
+        if k == "quality":
+            return PASS_NAMES.get(v, str(v))
         return str(v)
     out = []
     for k in names:
@@ -213,7 +223,10 @@ def not_quite_plan(plan: dict, issues, kind: str = "video") -> dict:
     p = {**DEFAULT_PLAN, **plan}
     issues = set(issues or ())
     if "plastic" in issues:
-        p["ai_strength"] = round(max(0.3, float(p["ai_strength"]) - 0.2), 2)
+        if p["model"] == "smooth":
+            p["model"] = "natural"            # the smooth model is the usual cause
+        else:
+            p["ai_strength"] = round(max(0.3, float(p["ai_strength"]) - 0.2), 2)
         p["denoise"] = max(0, int(p["denoise"]) - 1)
         p["grain"] = min(2, max(1, int(p["grain"]) + 1))
     if "noisy" in issues:
@@ -222,9 +235,11 @@ def not_quite_plan(plan: dict, issues, kind: str = "video") -> dict:
         p["grain"] = max(0, int(p["grain"]) - 1)
     if "blocky" in issues:
         p["deblock"] = True
-        p["model"] = "finest"
-        p["quality"] = "best"
+        p["model"] = "smooth"
         p["denoise"] = max(1, int(p["denoise"]))
+    if "banding" in issues:
+        p["deband"] = True
+        p["grain"] = max(1, int(p["grain"]))
     if "flicker" in issues and kind == "video":
         p["deflicker"] = True
     if "colour" in issues:
@@ -253,7 +268,7 @@ def friendly_error(e: BaseException) -> str:
         return ("Clearline could not write the finished file: the results folder is read-only, or the file is open "
                 "in another program. Close it (or choose another results folder in Settings) and try again.")
     if isinstance(e, MemoryError) or "out of memory" in low or "bad_alloc" in low or "failed to allocate" in low:
-        return ("This computer ran out of memory for a picture this big. Choose Fast quality (Adjust), or a "
+        return ("This computer ran out of memory for a picture this big. Choose one AI pass (Adjust), or a "
                 "smaller size, and try again.")
     if "no space left" in low or "disk full" in low or getattr(e, "errno", None) == 28:
         return "The disk is full. Free some space (4K files are large) or choose another results folder."
@@ -1299,17 +1314,19 @@ def main() -> None:
         plan_changed()
 
     opt_row(0, 0, "Size", lambda p: ctl.setdefault("size", Seg(p, SIZES, "4k", lambda v: changed("size", v))))
-    opt_row(0, 1, "Quality", lambda p: ctl.setdefault("quality", Seg(
-        p, [("fast", "Fast"), ("best", "Best")], "fast", lambda v: changed("quality", v))))
+    opt_row(0, 1, "AI passes", lambda p: ctl.setdefault("quality", Seg(
+        p, [("fast", "One"), ("best", "Two")], "fast", lambda v: changed("quality", v))),
+        "two = crisper on small sources, 5× the time")
     opt_row(1, 0, "Model", lambda p: ctl.setdefault("model", Seg(
-        p, [("general", "General"), ("finest", "Finest")], "general", lambda v: changed("model", v))))
+        p, [("natural", "Natural"), ("smooth", "Smooth")], "natural", lambda v: changed("model", v))),
+        "smooth = for rough footage")
 
     def strength_maker(p):
-        s = Slider(p, 0.85, 0.3, 1.0, on_change=lambda v: ctl["AI strength_hint"].configure(text=f"{round(v * 100)}%"),
+        s = Slider(p, 1.0, 0.3, 1.0, on_change=lambda v: ctl["AI strength_hint"].configure(text=f"{round(v * 100)}%"),
                    on_done=lambda v: changed("ai_strength", v))
         ctl["strength"] = s
         return s
-    opt_row(1, 1, "AI strength", strength_maker, "85%")
+    opt_row(1, 1, "AI strength", strength_maker, "100%")
     opt_row(2, 0, "Noise clean-up", lambda p: ctl.setdefault("denoise", Seg(
         p, [(0, "Off"), (1, "Light"), (2, "Strong")], 0, lambda v: changed("denoise", v))))
     opt_row(2, 1, "Film grain", lambda p: ctl.setdefault("grain", Seg(
@@ -1317,8 +1334,8 @@ def main() -> None:
 
     def switches(p):
         f = tk.Frame(p, bg=BG)
-        for key, text in (("deblock", "Fix compression blocks"), ("deflicker", "Steady flicker"),
-                          ("deinterlace", "Remove interlacing")):
+        for key, text in (("deblock", "Fix compression blocks"), ("deband", "Smooth colour banding"),
+                          ("deflicker", "Steady flicker"), ("deinterlace", "Remove interlacing")):
             r = tk.Frame(f, bg=BG)
             r.pack(fill="x", pady=(0, px(6)))
             ctl[key] = Switch(r, False, lambda v, k=key: changed(k, v))
@@ -2035,9 +2052,9 @@ def main() -> None:
         if dev:
             try:
                 p = st["plan"] or base_plan()
-                v = memory().speed(dev, p.get("model", "general"), p.get("quality", "fast"))
+                v = memory().speed(dev, p.get("model", "natural"))
                 if v:
-                    speed = f"Speed on this computer: {v:.1f} megapixels a second on the {dev}."
+                    speed = f"Speed on this computer: {v:.2f} megapixels of source a second on the {dev}."
             except Exception:
                 speed = ""
         le_speed.configure(text=speed or "Speed on this computer: measured on the first job.")
@@ -2186,9 +2203,9 @@ def main() -> None:
         for t in tiles:
             t.paint()
         dev = settings.get("device")
-        device_note.configure(text=(f"Last job ran on the {dev}." if dev else
+        device_note.configure(text=(f"Last job ran on the {dev}. " if dev else
                                     "On Windows it uses the graphics card (DirectML), on a Mac the Apple chip "
-                                    "(Core ML), otherwise the processor."))
+                                    "(Core ML), otherwise the processor. ") + MODEL_CREDITS)
 
     # ============================================================ the flow
     def cloud_models(kind: str) -> list[dict]:
@@ -2404,6 +2421,7 @@ def main() -> None:
         ctl["deliver"].set(p["deliver"] if kind == "video" else (p["deliver"] if p["deliver"] in ("png", "tiff") else "png"),
                            VIDEO_DELIVER if kind == "video" else IMAGE_DELIVER)
         ctl["deinterlace"].set(bool(p.get("deinterlace", False)))
+        ctl["deband"].set(bool(p.get("deband", False)))
         for k in ("deflicker", "deinterlace"):
             ctl[k + "_label"].configure(fg="#d6d9e6" if kind == "video" else "#5d636b")
         ctl["engine"].set(p.get("engine", "local"))
@@ -2681,7 +2699,7 @@ def main() -> None:
             if st["q"] is not None and proc is not None and not proc.is_alive() and proc.exitcode not in (0, None):
                 st["q"] = None
                 write_log("Something went wrong: the job stopped unexpectedly.")
-                finish(None, "The job stopped unexpectedly. Try again; if it happens again, choose Fast quality.")
+                finish(None, "The job stopped unexpectedly. Try again; if it happens again, choose a smaller size under Adjust.")
         root.after(120, pump)
 
     def on_cancel() -> None:

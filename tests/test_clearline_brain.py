@@ -180,13 +180,38 @@ def test_rules_follow_findings():
     p = brain.suggest(findings(noise=0.3), mem)["plan"]
     assert p.denoise == 1 and not p.deblock and not p.deflicker
     s = brain.suggest(findings(ai_generated=0.85, flicker=0.2, sharpness=0.2), mem)
-    assert s["plan"].deflicker and s["plan"].grain == 1 and s["plan"].ai_strength >= 0.9
-    assert any("AI" in r for r in s["reasons"])
+    assert s["plan"].deflicker and s["plan"].grain == 1 and s["plan"].ai_strength == 1.0
+    assert s["plan"].model == "natural" and any("AI" in r for r in s["reasons"])
     old_tape = Media("t.mp4", "video", 720, 576, 25.0, 3000, 120.0, True, "mpeg2video").__dict__
     p = brain.suggest(findings(media=old_tape, interlaced=True, noise=0.35), mem)["plan"]
     assert p.deinterlace and p.denoise >= 1
     p = brain.suggest(findings(noise=0.02, sharpness=0.9), mem)["plan"]
-    assert p.denoise == 0 and p.ai_strength <= 0.75
+    assert p.denoise == 0 and p.grain == 0 and not p.deband and p.model == "natural"
+    s = brain.suggest(findings(banding=0.6), mem)
+    assert s["plan"].deband and s["plan"].grain >= 1 and any("banding" in r for r in s["reasons"])
+    rough = brain.suggest(findings(noise=0.8, blockiness=0.6), mem)
+    assert rough["plan"].model == "smooth" and any("smooth model" in r for r in rough["reasons"])
+
+
+def test_passes_follow_how_far_the_picture_grows(monkeypatch):
+    mem = Memory()
+    monkeypatch.setattr(brain, "speed_for", lambda model, memory: ("processor", 0.3, "measured"))
+    hd = Media("c.mp4", "video", 1920, 1080, 24.0, 48, 2.0, True, "h264").__dict__
+    s = brain.suggest(findings(media=hd), mem)
+    assert s["plan"].quality == "fast" and not any("pass" in r for r in s["reasons"])   # twice: one pass is all
+    tiny = Media("c.mp4", "video", 640, 360, 24.0, 24, 1.0, True, "h264").__dict__
+    s = brain.suggest(findings(media=tiny), mem)                 # six times, and short: the second pass is worth it
+    assert s["plan"].quality == "best" and any("Two passes" in r for r in s["reasons"])
+    assert any("cloud engine" in r for r in s["reasons"])        # and it says honestly what 6x cannot do
+    long_tiny = Media("c.mp4", "video", 640, 360, 24.0, 2400, 100.0, True, "h264").__dict__
+    s = brain.suggest(findings(media=long_tiny), mem)            # six times, but long: one pass, and it says why
+    assert s["plan"].quality == "fast" and any("a second pass would take" in r for r in s["reasons"])
+    still = Media("p.png", "image", 640, 360, 0.0, 1, 0.0, False, "png").__dict__
+    assert brain.suggest(findings(media=still), mem)["plan"].quality == "best"
+    uhd = Media("c.mp4", "video", 3840, 2160, 24.0, 48, 2.0, True, "h264").__dict__
+    s = brain.suggest(findings(media=uhd), mem)
+    assert any("no AI upscale needed" in r for r in s["reasons"])
+    assert "no upscale needed" in brain.summary(findings(media=uhd), s["plan"], s["estimate_s"])
 
 
 def test_starter_rules_are_valid():
@@ -286,17 +311,37 @@ def test_memory_is_capped(monkeypatch):
     assert Memory().count() == 5
 
 
-def test_speed_learning_feeds_the_estimate():
+def test_speed_learning_feeds_the_estimate(monkeypatch):
+    monkeypatch.setattr(brain, "measured_speed", lambda model="natural", measure=False: None)   # model not started
     mem = Memory()
     m = Media("c.mp4", "video", 1280, 720, 24.0, 240, 10.0, True, "h264")
     plan = Plan()
     provider = engine.likely_provider()
-    default = brain.estimate(m, plan, mem)
-    mpx = 240 * 960 * 540 * 16 / 1e6
-    assert default == pytest.approx(brain.OVERHEAD_S + mpx / brain.default_speed(provider, "general"), rel=0.01)
-    mem.record_speed(provider, "general", "fast", 20.0)
+    work = 240 * 1280 * 720 / 1e6                      # megapixels of source the model reads (one pass)
+    finish = 240 * 3840 * 2160 / 1e6 * brain.FINISH_S_PER_MP
+    assert brain.estimate(m, plan, mem) == pytest.approx(
+        brain.OVERHEAD_S + work / brain.default_speed(provider, "natural") + finish, rel=0.01)
+    mem.record_speed(provider, "natural", 2.0)
     learned = brain.estimate(m, plan, Memory())
-    assert learned == pytest.approx(brain.OVERHEAD_S + mpx / 20.0, rel=0.01)
-    mem.record_speed(provider, "general", "fast", 10.0)        # running average
-    assert Memory().speed(provider, "general", "fast") == pytest.approx(15.0)
-    assert brain.estimate(m, Plan(model="finest"), mem) > learned * 5
+    assert learned == pytest.approx(brain.OVERHEAD_S + work / 2.0, rel=0.01)   # whole-job speed: nothing to add
+    mem.record_speed(provider, "natural", 1.0)         # running average
+    assert Memory().speed(provider, "natural") == pytest.approx(1.5)
+    assert Memory().speed(provider, "smooth") == pytest.approx(1.5 / brain.MODEL_COST["smooth"])  # a fair guess
+    assert brain.estimate(m, Plan(quality="best"), mem) > learned * 4          # the second pass is 4x more work
+    assert brain.estimate(m, Plan(model="smooth"), mem) > learned * 2
+    big = Media("c.mp4", "video", 3840, 2160, 24.0, 240, 10.0, True, "h264")
+    assert brain.estimate(big, plan, mem) < learned                           # nothing to enlarge: no AI time
+
+
+def test_a_timed_tile_beats_a_guess(monkeypatch):
+    """Before any job has run, the estimate uses the speed the model measured on this computer."""
+    m = Media("c.mp4", "video", 1280, 720, 24.0, 240, 10.0, True, "h264")
+    monkeypatch.setattr(brain, "measured_speed",
+                        lambda model="natural", measure=False: ("processor", 0.05) if model == "natural" else None)
+    assert brain.speed_for("natural", Memory()) == ("processor", pytest.approx(0.05 * brain.MEASURED_SHARE), "measured")
+    assert brain.speed_for("smooth", Memory())[1] == pytest.approx(0.05 * brain.MEASURED_SHARE / brain.MODEL_COST["smooth"])
+    slow = brain.estimate(m, Plan(), Memory())
+    assert slow > 240 * 1280 * 720 / 1e6 / 0.05                               # a slow computer is told the truth
+    mem = Memory()
+    mem.record_speed("processor", "natural", 0.5)                              # a finished job knows better still
+    assert brain.speed_for("natural", mem) == ("processor", 0.5, "learned")

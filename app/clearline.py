@@ -17,9 +17,9 @@ os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
 
 # This file is called clearline.py, like the package: run from source, its own folder must not hide the
 # package, so look in the repository instead (the packaged app finds the package inside itself).
-_here = os.path.dirname(os.path.abspath(__file__))
-sys.path[:] = [p for p in sys.path if os.path.abspath(p or os.getcwd()) != _here]
-if not getattr(sys, "frozen", False):
+if not getattr(sys, "frozen", False):   # (never in the packaged app: its own folder is where its parts are)
+    _here = os.path.dirname(os.path.abspath(__file__))
+    sys.path[:] = [p for p in sys.path if os.path.abspath(p or os.getcwd()) != _here]
     sys.path.insert(0, os.path.dirname(_here))
 
 from clearline import gui  # noqa: E402

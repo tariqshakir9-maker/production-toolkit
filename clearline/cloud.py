@@ -85,90 +85,12 @@ import re
 import shutil
 import subprocess
 import time
-from dataclasses import asdict
 from pathlib import Path
 
 from clearline import keys
 
-try:  # the shared types live in engine.py (see DESIGN.md)
-    from clearline.engine import Media, Plan, target_size, probe, ffmpeg_exe
-except Exception:  # pragma: no cover - engine.py not there yet (parallel work): same contract
-    from dataclasses import dataclass, fields as _fields
-
-    @dataclass
-    class Media:
-        path: str
-        kind: str
-        width: int
-        height: int
-        fps: float = 0.0
-        frames: int = 1
-        duration: float = 0.0
-        has_audio: bool = False
-        codec: str = ""
-
-    @dataclass
-    class Plan:
-        size: str = "4k"
-        quality: str = "fast"
-        model: str = "general"
-        ai_strength: float = 0.85
-        denoise: int = 0
-        deblock: bool = False
-        deflicker: bool = False
-        grain: int = 0
-        deliver: str = "prores"
-        engine: str = "local"
-        cloud_model: str = ""
-
-        def to_dict(self) -> dict:
-            return asdict(self)
-
-        @classmethod
-        def from_dict(cls, d) -> "Plan":
-            names = {f.name for f in _fields(cls)}
-            return cls(**{k: v for k, v in (d or {}).items() if k in names})
-
-    def target_size(media, plan):
-        sw, sh = media.width, media.height
-        if plan.size in ("2x", "4x"):
-            k = int(plan.size[0])
-            return sw * k // 2 * 2, sh * k // 2 * 2
-        bw, bh = (1920, 1080) if plan.size == "1080p" else (3840, 2160)
-        if sh > sw:
-            bw, bh = bh, bw
-        s = min(bw / sw, bh / sh)
-        w, h = int(round(sw * s / 2)) * 2, int(round(sh * s / 2)) * 2
-        return max(w, sw), max(h, sh)
-
-    def probe(path):
-        path = str(path)
-        if Path(path).suffix.lower() in IMAGE_EXTS:
-            from PIL import Image
-            with Image.open(path) as im:
-                return Media(path, "image", im.width, im.height, 0.0, 1, 0.0, False,
-                             (im.format or "").lower())
-        import av
-        with av.open(path) as c:
-            v = c.streams.video[0]
-            fps = float(v.average_rate or v.guessed_rate or 0)
-            dur = float(c.duration / 1e6) if c.duration else float(v.duration * v.time_base or 0)
-            frames = v.frames or int(round(dur * fps))
-            return Media(path, "video", v.codec_context.width, v.codec_context.height, fps,
-                         frames, dur, bool(c.streams.audio), v.codec_context.name)
-
-    def ffmpeg_exe():
-        try:
-            import imageio_ffmpeg
-            return imageio_ffmpeg.get_ffmpeg_exe()
-        except Exception:
-            return shutil.which("ffmpeg") or "ffmpeg"
-
-try:
-    from clearline.engine import Cancelled
-except Exception:
-    class Cancelled(RuntimeError):
-        """The person pressed Cancel."""
+from clearline.engine import (Cancelled, Media, Plan, ffmpeg_exe, probe,  # noqa: F401 (the shared types,
+                              target_size)                                # see DESIGN.md)
 
 
 class CloudError(RuntimeError):

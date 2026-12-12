@@ -27,15 +27,16 @@ from pathlib import Path
 
 import numpy as np
 
-from .engine import (DELIVER_NAMES, Media, Plan, _cleanup_words, finest_ready, is_image, likely_provider,
-                     model_input_size, probe, target_size, to_rgb)
+from .engine import (DELIVER_NAMES, MODELS, ONE_PASS_UP_TO, Media, Plan, _cleanup_words, is_image,
+                     likely_provider, measured_speed, probe, route, target_size, to_rgb)
 
 STARTER = Path(__file__).resolve().parent / "lessons" / "starter.json"
 MAX_CASES = 500
 SIMILAR = 0.32             # feature distance under which two clips count as alike
 MIN_AGREE = 2              # past clips that must agree before memory overrides a rule
 HALF_LIFE_DAYS = 120       # older lessons count for less
-BEST_LIMIT_S = 12 * 60     # choose Best quality automatically when it takes no longer than this
+BEST_LIMIT_S = 5 * 60      # add the second AI pass by itself only when the whole job stays under this
+SECOND_PASS_FROM = 3.5     # ...and the picture has to grow at least this many times (below, it adds nothing)
 CROP = (1280, 720)         # full-resolution area measured for noise, blocks, combing, banding
 
 # Sizes that AI video and image generators produce (either way round).
@@ -378,7 +379,7 @@ def _notes(media: Media, f: dict, clues: dict) -> list[str]:
     what = "video" if media.kind == "video" else "image"
     if ai >= 0.65:
         notes.append(f"Probably made by an AI {what} model" + (f" ({', '.join(f['ai_clues'][:3])})" if f["ai_clues"] else ""))
-    elif ai >= 0.4:
+    elif ai >= 0.5:
         notes.append(f"Might have been made by an AI {what} model")
     elif clues["camera"]:
         notes.append("Filmed on a camera or phone (the file says so)" if media.kind == "video"
@@ -430,7 +431,8 @@ def _features(findings: dict) -> dict:
 
 WEIGHTS = {"noise": 1.0, "blockiness": 1.0, "flicker": 0.8, "sharpness": 1.0, "banding": 0.6,
            "ai_generated": 1.2, "resolution": 1.0, "fps": 0.5, "image": 3.0}
-LEARNED_FIELDS = ("denoise", "deblock", "deflicker", "grain", "ai_strength", "quality", "model", "deinterlace")
+LEARNED_FIELDS = ("denoise", "deblock", "deflicker", "grain", "ai_strength", "quality", "model", "deinterlace",
+                  "deband")
 
 
 def distance(a: dict, b: dict) -> float:
@@ -542,41 +544,64 @@ class Memory:
 
     # -- speed
     @staticmethod
-    def _key(provider: str, model: str, quality: str) -> str:
-        return f"{provider}|{model}|{quality}"
+    def _key(provider: str, model: str) -> str:
+        return f"{provider}|{model}"
 
-    def record_speed(self, provider: str, model: str, quality: str, megapixels_out_per_s: float) -> None:
-        """Running average of how many megapixels of model output this computer makes per second."""
-        if not megapixels_out_per_s or megapixels_out_per_s <= 0 or not math.isfinite(megapixels_out_per_s):
+    def record_speed(self, provider: str, model: str, megapixels_in_per_s: float) -> None:
+        """Running average of how many megapixels of source the AI model gets through a second on this
+        computer, the whole job counted (reading and writing included)."""
+        if not megapixels_in_per_s or megapixels_in_per_s <= 0 or not math.isfinite(megapixels_in_per_s):
             return
-        key = self._key(provider, model, quality)
+        key = self._key(provider, model)
         old = self.data["speeds"].get(key) or {"mpxs": 0.0, "n": 0}
         n = min(int(old.get("n", 0)) + 1, 8)        # the last few jobs count most
         avg = float(old.get("mpxs", 0.0))
-        avg = megapixels_out_per_s if n == 1 else avg + (megapixels_out_per_s - avg) / n
+        avg = megapixels_in_per_s if n == 1 else avg + (megapixels_in_per_s - avg) / n
         self.data["speeds"][key] = {"mpxs": round(avg, 4), "n": n}
         self.data["last_provider"] = provider
         self.save()
 
-    def speed(self, provider: str, model: str, quality: str) -> float | None:
-        s = self.data["speeds"].get(self._key(provider, model, quality))
-        if not s:  # the other quality on the same device is nearly as good a guide
-            other = "best" if quality == "fast" else "fast"
-            s = self.data["speeds"].get(self._key(provider, model, other))
-        return float(s["mpxs"]) if s and s.get("mpxs") else None
+    def speed(self, provider: str, model: str) -> float | None:
+        s = self.data["speeds"].get(self._key(provider, model))
+        if s and s.get("mpxs"):
+            return float(s["mpxs"])
+        for other, cost in MODEL_COST.items():   # the other model on the same device is a fair guide
+            s = self.data["speeds"].get(self._key(provider, other))
+            if other != model and s and s.get("mpxs"):
+                return float(s["mpxs"]) * cost / MODEL_COST.get(model, 1.0)
+        return None
 
 
 # ================================================================ planning
 
-DEFAULT_SPEED = {"processor": 1.6}       # model-output megapixels a second, whole job included
+DEFAULT_SPEED = {"processor": 0.33}      # megapixels of source a second through the natural model (4 cores)
+MODEL_COST = {"natural": 1.0, "smooth": 2.6}   # work for one megapixel of source, natural = 1
 GPU_FACTOR = 10
-FINEST_FACTOR = 13
 OVERHEAD_S = 5.0
+FINISH_S_PER_MP = 0.02                   # reading, final size and writing, for each megapixel delivered
+MEASURED_SHARE = 0.9                     # a whole job runs a little under the speed of one timed tile
 
 
 def default_speed(provider: str, model: str) -> float:
     s = DEFAULT_SPEED["processor"] * (1 if provider == "processor" else GPU_FACTOR)
-    return s / FINEST_FACTOR if model == "finest" else s
+    return s / MODEL_COST.get(model, 1.0)
+
+
+def speed_for(model: str, memory: "Memory") -> tuple[str, float, str]:
+    """(device, megapixels of source a second, how we know) for a model on this computer. Best first:
+    learned from finished jobs, timed on a test tile when the model was started, or a guess."""
+    timed = measured_speed(model)
+    provider = timed[0] if timed else (memory.data.get("last_provider") or likely_provider())
+    learned = memory.speed(provider, model)
+    if learned:
+        return provider, learned, "learned"
+    if timed:
+        return provider, timed[1] * MEASURED_SHARE, "measured"
+    for other, cost in MODEL_COST.items():       # the other model was timed: the same device, known ratio
+        t = measured_speed(other) if other != model else None
+        if t:
+            return t[0], t[1] * MEASURED_SHARE * cost / MODEL_COST.get(model, 1.0), "measured"
+    return provider, default_speed(provider, model), "guess"
 
 
 def estimate(media: Media, plan: Plan, memory: Memory | None = None) -> float:
@@ -584,12 +609,14 @@ def estimate(media: Media, plan: Plan, memory: Memory | None = None) -> float:
     memory = memory or Memory()
     if plan.engine == "cloud":
         return max(60.0, media.frames * 0.3)
-    provider = memory.data.get("last_provider") or likely_provider()
-    speed = memory.speed(provider, plan.model, plan.quality) or default_speed(provider, plan.model)
-    mw, mh = model_input_size(media, plan)
-    mpx = media.frames * mw * mh * 16 / 1e6
-    extra = 0.0 if plan.model != "finest" or finest_ready() else 40.0
-    return OVERHEAD_S + extra + mpx / max(speed, 1e-3)
+    r = route(media, plan)
+    tw, th = target_size(media, plan)
+    finish = media.frames * tw * th / 1e6 * FINISH_S_PER_MP
+    if not r.passes:
+        return OVERHEAD_S + finish * 2
+    work = media.frames * media.width * media.height / 1e6 * r.work
+    _, speed, how = speed_for(r.model, memory)
+    return OVERHEAD_S + work / max(speed, 1e-3) + (0.0 if how == "learned" else finish)
 
 
 def friendly_time(seconds: float) -> str:
@@ -647,13 +674,15 @@ def _rules(media: Media, f: dict, plan: Plan, why: dict) -> None:
     if video and f["interlaced"]:
         _set(plan, why, "deinterlace", True, "Remove the interlacing comb lines before upscaling")
     if f["ai_generated"] >= 0.6 or (f["noise"] < 0.1 and f["sharpness"] < 0.45):
-        _set(plan, why, "ai_strength", 0.9, "Strong AI detail: the picture is soft and needs detail rebuilt")
         if video:
             _set(plan, why, "grain", 1, "Fine film grain: hides the too-smooth 'plastic' look at 4K")
-    elif f["noise"] < 0.15 and f["sharpness"] > 0.7:
-        _set(plan, why, "ai_strength", 0.7, "Gentle AI touch: the picture is already crisp and clean")
     if plan.denoise == 2 and video and plan.grain == 0:
         _set(plan, why, "grain", 1, "Fine film grain: puts back natural texture after the strong clean-up")
+    if f["banding"] >= 0.4:
+        _set(plan, why, "deband", True, "Smooth the colour banding in skies, walls and shadows")
+    if f["noise"] >= 0.55 and f["blockiness"] >= 0.35:
+        _set(plan, why, "model", "smooth", "The smooth model: this source is rough (heavy noise and compression), "
+                                           "so cleaning comes before fine texture")
 
 
 def _starter(media: Media, f: dict, plan: Plan, why: dict) -> list[str]:
@@ -676,25 +705,23 @@ def _starter(media: Media, f: dict, plan: Plan, why: dict) -> list[str]:
 
 
 def _choose_quality(media: Media, plan: Plan, why: dict, memory: Memory) -> None:
-    """Best quality when Fast would throw away real detail and Best still fits in reasonable time."""
-    tw, th = target_size(media, plan)
-    fast_input = min(tw, th) / 4
-    if min(media.width, media.height) <= fast_input * 1.2:
-        plan.quality = "fast"
+    """One pass of the AI covers enlargements up to about 2.4 times; the rest is a plain resize. A second
+    pass is added only where it shows (the picture has to grow 3.5 times or more) and the time allows."""
+    plan.quality = "fast"
+    r = route(media, plan)
+    if not r.passes:
+        why["quality"] = "Already at the finished size: cleaning up and finishing only, no AI upscale needed"
+        return
+    if r.model != "natural" or r.need < SECOND_PASS_FROM:
         return
     best = Plan.from_dict({**plan.to_dict(), "quality": "best"})
-    fast = Plan.from_dict({**plan.to_dict(), "quality": "fast"})
-    t_best, t_fast = estimate(media, best, memory), estimate(media, fast, memory)
+    t_best, t_fast = estimate(media, best, memory), estimate(media, plan, memory)
     if media.kind == "image" or t_best <= BEST_LIMIT_S:
         plan.quality = "best"
-        why["quality"] = "Best quality: the source has more detail than Fast would keep"
-        if media.kind == "image" and finest_ready():
-            plan.model = "finest"
-            why["model"] = "The finest model: worth it for a single picture"
+        why["quality"] = f"Two passes of the AI: the picture has to grow {r.need:.1f} times"
     else:
-        plan.quality = "fast"
-        why["quality"] = (f"Fast quality keeps it to {friendly_time(t_fast).lower()} "
-                          f"(Best would take {friendly_time(t_best).lower()}; choose it under Adjust)")
+        why["quality"] = (f"One pass of the AI keeps it to {friendly_time(t_fast).lower()} (a second pass "
+                          f"would take {friendly_time(t_best).lower()}; choose it under Adjust)")
 
 
 FIELD_WORDS = {"denoise": {0: "no noise clean-up", 1: "light noise clean-up", 2: "strong noise clean-up"},
@@ -702,8 +729,9 @@ FIELD_WORDS = {"denoise": {0: "no noise clean-up", 1: "light noise clean-up", 2:
                "deblock": {True: "smooth compression blocks", False: "no deblocking"},
                "deflicker": {True: "steady the flicker", False: "no flicker fix"},
                "deinterlace": {True: "remove interlacing", False: "no deinterlacing"},
-               "quality": {"fast": "Fast quality", "best": "Best quality"},
-               "model": {"general": "the standard model", "finest": "the finest model"}}
+               "deband": {True: "smooth colour banding", False: "no banding fix"},
+               "quality": {"fast": "one AI pass", "best": "two AI passes"},
+               "model": {"natural": "the natural model", "smooth": "the smooth model"}}
 
 
 def _describe(field: str, value) -> str:
@@ -732,7 +760,7 @@ def suggest(findings: dict, memory: Memory | None = None) -> dict:
             ok = value in (("prores", "h264", "h265") if media.kind == "video" else ("png", "tiff"))
             if not ok:
                 continue
-        if field == "model" and value == "finest" and not finest_ready() and media.kind == "video":
+        if field == "model" and value not in MODELS:
             continue
         if getattr(plan, field, None) != value:
             setattr(plan, field, value)
@@ -742,8 +770,12 @@ def suggest(findings: dict, memory: Memory | None = None) -> dict:
                           f"{_describe(field, value)}")
             learned += 1
     est = estimate(media, plan, memory)
-    order = ["deinterlace", "deflicker", "deblock", "denoise", "quality", "model", "ai_strength", "grain",
-             "size", "deliver"]
+    r = route(media, plan)
+    if plan.engine != "cloud" and r.passes and r.need >= SECOND_PASS_FROM:
+        why["stretch"] = (f"Growing {r.need:.1f} times is a lot: it will be clean and natural, but not as crisp "
+                          "as footage shot in 4K. The cloud engine can invent more fine detail (Adjust)")
+    order = ["deinterlace", "deflicker", "deblock", "denoise", "model", "quality", "ai_strength", "deband",
+             "grain", "size", "deliver", "stretch"]
     reasons = list(dict.fromkeys(why[k] for k in order if k in why))
     if not any(k in why for k in ("denoise", "deblock", "deflicker", "deinterlace")):
         reasons.insert(0, "No clean-up needed: noise, compression and flicker are all low")
@@ -798,7 +830,12 @@ def summary(findings: dict, plan: Plan, est: float) -> str:
     steps = _cleanup_words(plan) if media.kind == "video" else [w for w in _cleanup_words(plan)
                                                                 if w not in ("steady the flicker", "remove interlacing")]
     size = {"4k": "4K UHD", "1080p": "HD 1080p"}.get(plan.size, f"{tw}x{th}")
-    steps.append(f"AI upscale to {size}" + (" (finest model)" if plan.model == "finest" else ""))
+    if route(media, plan).passes:
+        steps.append(f"AI upscale to {size}" + (" (smooth model)" if plan.model == "smooth" else ""))
+    else:
+        steps.append(f"no upscale needed (already {size})")
+    if plan.deband:
+        steps.append("smooth colour banding")
     if plan.grain:
         steps.append("fine film grain" if plan.grain == 1 else "filmic grain")
     steps.append(f"deliver as {DELIVER_NAMES.get(plan.deliver, plan.deliver)}")
@@ -811,6 +848,7 @@ def think(path: str | Path, memory: Memory | None = None) -> dict:
     memory = memory or Memory()
     media = probe(path)
     findings = analyze(path, media)
+    measured_speed("natural", measure=True)   # start the model now: it times itself, so the estimate is real
     s = suggest(findings, memory)
     return {"findings": findings, "plan": s["plan"], "reasons": s["reasons"],
             "summary": summary(findings, s["plan"], s["estimate_s"]), "estimate_s": s["estimate_s"],

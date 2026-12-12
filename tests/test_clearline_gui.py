@@ -79,25 +79,31 @@ def test_not_quite_changes_the_plan():
     base = dict(gui.DEFAULT_PLAN, ai_strength=0.85, denoise=1, grain=0)
     p = gui.not_quite_plan(base, {"plastic"})
     assert p["ai_strength"] == 0.65 and p["grain"] == 1 and p["denoise"] == 0
+    p = gui.not_quite_plan(dict(base, model="smooth"), {"plastic"})
+    assert p["model"] == "natural" and p["ai_strength"] == 0.85     # the smooth model was the cause: change that first
     p = gui.not_quite_plan(base, {"noisy"})
     assert p["denoise"] == 2 and p["ai_strength"] < 0.85
     p = gui.not_quite_plan(base, {"blocky"})
-    assert p["deblock"] and p["model"] == "finest" and p["quality"] == "best"
+    assert p["deblock"] and p["model"] == "smooth"
+    p = gui.not_quite_plan(base, {"banding"})
+    assert p["deband"] and p["grain"] == 1
     assert gui.not_quite_plan(base, {"flicker"})["deflicker"] is True
     assert gui.not_quite_plan(base, {"flicker"}, kind="image")["deflicker"] is False
     assert gui.not_quite_plan({**base, "deliver": "h264"}, {"colour"})["deliver"] == "prores"
     # never below the floor, and nothing changes when nothing was picked
     assert gui.not_quite_plan(dict(base, ai_strength=0.3), {"plastic"})["ai_strength"] == 0.3
     assert gui.not_quite_plan(base, set()) == {**gui.DEFAULT_PLAN, **base}
-    assert {k for k, _, _ in gui.NOT_QUITE} == {"plastic", "noisy", "blocky", "flicker", "colour"}
+    assert {k for k, _, _ in gui.NOT_QUITE} == {"plastic", "noisy", "blocky", "flicker", "banding", "colour"}
 
 
 def test_plan_changes_in_words():
     old = dict(gui.DEFAULT_PLAN)
     new = gui.not_quite_plan(old, {"plastic"})
     words = gui.plan_changes(old, new)
-    assert "AI strength 85% → 65%" in words
+    assert "AI strength 100% → 80%" in words
     assert "Grain off → fine" in words
+    words = gui.plan_changes(old, dict(old, model="smooth", quality="best", deband=True))
+    assert words == ["AI passes one → two", "Model Natural → Smooth", "Smooth banding off → on"]
     assert gui.plan_changes(old, old) == []
 
 
