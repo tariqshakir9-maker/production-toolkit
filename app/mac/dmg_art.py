@@ -21,6 +21,15 @@ def background(scale: int = 1):
     d = ImageDraw.Draw(img)
     mark = art.wordmark(s, 30).convert("RGBA")
     img.paste(mark, ((W * s - mark.width) // 2, 34 * s), mark)
+    # Finder writes the two names itself, black on a light Mac and white on a dark one: a mid-tone
+    # plate under each keeps both readable on the dark picture.
+    from PIL import Image
+    plate = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    pd = ImageDraw.Draw(plate)
+    for cx in (170, 490):
+        pd.rounded_rectangle(((cx - 62) * s, 275 * s, (cx + 62) * s, 298 * s), radius=11 * s, fill=(124, 121, 146, 235))
+    img = Image.alpha_composite(img.convert("RGBA"), plate).convert("RGB")
+    d = ImageDraw.Draw(img)
     text = "Drag Scriptline onto Applications"
     f = B._font(15 * s, bold=False)
     d.text(((W * s - d.textlength(text, font=f)) // 2, 352 * s), text, font=f, fill=B.MUTE)

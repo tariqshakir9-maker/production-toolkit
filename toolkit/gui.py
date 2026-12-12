@@ -2091,7 +2091,7 @@ def selftest_script(script: str, out: str, log_file: str) -> int:
                     version = json.load(r).get("version")
                 local_ai.stop()
                 del os.environ["TOOLKIT_AI_DIR"]
-                log(f"Free AI engine: OK (version {version}, {size:.0f} MB downloaded, started and stopped)")
+                log(f"Free AI engine: OK (version {version}, {size:.0f} MB on disk, started and stopped)")
             lessons = Lessons.load()
             log(f"Shipped lessons found: {len(lessons.all['breakdown']['add'])} breakdown, "
                 f"{len(lessons.all['subtitles'].get('en', {}))} subtitle")

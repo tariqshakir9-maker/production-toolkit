@@ -10,7 +10,11 @@ echo "DISK IMAGE OPENED AT: $VOL"
 ls -la "$VOL"
 open "$VOL" || true
 sleep 6
-screencapture -x full_dmg.png || true
+HERE="$(cd "$(dirname "$0")" && pwd)"
+[ -x /tmp/windows ] || swiftc -O -o /tmp/windows "$HERE/windows.swift" 2>&1 | tail -3 || true
+WIN=$(/tmp/windows Finder 2>/dev/null | head -1); echo "DISK IMAGE WINDOW: ${WIN:-none}"
+# the window by itself; the whole screen if that cannot be had
+{ [ -n "${WIN%% *}" ] && screencapture -x -l "${WIN%% *}" full_dmg.png; } || screencapture -x full_dmg.png || true
 if [ -s full_dmg.png ]; then
   sips -Z 1400 full_dmg.png --out shots/MACDMG.png > /dev/null 2>&1 || cp full_dmg.png shots/MACDMG.png
   echo "MACDMG_PNG_BASE64_START"; base64 -i shots/MACDMG.png; echo; echo "MACDMG_PNG_BASE64_END"

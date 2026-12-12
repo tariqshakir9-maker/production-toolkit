@@ -28,6 +28,7 @@ jobs:
         run: |
           pip install -r requirements.txt
           # The newest OpenCV only loads on macOS 15 and later; this one keeps macOS 14 working too.
+          pip uninstall -y opencv-python opencv-python-headless
           pip install pyinstaller imageio-ffmpeg "opencv-python-headless<5.1"
           pip list 2>/dev/null | grep -i -E "opencv|onnxruntime|^av |ctranslate2|numpy|pyinstaller"
       - name: Get ffmpeg
@@ -37,9 +38,6 @@ jobs:
           chmod +x ffmpeg_bin/ffmpeg
           file ffmpeg_bin/ffmpeg
           ffmpeg_bin/ffmpeg -version | head -1
-      - name: Run tests
-        continue-on-error: ${{ github.ref_type != 'tag' }}   # on a branch, go on and show every problem in one go: Mac machines are scarce
-        run: PATH="$PWD/ffmpeg_bin:$PATH" python -m pytest -q
       - name: App icon, disk image picture and version
         run: |
           python -m toolkit.brand app/icon.icns
@@ -72,10 +70,12 @@ jobs:
           codesign --force --deep --sign - dist/Scriptline.app
           codesign --verify --deep --strict --verbose=2 dist/Scriptline.app
           du -sh dist/Scriptline.app
-          echo "NEWEST macOS ANY PART OF THE APP NEEDS (must not be above 14):"
+          echo "macOS VERSIONS THE APP'S PARTS NEED (how many parts need each; the highest must not be above 14):"
           find dist/Scriptline.app -type f \( -name "*.dylib" -o -name "*.so" \) -print0 | xargs -0 -n 50 otool -l 2>/dev/null \
-            | awk '/^dist/{f=$1} /minos/{print $2, f}' | sort -t. -k1,1n -k2,2n | tail -4
-          file dist/Scriptline.app/Contents/MacOS/Scriptline
+            | awk '/minos/{print $2}' | sort -t. -k1,1n -k2,2n | uniq -c
+          echo "PARTS THAT NEED THE NEWEST:"
+          find dist/Scriptline.app -type f \( -name "*.dylib" -o -name "*.so" \) -print0 | xargs -0 -n 50 otool -l 2>/dev/null \
+            | awk '/^dist/{f=$1} /minos/{print $2, f}' | sort -t. -k1,1n -k2,2n | tail -3
       - name: Self-test the built app on a spoken clip
         continue-on-error: ${{ github.ref_type != 'tag' }}   # on a branch, go on and show every problem in one go: Mac machines are scarce
         timeout-minutes: 25
@@ -122,6 +122,10 @@ jobs:
         continue-on-error: ${{ github.ref_type != 'tag' }}   # on a branch, go on and show every problem in one go: Mac machines are scarce
         timeout-minutes: 10
         run: bash app/mac/dmg_check.sh dist/Scriptline-Mac.dmg
+      - name: Run tests
+        # After the pictures: the tests' little web servers make macOS ask a question on screen.
+        continue-on-error: ${{ github.ref_type != 'tag' }}   # on a branch, go on and show every problem in one go: Mac machines are scarce
+        run: PATH="$PWD/ffmpeg_bin:$PATH" python -m pytest -q
       - uses: actions/upload-artifact@v4
         if: always()
         with:
