@@ -178,7 +178,7 @@ def test_translation_asks_again_for_skipped_lines(engine, tmp_path):
         return json.dumps({"items": [{"number": n, "translation": f"Línea {n}."} for n in give]})
     Engine.reply = reply
     subtitles.translate_with_claude(str(ws))
-    assert [i["translation"] for i in json.loads(ws.read_text())["items"]] == ["Línea 1.", "Línea 2.", "Línea 3."]
+    assert [i["translation"] for i in json.loads(ws.read_text(encoding="utf-8"))["items"]] == ["Línea 1.", "Línea 2.", "Línea 3."]
     assert len(Engine.chats) == 2
 
 
