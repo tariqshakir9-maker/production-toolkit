@@ -230,7 +230,7 @@ def test_icon_file(tmp_path):
 # ------------------------------------------------------------------ the command line and the self-test
 
 def test_make_command(demo, tmp_path, capsys):
-    from toolkit.trailer import __main__ as cli
+    from toolkit.trailer import cli
     code = cli.main(["make", str(tmp_path / "The Long Night.mp4"), "-o", str(tmp_path / "out"), "--cuts",
                      "teaser,phone"])
     out = capsys.readouterr().out
@@ -240,7 +240,7 @@ def test_make_command(demo, tmp_path, capsys):
 
 
 def test_make_command_refuses_unknown_cuts(demo, tmp_path):
-    from toolkit.trailer import __main__ as cli
+    from toolkit.trailer import cli
     with pytest.raises(SystemExit):
         cli.main(["make", "film.mp4", "-o", str(tmp_path), "--cuts", "teaser,blooper"])
 

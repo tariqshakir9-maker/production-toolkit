@@ -22,6 +22,7 @@ import itertools
 import json
 import math
 import re
+import statistics
 from bisect import bisect_left, bisect_right
 
 from . import study as _study
@@ -54,7 +55,7 @@ betray left leaving""".split())
 ORDER = set("""remind be look listen go move come tell stop let get run don't do take give help wait hold leave
 find show keep follow trust think remember forget say abort shoot fire hurry""".split())
 SWEAR = set("dick damn hell shit fuck fucking ass asses bastard crap bitch bloody".split())
-LEAD_INS = set("well oh look listen so now okay ok yeah hey man and but um uh".split())
+LEAD_INS = set("well oh look listen so now okay ok yeah hey man and but um uh shh shhh sh psst hmm ah ahh".split())
 NOT_NAME = {"I", "I'm", "I'll", "I've", "I'd", "OK", "Okay", "God", "Oh", "No", "Yes"}
 WORD = re.compile(r"[A-Za-z][A-Za-z'’]*")
 
@@ -224,6 +225,21 @@ def _greedy(items: list, score, count: int, spacing: float, taken: list[tuple[fl
     return sorted(out, key=lambda x: key(x)[0])
 
 
+def _said(p: dict, texts: list[str]) -> bool:
+    """True when this piece says much the same words as one already used (a line repeated later in a film)."""
+    def key(text):
+        ws = [w for w in _words(text.lower()) if len(w) >= 3]
+        return set(ws) if len(ws) >= 2 else set(_words(text.lower()))
+    mine = key(p["text"])
+    if not mine:
+        return False
+    for t in texts:
+        theirs = key(t)
+        if theirs and len(mine & theirs) / min(len(mine), len(theirs)) >= 0.7:
+            return True
+    return False
+
+
 def card_text(line: str) -> str | None:
     """A title card made from one of the film's own lines: lead-in words and names taken off, 2 to 5 words."""
     t = line.strip().strip('"').replace("…", "...")
@@ -306,22 +322,18 @@ def choose(cands: dict, taste: Taste, counts: dict | None = None, avoid: set | N
     pool = [p for p in pieces if 0.3 * dur <= p["start"] <= latest * dur and p["end"] - p["start"] <= 2.6 and "!" in p["text"]
             and p["level_db"] >= -13.0 and p["prob"] >= 0.75 and p["n_words"] >= 2 and p["clean_db"] >= 2.0]
     picks["shouts"] = _greedy(pool, lambda p: taste.score("shout", p["feats"]), c["shouts"], 3.0, taken)
-
-    # bites: clear, meaningful lines from the middle of the film
-    pool = [p for p in pieces if 0.12 * dur <= p["start"] <= (latest - 0.02) * dur and p["end"] - p["start"] <= 4.6
-            and p["clean_db"] >= 3.0 and p["prob"] >= 0.7 and p["n_words"] >= 2]
-    picks["bites"] = _greedy(pool, lambda p: taste.score("bite", p["feats"]), c["bites"], 10.0, taken)
-
-    # the button: played dry after the music stops
-    pool = [p for p in pieces if 2.0 <= p["end"] - p["start"] <= 9.5 and p["prob"] >= 0.8 and p["clean_db"] >= 4.0
-            and p["n_words"] >= 5]
-    got = _greedy(pool, lambda p: taste.score("button", p["feats"]), 1, 2.0, taken)
-    picks["button"] = got[0] if got else None
+    if len(picks["shouts"]) < c["shouts"] and pieces:   # a quietly mixed film: louder than its own talking will do
+        ids = {p["id"] for p in picks["shouts"]}
+        usual = statistics.median(p["level_db"] for p in pieces)
+        pool = [p for p in pieces if 0.2 * dur <= p["start"] <= latest * dur and p["end"] - p["start"] <= 2.6
+                and "!" in p["text"] and p["level_db"] >= usual + 1.0 and p["prob"] >= 0.75 and p["n_words"] >= 2
+                and p["clean_db"] >= 1.0 and p["id"] not in ids]
+        picks["shouts"] += _greedy(pool, lambda p: taste.score("shout", p["feats"]), c["shouts"] - len(ids), 3.0, taken)
 
     # quote cards from short lines not heard elsewhere
     cards = []
     for p in all_pieces:
-        if p["first"] != p["last"] or p["prob"] < 0.85:
+        if p["first"] != p["last"] or p["prob"] < 0.85 or p["end"] > latest * dur:
             continue
         t = card_text(p["text"])
         if t:
@@ -329,6 +341,25 @@ def choose(cands: dict, taste: Taste, counts: dict | None = None, avoid: set | N
             cards.append(dict(p, card=t, feats_card=f))
     got = _greedy(cards, lambda p: taste.score("card", p["feats_card"]), c["cards"], 5.0, list(taken))
     picks["cards"] = [{"text": p["card"], "from": p["id"]} for p in got]
+    on_cards = [(p["start"], p["end"]) for p in got]     # a line read on a card is not also heard
+
+    def unread(p):
+        return all(p["end"] <= a or p["start"] >= b for a, b in on_cards)
+
+    def said():
+        return [q["text"] for q in picks["cold"] + picks["shouts"] + picks["bites"]] + [x["text"] for x in picks["cards"]]
+
+    # bites: clear, meaningful lines from the middle of the film
+    pool = [p for p in pieces if 0.12 * dur <= p["start"] <= (latest - 0.02) * dur and p["end"] - p["start"] <= 4.6
+            and p["clean_db"] >= 3.0 and p["prob"] >= 0.7 and p["n_words"] >= 2 and unread(p)
+            and not _said(p, said())]
+    picks["bites"] = _greedy(pool, lambda p: taste.score("bite", p["feats"]), c["bites"], 10.0, taken)
+
+    # the button: played dry after the music stops
+    pool = [p for p in pieces if 2.0 <= p["end"] - p["start"] <= 9.5 and p["prob"] >= 0.8 and p["clean_db"] >= 4.0
+            and p["n_words"] >= 5 and p["end"] <= latest * dur and unread(p) and not _said(p, said())]
+    got = _greedy(pool, lambda p: taste.score("button", p["feats"]), 1, 2.0, taken)
+    picks["button"] = got[0] if got else None
 
     # shots: big ones for act one, lively ones for the rush (not the shots the spoken bits already show)
     spoken = [(p["start"], p["end"]) for p in picks["cold"] + picks["bites"] + picks["shouts"]]
@@ -591,7 +622,9 @@ def plan(kind: str, picks: dict, st: dict, music: dict, taste: Taste, title: str
             body.append(("card", 4, cards[ci]))
             ci += 1
     nb = f["bites"] if kind != "trailer" else int(round(taste.knob("bites")))
-    for p in picks["bites"][:nb]:
+    heard = [(p["start"], p["end"]) for p in keep]      # a line already heard in the opening is not heard again
+    fresh = [p for p in picks["bites"] if all(p["end"] <= a or p["start"] >= b for a, b in heard)]
+    for p in fresh[:nb]:
         body.append(("bite", None, p))
     rush = list(picks["rush"])
     rush_used = 0
@@ -606,7 +639,7 @@ def plan(kind: str, picks: dict, st: dict, music: dict, taste: Taste, title: str
                 body.append(("rush", b, rush[rush_used]))
                 rush_used += 1
     rush_slots(f["rush_a"])
-    for p in picks["shouts"][:f["shouts"]]:
+    for p in [p for p in picks["shouts"] if all(p["end"] <= a or p["start"] >= b for a, b in heard)][:f["shouts"]]:
         body.append(("shout", None, p))
     rush_slots(f["rush_b"])
 

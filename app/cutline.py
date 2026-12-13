@@ -1,7 +1,7 @@
 """Entry point for the packaged Cutline app (built by .github/workflows/cutline-app.yml).
 
   Cutline.exe                                opens the window
-  Cutline.exe make <film> -o <folder> ...    makes trailers without the window (see toolkit/trailer/__main__.py)
+  Cutline.exe make <film> -o <folder> ...    makes trailers without the window (see toolkit/trailer/cli.py)
   Cutline.exe --self-test [options]          proves a build works end to end, for the build machine:
       --film F      the film to cut (default: a 40 second sample film is made with ffmpeg)
       --voice W     a WAV of speech mixed into that sample film, so the listening step has words to hear
@@ -81,7 +81,7 @@ def self_test(argv: list[str]) -> int:
 
     try:
         from toolkit.trailer import app as A
-        from toolkit.trailer import look
+        from toolkit.trailer import cli, look  # noqa: F401  (cli: the window and the make command start here)
     except Exception:
         log(traceback.format_exc())
         return fail("the window's code could not be loaded")
@@ -265,7 +265,7 @@ def main() -> int:
     args = sys.argv[1:]
     if args and args[0] in ("--self-test", "--selftest"):
         return self_test(args[1:])
-    from toolkit.trailer import __main__ as cli
+    from toolkit.trailer import cli
     return cli.main(args) or 0
 
 

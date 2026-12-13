@@ -9,6 +9,7 @@ the action is, over a soft, darkened copy of the same shot.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -26,7 +27,7 @@ from . import timeline as _tl
 SR = 48000
 SPEECH_DB = -17.0      # every line is brought to this speaking level (loud half of 0.1 s blocks)
 LOUDNESS = -15.0       # finished mix, LUFS
-PEAK = -2.0            # finished mix, true peak in dBFS (a limiter holds sample peaks at -3 for the AAC encoder)
+PEAK = -2.0            # finished mix, true peak in dBFS (the limiter holds peaks at -2.5, oversampled, for the AAC encoder)
 
 
 class Stopped(RuntimeError):
@@ -122,23 +123,42 @@ def _fades(e: dict, n: int, fps: float) -> list[str]:
     return out
 
 
-def _clip(e: dict, i: int, plan: dict, film: str, src_size: tuple[int, int], work: Path, stop) -> Path:
+def _clip_job(e: dict, plan: dict, film: str, src_size: tuple[int, int]) -> tuple[str, str, list | None]:
+    """What one event needs drawn: (key, kind, ffmpeg arguments). The key names everything that changes the
+    picture, so a cut that is made again (a line swapped) only redraws the pieces that changed."""
     fps, (W, H) = plan["fps"], plan["size"]
     n = e["frames"]
-    out = work / f"e{i:03d}.mp4"
     r = rate(fps)
     if e["type"] == "black":
-        _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=black:s={W}x{H}:r={r}",
-              "-frames:v", str(n), "-r", r] + ENC + [str(out)], stop)
-    elif e["type"] == "card":
-        _cards.write_card(out, e["kind"], e["text"], n, fps=fps, size=(W, H), sub=e.get("sub"))
+        args = ["-f", "lavfi", "-i", f"color=c=black:s={W}x{H}:r={r}", "-frames:v", str(n), "-r", r]
+        return _hash("black", args), "black", args
+    if e["type"] == "card":
+        return _hash("card", e["kind"], e["text"], e.get("sub"), n, fps, W, H), "card", None
+    vf = _film_filter((W, H), src_size, e.get("focus", 0.5))
+    fades = _fades(e, n, fps)
+    if fades:
+        vf = vf + "," + ",".join(fades)
+    args = ["-ss", f"{e['src'] / fps:.6f}", "-i", film, "-frames:v", str(n),
+            "-filter_complex" if W < H else "-vf", vf, "-r", r]
+    return _hash("film", args, os.path.getsize(film) if os.path.isfile(film) else 0), "film", args
+
+
+def _hash(*parts) -> str:
+    return hashlib.sha1(json.dumps(parts, default=str).encode("utf-8")).hexdigest()[:16]
+
+
+def _clip(e: dict, plan: dict, film: str, src_size: tuple[int, int], work: Path, stop) -> Path:
+    key, kind, args = _clip_job(e, plan, film, src_size)
+    out = work / f"{kind}_{key}.mp4"
+    if out.is_file() and count_frames(out) == e["frames"]:
+        return out
+    tmp = out.with_name(out.stem + ".part.mp4")
+    if kind == "card":
+        W, H = plan["size"]
+        _cards.write_card(tmp, e["kind"], e["text"], e["frames"], fps=plan["fps"], size=(W, H), sub=e.get("sub"))
     else:
-        vf = _film_filter((W, H), src_size, e.get("focus", 0.5))
-        fades = _fades(e, n, fps)
-        if fades:
-            vf = vf + "," + ",".join(fades) if W >= H else vf + "," + ",".join(fades)
-        _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{e['src'] / fps:.6f}", "-i", film,
-              "-frames:v", str(n), "-filter_complex" if W < H else "-vf", vf, "-r", r] + ENC + [str(out)], stop)
+        _run(["ffmpeg", "-nostdin", "-v", "error", "-y"] + args + ENC + [str(tmp)], stop)
+    os.replace(tmp, out)
     return out
 
 
@@ -159,17 +179,23 @@ def picture(plan: dict, film: str, src_size: tuple[int, int], work: Path, progre
         for e in plan["events"]:
             if e["type"] == "film":
                 e["focus"] = round(_focus(film, e["src"], e["frames"], plan["fps"]), 3)
-    clips: list[Path | None] = [None] * len(plan["events"])
+    events = plan["events"]
+    keys = [_clip_job(e, plan, film, src_size)[0] for e in events]
+    first = {}
+    for i, k in enumerate(keys):   # the same piece twice (two blacks of one length) is drawn once
+        first.setdefault(k, i)
+    made: dict[str, Path] = {}
     done = 0
 
     def one(i):
-        return i, _clip(plan["events"][i], i, plan, film, src_size, work, stop)
+        return keys[i], _clip(events[i], plan, film, src_size, work, stop)
     with ThreadPoolExecutor(max_workers=max(1, min(4, (os.cpu_count() or 2) // 2))) as pool:
-        for i, path in pool.map(one, range(len(plan["events"]))):
-            clips[i] = path
+        for k, path in pool.map(one, sorted(first.values())):
+            made[k] = path
             done += 1
             if progress:
-                progress(done / len(plan["events"]))
+                progress(done / len(first))
+    clips = [made[k] for k in keys]
     for e, path in zip(plan["events"], clips):
         got = count_frames(path)
         if got != e["frames"]:
@@ -275,23 +301,45 @@ def mix(plan: dict, film: str, music: dict, bed_db: float = -18.0, stop=None) ->
     return out[:total], report
 
 
+def _measure(inp: list[str], stop=None) -> tuple[float, float]:
+    """Integrated loudness (LUFS) and true peak (dBTP) of a sound."""
+    out = _run(["ffmpeg", "-nostdin", "-hide_banner"] + inp + ["-af", f"loudnorm=I={LOUDNESS}:TP={PEAK}:LRA=14:"
+                                                               "print_format=json", "-f", "null", "-"], stop)
+    err = out.stderr.decode(errors="replace")
+    m = json.loads(err[err.rindex("{"): err.rindex("}") + 1])
+
+    def num(x):
+        try:
+            v = float(x)
+        except (TypeError, ValueError):
+            return -99.0
+        return v if math.isfinite(v) else -99.0
+    return num(m.get("input_i")), num(m.get("input_tp"))
+
+
+LIMIT_DB = -2.5      # the limiter's ceiling, worked out at four times the sample rate so peaks between samples count
+
+
 def master(raw: np.ndarray, work: Path, stop=None) -> Path:
-    """Two-pass loudness: measure, then one clean gain change (and a true-peak guard) to the target."""
+    """Loudness to the target with one clean gain change and a peak limiter, measured again after and set right
+    (a limiter that works hard takes some loudness with it, so the gain is raised by what it took)."""
     work.mkdir(parents=True, exist_ok=True)
     src = work / "sound_raw.f32"
     src.write_bytes(np.ascontiguousarray(raw, dtype=np.float32).tobytes())
     inp = ["-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", str(src)]
-    target = f"I={LOUDNESS}:TP={PEAK}:LRA=14"
-    out = _run(["ffmpeg", "-nostdin", "-hide_banner"] + inp + ["-af", f"loudnorm={target}:print_format=json",
-                                                               "-f", "null", "-"], stop)
-    err = out.stderr.decode(errors="replace")
-    m = json.loads(err[err.rindex("{"): err.rindex("}") + 1])
-    second = (f"loudnorm={target}:measured_I={m['input_i']}:measured_TP={m['input_tp']}:"
-              f"measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']}:"
-              "linear=true:print_format=summary,alimiter=limit=0.708:attack=5:release=60:level=false")
     wav = work / "sound.wav"
-    _run(["ffmpeg", "-nostdin", "-v", "error", "-y"] + inp + ["-af", second, "-ar", str(SR), "-c:a", "pcm_s24le",
-                                                              str(wav)], stop)
+    level, _ = _measure(inp, stop)
+    gain = 0.0 if level <= -70 else max(-30.0, min(30.0, LOUDNESS - level))
+    ceiling = 10 ** (LIMIT_DB / 20)
+    for _ in range(4):
+        chain = (f"volume={gain:.2f}dB,aresample={SR * 4},"
+                 f"alimiter=limit={ceiling:.4f}:attack=5:release=80:level=false,aresample={SR}")
+        _run(["ffmpeg", "-nostdin", "-v", "error", "-y"] + inp + ["-af", chain, "-ar", str(SR), "-c:a", "pcm_s24le",
+                                                                  str(wav)], stop)
+        got, _ = _measure(["-i", str(wav)], stop)
+        if got <= -70 or abs(LOUDNESS - got) <= 0.3:
+            break
+        gain = max(-30.0, min(36.0, gain + (LOUDNESS - got)))
     src.unlink(missing_ok=True)
     return wav
 

@@ -165,7 +165,12 @@ def from_film(film: str | Path, st: dict, y: np.ndarray | None = None, skip: int
         g = _grid(str(film), "film", tr, a, b, dur)
         if g is None:
             continue
-        score = g["usable_beats"] * float(s.get("steadiness", 0.5)) * (1.0 if s is found[0] else 0.8)
+        # singing (or talking) all through the music fights the lines laid over it, so music with words
+        # in it only wins when there is nothing else
+        sung = sum(max(0.0, min(b, w["end"]) - max(a, w["start"])) for w in words) / max(1.0, b - a)
+        g["sung"] = round(min(1.0, sung), 2)
+        score = (g["usable_beats"] * float(s.get("steadiness", 0.5)) * (1.0 if s is found[0] else 0.8)
+                 * max(0.15, 1.0 - 0.85 * g["sung"]))
         if best is None or score > best[0]:
             best = (score, g)
     return best[1] if best else None

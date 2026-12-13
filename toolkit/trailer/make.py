@@ -146,10 +146,14 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
     work = folder / ".work"
     log: list[str] = []
 
+    high: dict = {}   # a step's bar never moves backwards, even when a cut is made again
+
     def say(stage: str, frac: float, note: str = "", image: str | None = None) -> None:
         if progress:
+            frac = max(high.get(stage, 0.0), max(0.0, min(1.0, float(frac))))
+            high[stage] = frac
             try:
-                progress(stage, max(0.0, min(1.0, float(frac))), note, image)
+                progress(stage, frac, note, image)
             except Exception:
                 pass
 
@@ -224,8 +228,10 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
         for attempt in range(3):
             plan = plans[kind]
 
-            def part(x, label=label, base=base):
-                say("cut", base + x / len(cuts), f"{label}: cutting the picture")
+            doing = "cutting the picture" if attempt == 0 else "swapping an unclear line and cutting again"
+
+            def part(x, label=label, base=base, doing=doing):
+                say("cut", base + x / len(cuts), f"{label}: {doing}")
             clips = cut.picture(plan, film, src_size, work / kind, progress=lambda x: part(0.55 * x), stop=stop)
             say("cut", base + 0.6 / len(cuts), f"{label}: mixing the sound")
             raw, sound_report = cut.mix(plan, film, m, bed_db=taste.knob("bed_db"), stop=stop)

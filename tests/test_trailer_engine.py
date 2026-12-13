@@ -125,11 +125,20 @@ def made(tmp_path_factory):
     mp = pytest.MonkeyPatch()
     mp.setenv("CUTLINE_HOME", str(root / "home"))
     mp.setattr(media, "transcribe", lambda audio, language=None, model=None, **kw: (_fake_words(), "en", []))
-    mp.setattr(checks, "listen_checks", lambda plan, video, language=None, transcribe=None: ([], set()))
+    heard = []
+
+    def listen(plan, video, language=None, transcribe=None):
+        # the first cut's first listen "mishears" its first spoken line, so the engine has to swap it
+        spoken = [e.get("pick") for e in plan["events"] if e.get("speech") and e.get("pick")]
+        heard.append((plan["kind"], spoken))
+        if len(heard) == 1 and spoken:
+            return [{"name": "Every line heard in full", "ok": False, "note": "test"}], {spoken[0]}
+        return [{"name": "Every line heard in full", "ok": True, "note": "test"}], set()
+    mp.setattr(checks, "listen_checks", listen)
     seen = []
-    result = make.run(film, str(root / "out"), cuts=("teaser", "phone"),
+    result = make.run(film, str(root / "out"), cuts=("teaser", "phone"), keep_work=True,
                       progress=lambda stage, frac, note, image=None: seen.append((stage, frac, note, image)))
-    yield {"root": root, "film": film, "result": result, "seen": seen}
+    yield {"root": root, "film": film, "result": result, "seen": seen, "heard": heard}
     mp.undo()
 
 
@@ -187,3 +196,25 @@ def test_feedback_and_editor_lessons_change_the_taste(made):
         timeline.write_fcp7_xml(tl, edited)
         sentence = make.learn_from_timeline(folder, str(edited))
         assert "cut 1" in sentence and "kept" in sentence
+
+
+def test_unclear_line_is_swapped_and_bars_never_go_back(made):
+    heard = made["heard"]
+    assert heard[0][0] == heard[1][0] == "teaser", heard   # the teaser was listened to twice
+    assert heard[0][1] and heard[0][1][0] not in heard[1][1]   # and the misheard line is gone the second time
+    last = {}
+    for stage, frac, note, _ in made["seen"]:
+        assert frac >= last.get(stage, 0.0) - 1e-9, (stage, frac, note)
+        last[stage] = frac
+    assert any("swapping an unclear line" in note for _, _, note, _ in made["seen"])
+    notes = json.loads(Path(made["result"]["report"]).read_text())["notes"]
+    assert any("swapped 1 line" in n for n in notes)
+
+
+def test_remake_redraws_only_what_changed(made):
+    work = Path(made["result"]["folder"]) / ".work" / "teaser"
+    clips = list(work.glob("*.mp4"))
+    listed = [l.split("'")[1] for l in (work / "list.txt").read_text().splitlines()]
+    assert set(listed) <= {c.name for c in clips}
+    # pieces from the first try that the second try kept were not drawn again
+    assert len(clips) < 2 * len(set(listed))
