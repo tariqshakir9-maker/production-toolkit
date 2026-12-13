@@ -4,7 +4,8 @@
 ; of pictures drawn by `python app/cutline_installer_art.py app/art` (which also writes layout.iss with
 ; the app's name and the sizes used below). Inno Setup still does the real work underneath: copying
 ; files, shortcuts, the uninstaller. The standard wizard pages exist but stay hidden under our window.
-#define AppVersion GetEnv("APP_VERSION")
+; the plain number (1.0.0), not the tag name (cutline-v1.0.0): Windows shows it under Installed apps
+#define AppVersion GetEnv("VERSION_NUMBER")
 #include "art\cutline-setup\layout.iss"
 
 [Setup]

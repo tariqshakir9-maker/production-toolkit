@@ -292,6 +292,8 @@ def friendly_error(e: BaseException) -> str:
     """What went wrong, in words someone who isn't technical can act on."""
     text = str(e) or e.__class__.__name__
     low, kind = text.lower(), e.__class__.__name__
+    if kind == "NeedsInternet":
+        return text
     if isinstance(e, MemoryError):
         return "The computer ran out of memory. Close other programs and try again."
     if isinstance(e, OSError) and getattr(e, "errno", None) == 28 or "no space left" in low:

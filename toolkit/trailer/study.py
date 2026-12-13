@@ -719,6 +719,74 @@ def _lines(words: list[dict], level: np.ndarray) -> list[dict]:
 
 
 LISTEN_PACE = 0.25   # rough seconds of Whisper work per second of sound (4 cores), for the progress bar
+MODEL_MB = {"large-v3-turbo": 1620}   # what the listening model weighs, for the first-download note
+
+
+class NeedsInternet(RuntimeError):
+    """The listening model is not on this computer yet and could not be downloaded."""
+
+
+def _hub_folder(name: str) -> Path | None:
+    try:
+        from faster_whisper.utils import _MODELS
+        from huggingface_hub import constants
+        repo = name if "/" in name else _MODELS.get(name, name)
+        return Path(constants.HF_HUB_CACHE) / ("models--" + repo.replace("/", "--"))
+    except Exception:
+        return None
+
+
+def _folder_mb(folder: Path | None) -> int:
+    if folder is None or not folder.is_dir():
+        return 0
+    total = 0
+    for f in folder.rglob("*"):
+        try:
+            if f.is_file() and not f.is_symlink():
+                total += f.stat().st_size
+        except OSError:
+            pass
+    return int(total / 1e6)
+
+
+def fetch_model(model: str | None, prog: "_Progress", stop) -> str:
+    """The listening model's folder on this computer. The first time, it is downloaded (about 1.6 GB)
+    while the note counts the megabytes, instead of the bar sitting still on "Listening". Every later
+    run is handed the folder itself, so it never touches the network and works offline."""
+    name = str(model or media.DEFAULT_ASR_MODEL)
+    if Path(name).is_dir():
+        return name
+    from faster_whisper.utils import download_model
+    try:
+        return download_model(name, local_files_only=True)
+    except Exception:
+        pass   # not here yet
+    box: dict[str, Any] = {}
+
+    def work() -> None:
+        try:
+            box["path"] = download_model(name)
+        except BaseException as e:   # handed back below
+            box["error"] = e
+
+    worker = threading.Thread(target=work, daemon=True, name="study-model")
+    worker.start()
+    folder, total = _hub_folder(name), MODEL_MB.get(name)
+    prog(0.0, "Getting the listening model (first time only)", force=True)
+    while worker.is_alive():
+        worker.join(0.5)
+        if _stopped(stop):
+            raise Stopped("stopped")
+        got = _folder_mb(folder)
+        if total:
+            prog(0.05 * min(1.0, got / total), f"Getting the listening model (first time only): "
+                                               f"{min(got, total):,} of {total:,} MB")
+        else:
+            prog(0.0, f"Getting the listening model (first time only): {got:,} MB")
+    if "error" in box:
+        raise NeedsInternet("Cutline needs the internet once, to download its listening model (about 1.6 GB). "
+                            "Connect to the internet and press Make trailers again.") from box["error"]
+    return box["path"]
 
 
 def _listen(film: Path, info: dict | None, progress: ProgressFn | None, stop, language: str | None,
@@ -727,7 +795,10 @@ def _listen(film: Path, info: dict | None, progress: ProgressFn | None, stop, la
     if info is not None and not info.get("audio"):
         prog(1.0, "The film has no sound", force=True)
         return {"language": language or "", "words": [], "lines": [], "level": np.zeros(0, np.float32)}
-    prog(0.0, "Reading the sound", force=True)
+    model = fetch_model(model, prog, stop)
+    if _stopped(stop):
+        raise Stopped("stopped")
+    prog(0.05, "Reading the sound", force=True)
     audio = media.load_audio(film)
     if _stopped(stop):
         raise Stopped("stopped")

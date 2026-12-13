@@ -506,3 +506,49 @@ def test_a_broken_picture_stops_the_listening(tmp_path, sound, monkeypatch):
         study.study(film, tmp_path / "work")
     assert time.monotonic() - began < 5
     gate.set()
+
+
+def test_the_listening_model_downloads_once_with_the_megabytes_shown(tmp_path, monkeypatch):
+    import faster_whisper.utils as fw
+    folder = tmp_path / "models--x--model"
+    calls, notes = [], []
+
+    def download(name, local_files_only=False, **kw):
+        calls.append(local_files_only)
+        if local_files_only:
+            raise FileNotFoundError("not on this computer yet")
+        folder.mkdir(parents=True, exist_ok=True)
+        for i in range(3):                       # arrives in pieces while the note counts
+            (folder / f"part{i}").write_bytes(b"x" * 2_000_000)
+            time.sleep(0.6)
+        return str(folder)
+
+    monkeypatch.setattr(fw, "download_model", download)
+    monkeypatch.setattr(study, "_hub_folder", lambda name: folder)
+    monkeypatch.setitem(study.MODEL_MB, "test-model", 6)
+    prog = study._Progress(lambda stage, frac, note: notes.append((frac, note)), "listen")
+    assert study.fetch_model("test-model", prog, None) == str(folder)
+    assert calls == [True, False]
+    assert notes[0][1] == "Getting the listening model (first time only)"
+    assert any("of 6 MB" in n for _, n in notes) and all(f <= 0.05 for f, _ in notes)
+
+    # next time it is already there: handed straight back, no download
+    calls.clear()
+    monkeypatch.setattr(fw, "download_model", lambda name, local_files_only=False, **kw:
+                        calls.append(local_files_only) or str(folder))
+    assert study.fetch_model("test-model", prog, None) == str(folder) and calls == [True]
+    assert study.fetch_model(str(folder), prog, None) == str(folder)      # a folder is used as it is
+
+
+def test_no_internet_for_the_first_download_says_what_to_do(monkeypatch):
+    import faster_whisper.utils as fw
+    from toolkit.trailer import app as A
+
+    def offline(name, local_files_only=False, **kw):
+        raise ConnectionError("Max retries exceeded with url: huggingface.co")
+
+    monkeypatch.setattr(fw, "download_model", offline)
+    with pytest.raises(study.NeedsInternet) as e:
+        study.fetch_model("large-v3-turbo", study._Progress(None, "listen"), None)
+    words = A.friendly_error(e.value)
+    assert "needs the internet once" in words and "Make trailers again" in words

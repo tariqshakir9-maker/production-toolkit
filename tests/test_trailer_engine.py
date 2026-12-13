@@ -259,3 +259,30 @@ def test_too_choppy_makes_the_dissolves_longer(made, monkeypatch):
     from toolkit.trailer import brain
     assert brain.dissolve(a, b, 24.0, after) > brain.dissolve(a, b, 24.0, before)
     assert brain.dissolve(a, b, 24.0, 0.0) == 0                 # flow 0: straight cuts
+
+
+
+def test_a_film_with_no_talk_still_makes_full_length_cuts(tmp_path):
+    # A film told without words (no opening scene, bites, cards or button) is cut from its pictures alone:
+    # spare shots fill a middle act so each cut still reaches its proper length.
+    import numpy as np
+    fps, each, count = 24.0, 72, 200                       # ten minutes of 3-second shots
+    rng = np.random.default_rng(7)
+    frames = each * count
+    shots = [{"index": i, "start": i * each, "end": (i + 1) * each, "seconds": each / fps, "dark": False,
+              "bright": 0.4, "sat": 0.3, "motion_mean": float(rng.uniform(0.005, 0.05)),
+              "motion_peak": float(rng.uniform(0.02, 0.1)), "speech": 0.0, "credits": False}
+             for i in range(count)]
+    st = {"fps": fps, "frames": frames, "duration": frames / fps, "shots": shots, "lines": [], "words": [],
+          "cuts": [s["start"] for s in shots[1:]], "soft": [],
+          "motion": rng.uniform(0.005, 0.03, frames).astype(np.float32)}
+    m = music.none(fps)
+    taste = Taste(path=tmp_path / "taste.json")
+    picks = brain.choose(brain.candidates(st), taste)
+    assert not picks["cold"] and not picks["bites"] and not picks["cards"] and picks["button"] is None
+    for kind in ("trailer", "teaser", "phone"):
+        p = brain.plan(kind, picks, st, m, taste, "The Long Night", "(CC) Somebody" if kind == "trailer" else None)
+        lo, hi = checks.LENGTHS[kind]
+        assert lo <= p["total"] / p["fps"] <= hi, (kind, p["total"] / p["fps"])
+        shown = [e["src"] // each for e in p["events"] if e["type"] == "film"]
+        assert len(set(shown)) == len(shown)                              # no shot shown twice

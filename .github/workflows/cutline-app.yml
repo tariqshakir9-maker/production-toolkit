@@ -21,6 +21,17 @@ jobs:
       APP_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.0.0-test' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Keep Scriptline as the latest release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          # Scriptline's always-latest download links (releases/latest/download/...) follow GitHub's
+          # "latest release". A Cutline release must never take that place, so hand it back to the newest
+          # Scriptline release (tags vX.Y.Z).
+          ID=$(gh api "repos/${{ github.repository }}/releases?per_page=50" --jq '[.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^v[0-9]")))][0].id')
+          if [ -n "$ID" ] && [ "$ID" != "null" ]; then gh api -X PATCH "repos/${{ github.repository }}/releases/$ID" -f make_latest=true --jq .tag_name; fi
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -111,5 +122,16 @@ jobs:
           if gh release view "${{ github.ref_name }}" > /dev/null 2>&1; then
             gh release upload "${{ github.ref_name }}" "dist/$APP_NAME-Setup.exe" --clobber
           else
-            gh release create "${{ github.ref_name }}" "dist/$APP_NAME-Setup.exe" --title "$APP_NAME $VERSION_NUMBER" --notes "Download $APP_NAME-Setup.exe and double-click it."
+            gh release create "${{ github.ref_name }}" "dist/$APP_NAME-Setup.exe" --title "$APP_NAME $VERSION_NUMBER" --latest=false --notes "Download $APP_NAME-Setup.exe and double-click it."
           fi
+      - name: Keep Scriptline as the latest release (again, after publishing)
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          # Scriptline's always-latest download links (releases/latest/download/...) follow GitHub's
+          # "latest release". A Cutline release must never take that place, so hand it back to the newest
+          # Scriptline release (tags vX.Y.Z).
+          ID=$(gh api "repos/${{ github.repository }}/releases?per_page=50" --jq '[.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^v[0-9]")))][0].id')
+          if [ -n "$ID" ] && [ "$ID" != "null" ]; then gh api -X PATCH "repos/${{ github.repository }}/releases/$ID" -f make_latest=true --jq .tag_name; fi

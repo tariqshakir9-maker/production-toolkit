@@ -37,13 +37,13 @@ JOIN_GAP = 1.2       # lines closer than this can be heard as one piece
 FORMATS: dict[str, dict] = {
     "trailer": {"label": "Trailer", "size": (1920, 1080), "cold": 3, "cold_max": 15.0, "piece_max": 6.5,
                 "act1": ["big", "big", "card", "big", "big", "card"], "bites": 4, "shouts": 2,
-                "rush_a": [1, 1, 2, 1, 1, 1], "rush_b": [1, 1, 1, 1, 2, 1, 1], "button": True, "head": 14},
+                "rush_a": [1, 1, 2, 1, 1, 1], "rush_b": [1, 1, 1, 1, 2, 1, 1], "button": True, "head": 14, "least": 46.0},
     "teaser": {"label": "Teaser", "size": (1920, 1080), "cold": 2, "cold_max": 8.5, "piece_max": 5.0,
                "act1": ["big", "card", "big"], "bites": 1, "shouts": 0,
-               "rush_a": [1, 1, 1, 1, 1, 1, 2, 1], "rush_b": [], "button": True, "head": 10},
+               "rush_a": [1, 1, 1, 1, 1, 1, 2, 1], "rush_b": [], "button": True, "head": 10, "least": 21.0},
     "phone": {"label": "Phone", "size": (1080, 1920), "cold": 1, "cold_max": 4.6, "piece_max": 4.6,
               "act1": ["big", "card"], "bites": 1, "shouts": 1,
-              "rush_a": [1, 1, 2, 1, 1], "rush_b": [1, 1, 1], "button": True, "head": 0},
+              "rush_a": [1, 1, 2, 1, 1], "rush_b": [1, 1, 1], "button": True, "head": 0, "least": 17.5},
 }
 
 FEEL = set("""love loved loves heart hate fault sorry done world dead die dying kill killed never always remember
@@ -373,6 +373,15 @@ def choose(cands: dict, taste: Taste, counts: dict | None = None, avoid: set | N
     pool = [s for s in shots if s["seconds"] >= 0.75 and 0.25 * dur <= s["start_s"] <= min(0.97, latest + 0.05) * dur
             and s["bright"] >= 0.1]
     picks["rush"] = _greedy(pool, lambda s: taste.score("rush", s["feats"]), c["rush"], 1.5, used)
+
+    # spares, used only when a cut would come out too short: a film with little or no talk (no opening
+    # scene, bites or button) is told by its pictures, so it needs more of them
+    pool = [s for s in shots if s["seconds"] >= 2.0 and 0.03 * dur <= s["start_s"] <= 0.85 * dur and not s["dark"]]
+    picks["spare_big"] = _greedy(pool, lambda s: taste.score("big", s["feats"]), 12, 5.0, list(used))
+    used += [(s["start_s"], s["end_s"]) for s in picks["spare_big"]]
+    pool = [s for s in shots if s["seconds"] >= 0.75 and 0.1 * dur <= s["start_s"] <= min(0.97, latest + 0.05) * dur
+            and s["bright"] >= 0.1]
+    picks["spare_rush"] = _greedy(pool, lambda s: taste.score("rush", s["feats"]), 16, 1.5, used)
     return picks
 
 
@@ -635,6 +644,7 @@ def plan(kind: str, picks: dict, st: dict, music: dict, taste: Taste, title: str
     for p in [p for p in picks["shouts"] if all(p["end"] <= a or p["start"] >= b for a, b in heard)][:f["shouts"]]:
         body.append(("shout", None, p))
     rush_slots(f["rush_b"])
+    _fill(body, f, picks, st, grid, taste, fps, frame, big_beats, credit is not None and kind == "trailer")
 
     k = 0
     placed: list[dict] = []
@@ -728,6 +738,47 @@ def plan(kind: str, picks: dict, st: dict, music: dict, taste: Taste, title: str
     return {"kind": kind, "label": f["label"], "fps": fps, "size": [W, H], "events": ev, "music": music_events,
             "total": frame, "title": title, "notes": notes, "body_beats": body_beats,
             "bpm": music.get("bpm"), "music_kind": music.get("kind")}
+
+
+def _fill(body: list, f: dict, picks: dict, st: dict, grid: "Grid", taste: Taste, fps: float, head: int,
+          big_beats: int, credit: bool) -> None:
+    """A cut that would come out shorter than its format's least length (a film with little or no talk:
+    no opening scene, bites, cards or button) gets a middle act of pictures from the spare shots: wide,
+    slow shots first, then quicker two-beat ones, laid in after the opening shots and before the rush."""
+    def beats(item) -> int:
+        kind_, b, it = item
+        if b is not None:
+            return b
+        a0, a1 = sound_window(st, it, taste)
+        return max(2, grid.beats_for(a1 - a0 + 0.08, 0))
+
+    def length(items) -> float:
+        tail = 0.5 + 8 / fps + grid.time(8) * (2 if credit else 1)
+        if f["button"] and picks.get("button"):
+            tail += picks["button"]["end"] - picks["button"]["start"] + 0.4
+        return head / fps + grid.time(sum(beats(x) for x in items)) + tail
+
+    need = f.get("least", 0.0)
+    if length(body) >= need:
+        return
+    used = {x[2].get("index") for x in body if x[0] in ("big", "rush")}
+    slow = [s for s in picks.get("spare_big", []) if s.get("index") not in used]
+    quick = [s for s in picks.get("spare_rush", []) if s.get("index") not in used]
+    at = 0
+    while at < len(body) and body[at][0] in ("big", "card"):    # after the opening shots and cards
+        at += 1
+    extra: list[tuple] = []
+    while length(body + extra) < need and (slow or quick):
+        gap = need - length(body + extra)
+        if slow and (gap > 8.0 or not quick):
+            extra.append(("big", big_beats, slow.pop(0)))
+        else:
+            pool = quick or slow
+            extra.append(("rush", 2, pool.pop(0)))
+    # in film order within each speed, slow ones first
+    extra = sorted([x for x in extra if x[0] == "big"], key=lambda x: x[2]["start"]) + \
+        sorted([x for x in extra if x[0] == "rush"], key=lambda x: x[2]["start"])
+    body[at:at] = extra
 
 
 def dissolve(a: dict, b: dict, fps: float, flow: float = 1.0) -> int:

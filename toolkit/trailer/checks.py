@@ -189,8 +189,11 @@ def flashes(plan: dict, st: dict, video: Path) -> list[str]:
             continue
         e = plan["events"][i]
         j = c - e["rec"]
-        if e["type"] != "film" or j <= 1 + int(e.get("x_in", 0)) or j >= e["frames"] - 1 - int(e.get("x_out", 0)):
-            continue                                   # a cut (or dissolve) between pieces, or in a card or black
+        head = max(int(e.get("x_in", 0)), int(e.get("fade_in", 0)))
+        tail = max(int(e.get("x_out", 0)), int(e.get("fade_out", 0)))
+        if e["type"] != "film" or j <= 1 + head or j >= e["frames"] - 1 - tail:
+            continue                     # a cut, dissolve or fade between pieces (fast motion under a fade can
+                                         # look like a cut), or in a card or black
         if j >= _brain.MIN_PIECE and e["frames"] - j >= _brain.MIN_PIECE:
             continue                                   # a cut well inside a piece: the film's own edit
         src = e["src"] + j
