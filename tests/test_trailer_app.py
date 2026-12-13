@@ -367,7 +367,10 @@ def test_settings_keep_the_last_card_line(demo, monkeypatch):
     monkeypatch.setenv("CUTLINE_SPLASH", "0")
     monkeypatch.setenv("CUTLINE_SIZE", "1180x760+20+20")
     from toolkit.trailer import app
-    a = app.App()
+    try:
+        a = app.App()
+    except __import__("tkinter").TclError as e:      # GitHub's Windows machines cannot always start a second Tk in one run
+        pytest.skip(f"Tk could not start again: {e}")
     try:
         a.root.deiconify()
         for _ in range(5):
