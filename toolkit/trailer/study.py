@@ -773,11 +773,12 @@ def fetch_model(model: str | None, prog: "_Progress", stop) -> str:
     worker.start()
     folder, total = _hub_folder(name), MODEL_MB.get(name)
     prog(0.0, "Getting the listening model (first time only)", force=True)
+    got = 0
     while worker.is_alive():
         worker.join(0.5)
         if _stopped(stop):
             raise Stopped("stopped")
-        got = _folder_mb(folder)
+        got = max(got, _folder_mb(folder))     # never counts back while the finished file is moved into place
         if total:
             prog(0.05 * min(1.0, got / total), f"Getting the listening model (first time only): "
                                                f"{min(got, total):,} of {total:,} MB")
