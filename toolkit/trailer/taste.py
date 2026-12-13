@@ -32,7 +32,7 @@ PRIOR: dict[str, dict[str, float]] = {
              "name": 0.5, "feel": 0.6, "early": 1.6, "trail": -1.5, "number": -1.0, "single": -0.8,
              "dur": -0.2},
     # a line heard over the music (it has to be clear and mean something on its own)
-    "bite": {"clean": 1.0, "sure": 1.0, "short": 0.8, "feel": 0.9, "order": 0.7, "you": 0.4, "name": 0.3,
+    "bite": {"clean": 0.7, "sure": 1.0, "short": 0.8, "feel": 1.2, "order": 0.7, "you": 0.4, "name": 0.3,
              "question": 0.3, "exclaim": 0.0, "trail": -1.5, "number": -1.0, "single": -0.8, "loud": -0.5,
              "dur": -0.3},
     # a shouted line in the rush near the end

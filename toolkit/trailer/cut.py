@@ -26,7 +26,7 @@ from . import timeline as _tl
 SR = 48000
 SPEECH_DB = -17.0      # every line is brought to this speaking level (loud half of 0.1 s blocks)
 LOUDNESS = -15.0       # finished mix, LUFS
-PEAK = -2.0            # finished mix, true peak in dBFS
+PEAK = -2.0            # finished mix, true peak in dBFS (a limiter holds sample peaks at -3 for the AAC encoder)
 
 
 class Stopped(RuntimeError):
@@ -242,6 +242,9 @@ def mix(plan: dict, film: str, music: dict, bed_db: float = -18.0, stop=None) ->
         e["gain_db"] = round(gain, 1)
         fi = e.get("dip_in", 0) / fps if e.get("dip_in") else 0.03
         fo = e.get("dip_out", 0) / fps if e.get("dip_out") else 0.04
+        if e.get("speech"):             # fades end before the first word and start after the last one
+            fi = min(fi, max(0.01, e["speech"][0] - t_src))
+            fo = min(fo, max(0.01, t_src + secs - e["speech"][1]))
         x = _ramp(x * np.float32(10 ** (gain / 20)), min(fi, secs / 3), min(fo, secs / 3))
         at = int(round((e["rec"] / fps + t_src - e["src"] / fps) * SR))
         out[at:at + len(x)] += x[: max(0, len(out) - at)]
@@ -285,7 +288,7 @@ def master(raw: np.ndarray, work: Path, stop=None) -> Path:
     m = json.loads(err[err.rindex("{"): err.rindex("}") + 1])
     second = (f"loudnorm={target}:measured_I={m['input_i']}:measured_TP={m['input_tp']}:"
               f"measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']}:"
-              "linear=true:print_format=summary")
+              "linear=true:print_format=summary,alimiter=limit=0.708:attack=5:release=60:level=false")
     wav = work / "sound.wav"
     _run(["ffmpeg", "-nostdin", "-v", "error", "-y"] + inp + ["-af", second, "-ar", str(SR), "-c:a", "pcm_s24le",
                                                               str(wav)], stop)
@@ -362,8 +365,17 @@ def editor_timeline(plan: dict, film: str, st: dict, music: dict, clips: list[Pa
             music_track.append({"name": "Music" if m["role"] == "bed" else "Music (title)", "kind": "film",
                                 "file": src_file, "src_in": s_in, "src_out": min(media, s_in + m["frames"]),
                                 "rec_in": m["at"], "media_frames": media, "gain_db": -4.0})
+    sound_tracks: list[list] = []         # J- and L-cuts can overlap by a few frames: spread over tracks
+    for ev_ in sorted(film_sound, key=lambda x: x["rec_in"]):
+        for trk in sound_tracks:
+            last = trk[-1]
+            if last["rec_in"] + last["src_out"] - last["src_in"] <= ev_["rec_in"]:
+                trk.append(ev_)
+                break
+        else:
+            sound_tracks.append([ev_])
     tl = {"name": name, "fps": tb, "ntsc": ntsc, "width": W, "height": H, "duration": plan["total"],
-          "video": video, "audio": [t for t in (film_sound, music_track) if t],
+          "video": video, "audio": [t for t in sound_tracks + [music_track] if t],
           "markers": [{"frame": m["at"], "name": "Music in" if m["role"] == "bed" else "Title"} for m in plan.get("music", [])]}
     base = folder / plan["label"]
     xml = _tl.write_fcp7_xml(tl, base.with_suffix(".xml"))

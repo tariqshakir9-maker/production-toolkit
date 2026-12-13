@@ -35,7 +35,7 @@ jobs:
           python -c "import zipfile; zipfile.ZipFile('ffmpeg.zip').extractall('ffmpeg_src')"
           mkdir -p ffmpeg_bin
           cp ffmpeg_src/*/bin/ffmpeg.exe ffmpeg_src/*/bin/ffprobe.exe ffmpeg_bin/
-          echo "$PWD/ffmpeg_bin" >> "$GITHUB_PATH"
+          cygpath -w "$PWD/ffmpeg_bin" >> "$GITHUB_PATH"
       - name: Bigger screen
         shell: pwsh
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force

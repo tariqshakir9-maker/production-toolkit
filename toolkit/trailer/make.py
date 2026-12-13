@@ -209,25 +209,41 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
     plans = {k: brain.plan(k, picks, st, m, taste, title, credit if k == "trailer" else None) for k in cuts}
     say("choose", 1.0, "Every moment chosen")
 
-    # ---- cutting
+    # ---- cutting (each cut is listened to once it is made; a line that doesn't come through whole is
+    # swapped for the next best and that cut is made again)
     results, all_items = [], []
     memory = {"version": 1, "film": film, "title": title, "made": time.strftime("%Y-%m-%d %H:%M"),
               "music": {k: v for k, v in m.items() if k not in ("beats", "downbeats")},
               "learn": _runner_ups(cands, picks, taste), "cuts": {}, "log": log}
     src_size = (int(st["width"]), int(st["height"]))
+    avoid: set = set()
+    listened: dict = {}
     for n, kind in enumerate(cuts):
-        plan = plans[kind]
-        label = plan["label"]
+        label = brain.FORMATS[kind]["label"]
         base = n / len(cuts)
+        for attempt in range(3):
+            plan = plans[kind]
 
-        def part(x, label=label, base=base):
-            say("cut", base + x / len(cuts), f"{label}: cutting the picture")
-        clips = cut.picture(plan, film, src_size, work / kind, progress=lambda x: part(0.6 * x), stop=stop)
-        say("cut", base + 0.65 / len(cuts), f"{label}: mixing the sound")
-        raw, sound_report = cut.mix(plan, film, m, bed_db=taste.knob("bed_db"), stop=stop)
-        wav = cut.master(raw, work / kind, stop=stop)
-        say("cut", base + 0.8 / len(cuts), f"{label}: putting it together")
-        video = cut.join(clips, wav, folder / f"{title} - {label}.mp4", plan["fps"], stop=stop)
+            def part(x, label=label, base=base):
+                say("cut", base + x / len(cuts), f"{label}: cutting the picture")
+            clips = cut.picture(plan, film, src_size, work / kind, progress=lambda x: part(0.55 * x), stop=stop)
+            say("cut", base + 0.6 / len(cuts), f"{label}: mixing the sound")
+            raw, sound_report = cut.mix(plan, film, m, bed_db=taste.knob("bed_db"), stop=stop)
+            wav = cut.master(raw, work / kind, stop=stop)
+            say("cut", base + 0.7 / len(cuts), f"{label}: putting it together")
+            video = cut.join(clips, wav, folder / f"{title} - {label}.mp4", plan["fps"], stop=stop)
+            _check_stop(stop)
+            say("cut", base + 0.8 / len(cuts), f"{label}: listening to every line")
+            items, failed = checks.listen_checks(plan, video, language=st.get("language"))
+            failed.discard(None)
+            if not failed or attempt == 2:
+                break
+            avoid |= failed
+            log.append(f"{label}: swapped {len(failed)} line(s) that did not come through whole when listened to.")
+            picks = brain.choose(cands, taste, avoid=avoid)
+            plans = {k: (brain.plan(k, picks, st, m, taste, title, credit if k == "trailer" else None)
+                         if k not in listened else plans[k]) for k in cuts}
+        listened[kind] = items
         poster = cut.poster(video, plan, folder / f"{title} - {label}.jpg")
         xml = cut.editor_timeline(plan, film, st, m, clips, folder / f"{label} timeline")
         say("cut", base + 1.0 / len(cuts), f"{label} made", str(poster))
@@ -241,7 +257,8 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
         _check_stop(stop)
         plan = plans[kind]
         say("check", n / len(cuts), f"Checking the {plan['label'].lower()} frame by frame")
-        items = checks.plan_checks(plan, st) + checks.video_checks(plan, st, Path(results[n]["video"]))
+        items = (checks.plan_checks(plan, st) + checks.video_checks(plan, st, Path(results[n]["video"]))
+                 + listened.get(kind, []))
         for it in items:
             it["name"] = f"{plan['label']}: {it['name']}"
         all_items += items

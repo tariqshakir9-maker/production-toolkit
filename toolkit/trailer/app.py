@@ -2254,7 +2254,7 @@ class DoneScreen(Screen):
         p = cut.get("timeline") or ""
         try:
             reveal(p if p and Path(p).exists() else self.result.get("folder", ""))
-            self.app.toast("Import the zip's XML into Premiere or Resolve to polish the cut.", "info", 3600)
+            self.app.toast("Import the XML into Premiere or Resolve to polish the cut.", "info", 3600)
         except Exception as e:
             self.app.error("The folder couldn't be opened.", str(e))
 

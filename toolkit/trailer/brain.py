@@ -81,6 +81,12 @@ def _has_name(text: str) -> bool:
     return False
 
 
+def _first_has_comma(text: str) -> bool:
+    """'Look, Celia.' and 'Listen, ...' are lead-ins, not orders."""
+    first = text.strip().split(" ", 1)[0]
+    return first.endswith(",")
+
+
 def line_feats(p: dict, duration: float) -> dict:
     """What a spoken piece is like, as numbers about 0..1 (see taste.PRIOR for how each counts)."""
     text = p["text"]
@@ -91,7 +97,7 @@ def line_feats(p: dict, duration: float) -> dict:
     return {
         "clean": _clip((p["clean_db"] - 3.0) / 12.0, -0.5, 1.0),
         "sure": _clip(p["prob"]),
-        "short": 1.0 if 2 <= n <= 8 else (0.5 if n <= 12 else 0.0),
+        "short": 1.0 if 3 <= n <= 8 else (0.6 if n == 2 else (0.5 if 9 <= n <= 12 else 0.0)),
         "long": 1.0 if 8 <= n <= 18 else (0.5 if 6 <= n <= 22 else 0.0),
         "dur": _clip((p["end"] - p["start"]) / 6.0),
         "question": 1.0 if text.rstrip().endswith("?") else 0.0,
@@ -99,7 +105,7 @@ def line_feats(p: dict, duration: float) -> dict:
         "you": 1.0 if any(w in ("you", "you're", "your", "you'll", "you've") for w in ws) else 0.0,
         "me": 1.0 if any(w in ("i", "i'm", "me", "my", "i've", "i'll") for w in ws) else 0.0,
         "feel": _clip(sum(1 for w in ws if w in FEEL) / 2.0),
-        "order": 1.0 if first in ORDER else 0.0,
+        "order": 1.0 if first in ORDER and not _first_has_comma(text) else 0.0,
         "name": 1.0 if _has_name(text) else 0.0,
         "swear": 1.0 if any(w in SWEAR for w in ws) else 0.0,
         "turn": 1.0 if " but " in f" {' '.join(ws)} " else 0.0,
@@ -132,6 +138,22 @@ def _ok_line(ln: dict) -> bool:
     if ln.get("prob", 0) < 0.5 or ln["end"] - ln["start"] < 0.25:
         return False
     return bool(_words(ln["text"]))
+
+
+def _timing_ok(words: list[dict], start: float, end: float) -> bool:
+    """False when Whisper's word times around a piece look squashed (a word with no length, or one jammed
+    against the line): then the in-point could clip the first word, so the piece is not used for sound."""
+    inside = [w for w in words if w["start"] >= start - 0.01 and w["end"] <= end + 0.01]
+    if not inside or any(w["end"] - w["start"] < 0.03 for w in inside):
+        return False
+    if inside[0]["end"] - inside[0]["start"] < 0.06:
+        return False
+    before = [w for w in words if w["end"] <= start + 0.01 and w["start"] < start - 0.005]
+    if before:
+        b = max(before, key=lambda w: w["end"])
+        if start - b["end"] < 0.08 and b["end"] - b["start"] < 0.06:
+            return False
+    return True
 
 
 def candidates(st: dict) -> dict:
@@ -169,6 +191,7 @@ def candidates(st: dict) -> dict:
                  "level_db": max(g["level_db"] for g in group), "prob": min(g["prob"] for g in group),
                  "ends_scene": scene_last[group[-1]["scene"]] == j}
             p["feats"] = line_feats(p, dur)
+            p["timing_ok"] = _timing_ok(st["words"], start, end)
             pieces.append(p)
     shots = []
     for s in st["shots"]:
@@ -225,11 +248,15 @@ def _single_name(s: str) -> bool:
     return len(ws) == 1 and ws[0][:1].isupper() and ws[0] not in NOT_NAME
 
 
-def choose(cands: dict, taste: Taste, counts: dict | None = None) -> dict:
-    """The rules' picks for every job; `counts` says how many of each the longest cut needs."""
+def choose(cands: dict, taste: Taste, counts: dict | None = None, avoid: set | None = None) -> dict:
+    """The rules' picks for every job; `counts` says how many of each the longest cut needs, `avoid` names
+    pieces not to use for sound (e.g. ones the listening check could not hear in full)."""
     c = {"cold": 3, "bites": int(round(taste.knob("bites"))), "shouts": 2, "cards": 2, "big": 4, "rush": 18}
     c.update(counts or {})
-    dur, pieces, shots = cands["duration"], cands["pieces"], cands["shots"]
+    avoid = set(avoid or ())
+    dur, shots = cands["duration"], cands["shots"]
+    all_pieces = cands["pieces"]
+    pieces = [p for p in all_pieces if p.get("timing_ok", True) and p["id"] not in avoid]
     picks = {"cold": [], "bites": [], "shouts": [], "button": None, "cards": [], "big": [], "rush": [],
              "hook": None}
 
@@ -293,7 +320,7 @@ def choose(cands: dict, taste: Taste, counts: dict | None = None) -> dict:
 
     # quote cards from short lines not heard elsewhere
     cards = []
-    for p in pieces:
+    for p in all_pieces:
         if p["first"] != p["last"] or p["prob"] < 0.85:
             continue
         t = card_text(p["text"])
@@ -521,7 +548,8 @@ def plan(kind: str, picks: dict, st: dict, music: dict, taste: Taste, title: str
         a0, a1 = sound_window(st, p, taste)
         p0, p1 = fit_free(st, a0, a1, lead=LEAD - lag_before())
         return dict(type="film", role=role, src=p0, frames=p1 - p0, sound=True, line=p["text"],
-                    clean_db=p["clean_db"], pick=p["id"], **_audio_frames(a0, a1, p0, p1 - p0, fps), **kw)
+                    clean_db=p["clean_db"], pick=p["id"], speech=[p["start"], p["end"]],
+                    **_audio_frames(a0, a1, p0, p1 - p0, fps), **kw)
 
     # ---- cold open (or the phone's one-line hook)
     if f["head"]:
@@ -617,7 +645,7 @@ def plan(kind: str, picks: dict, st: dict, music: dict, taste: Taste, title: str
             n = grid.frames(k, beats_n)
             placed.append(dict(type="film", role=kind_, src=src, frames=n, sound=True, line=item["text"],
                                clean_db=item["clean_db"], pick=item["id"], beat=k, beats=beats_n,
-                               **_audio_frames(a0, a1, src, n, fps)))
+                               speech=[item["start"], item["end"]], **_audio_frames(a0, a1, src, n, fps)))
             k += beats_n
     # fit inside the music there is, then end on a bar line (where the music will stop dead)
     per_bar, limit = grid.per_bar, grid.available

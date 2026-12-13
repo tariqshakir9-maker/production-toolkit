@@ -181,6 +181,43 @@ def flashes(plan: dict, st: dict, video: Path) -> list[str]:
     return out
 
 
+def _norm(text: str) -> list[str]:
+    return re.sub(r"[^a-z0-9' ]", " ", text.lower().replace("’", "'")).split()
+
+
+def listen_checks(plan: dict, video: Path, language: str | None = None, transcribe=None) -> tuple[list[dict], set]:
+    """Listen to the finished cut (Whisper, as a viewer would hear it) and compare every line with what was
+    meant to be heard. Returns the check and the ids of pieces that did not come through in full."""
+    import difflib
+
+    from .. import media
+    fps = plan["fps"]
+    spoken = [e for e in plan["events"] if e["type"] == "film" and e.get("sound") and e.get("line")]
+    if not spoken:
+        return [], set()
+    if transcribe is None:
+        words, _, _ = media.transcribe(media.load_audio(video), language=language)
+        words = [{"text": w.text, "start": w.start, "end": w.end} for w in words]
+    else:
+        words = transcribe(video)
+    bad, failed = [], set()
+    for e in spoken:
+        t0 = e["rec"] / fps + (e.get("a0", e["src"] / fps) - e["src"] / fps)
+        t1 = t0 + (e.get("a1", t0) - e.get("a0", t0))
+        heard = " ".join(w["text"] for w in words if w["start"] < t1 + 0.15 and w["end"] > t0 - 0.15)
+        want, got = _norm(e["line"]), _norm(heard)
+        sm = difflib.SequenceMatcher(None, want, got)
+        found = sum(b.size for b in sm.get_matching_blocks())
+        first_ok = bool(want) and bool(got) and want[0] in got[:3]
+        if found < 0.75 * len(want) or not first_ok:
+            bad.append(f'"{e["line"]}" was heard as "{heard.strip() or "nothing"}"')
+            failed.add(e.get("pick"))
+    item = _item("Every line heard in full", not bad,
+                 f"Listened to the finished cut: all {len(spoken)} lines come through whole." if not bad
+                 else "; ".join(bad[:4]))
+    return [item], failed
+
+
 def video_checks(plan: dict, st: dict, video: Path) -> list[dict]:
     fps = plan["fps"]
     items = []

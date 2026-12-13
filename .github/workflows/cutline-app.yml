@@ -52,8 +52,8 @@ jobs:
           --add-binary "ffmpeg_bin/ffmpeg.exe;ffmpeg" --add-binary "ffmpeg_bin/ffprobe.exe;ffmpeg"
           --add-data "ffmpeg_bin/FFMPEG-LICENSE.txt;ffmpeg"
           --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers
-          --collect-all av --collect-all onnxruntime --collect-all scenedetect --collect-all cv2
-          --collect-all pysubs2 --collect-all huggingface_hub --collect-all anthropic
+          --collect-all av
+          --collect-all huggingface_hub --collect-all anthropic
           --collect-all tkinterdnd2 --collect-all keyring --collect-all win32ctypes
           --add-data "toolkit/trailer/fonts;toolkit/trailer/fonts"
           --add-data "toolkit/trailer/lessons;toolkit/trailer/lessons"
