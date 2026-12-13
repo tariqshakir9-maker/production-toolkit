@@ -38,8 +38,8 @@ MUSIC_TYPES = [("Music", " ".join("*" + e for e in sorted(MUSIC_EXT))), ("All fi
 TIMELINE_TYPES = [("Editor's timeline", " ".join("*" + e for e in sorted(TIMELINE_EXT))), ("All files", "*.*")]
 CUTS = [("teaser", "Teaser", "30 s"), ("trailer", "Trailer", "75 s"), ("phone", "Phone", "9:16 · 30 s")]
 STAGE_WEIGHTS = {"listen": 0.16, "watch": 0.30, "music": 0.10, "choose": 0.14, "cut": 0.22, "check": 0.08}
-NOT_QUITE = ["Too slow", "Too fast", "Wrong lines", "Wrong moments", "Music", "Titles", "Gives too much away",
-             "Too dark"]
+NOT_QUITE = ["Too slow", "Too fast", "Too choppy", "Wrong lines", "Wrong moments", "Music", "Titles",
+             "Gives too much away", "Too dark"]
 
 
 # ------------------------------------------------------------------ helpers (no window needed)

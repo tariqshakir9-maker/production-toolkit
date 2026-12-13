@@ -232,12 +232,13 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
 
             def part(x, label=label, base=base, doing=doing):
                 say("cut", base + x / len(cuts), f"{label}: {doing}")
-            clips = cut.picture(plan, film, src_size, work / kind, progress=lambda x: part(0.55 * x), stop=stop)
+            pieces, clips = cut.picture(plan, film, src_size, work / kind, progress=lambda x: part(0.55 * x),
+                                        stop=stop)
             say("cut", base + 0.6 / len(cuts), f"{label}: mixing the sound")
             raw, sound_report = cut.mix(plan, film, m, bed_db=taste.knob("bed_db"), stop=stop)
             wav = cut.master(raw, work / kind, stop=stop)
             say("cut", base + 0.7 / len(cuts), f"{label}: putting it together")
-            video = cut.join(clips, wav, folder / f"{title} - {label}.mp4", plan["fps"], stop=stop)
+            video = cut.join(pieces, wav, folder / f"{title} - {label}.mp4", plan["fps"], stop=stop)
             _check_stop(stop)
             say("cut", base + 0.8 / len(cuts), f"{label}: listening to every line")
             items, failed = checks.listen_checks(plan, video, language=st.get("language"))
@@ -318,6 +319,12 @@ def feedback(folder: str, kind: str, liked: bool, note: str | None = None) -> No
                 if "too dark" in reasons:
                     rest = sorted(rest, key=lambda f: f.get("lit", 0), reverse=True)
                 taste.learn(role, rest[:3], d.get("used", []), source=src, strength=0.6)
+        if "too choppy" in reasons:
+            taste.nudge("flow", 0.3, src)
+        if "too fast" in reasons and "too choppy" not in reasons:
+            taste.nudge("flow", 0.1, src)
+        if "too slow" in reasons:
+            taste.nudge("flow", -0.1, src)
         if "gives too much away" in reasons:
             taste.nudge("latest", -0.05, src)
         if "music" in reasons:

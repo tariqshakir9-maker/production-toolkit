@@ -478,7 +478,8 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
                 ("Loudness", "-15.0 LUFS, peak -2.6 dBFS (aim -15 LUFS, peak under -1)."),
                 ("Titles inside the safe area", "Every title card stays inside the title-safe frame."),
                 ("No stray frames in the finished cut", "Checked the head and tail of every piece frame by frame."),
-                ("Every line heard in full", "Listened to the finished cut: every line comes through whole.")]
+                ("Every line heard in full", "Listened to the finished cut: every line comes through whole."),
+                ("Dissolves blend cleanly", "Every dissolve melts from one shot into the next with no odd frame.")]
         if w > h:
             rows.insert(8, ("Every piece on its exact frame", "Every piece lined up with the film frame by frame."))
         items += [{"name": f"{label}: {n}", "ok": True, "note": note} for n, note in rows]

@@ -626,9 +626,19 @@ def write_fcp7_xml(tl: dict, path: str | Path) -> Path:
     _sub(traits, "fielddominance", "none")
     _sub(traits, "colordepth", 24)
     track_element = _sub(picture, "track")
+    halves = [_dissolve_after(video, i) for i in range(len(video))]
     for i, event in enumerate(video):
+        h_in = halves[i - 1] if i else 0
+        h_out = halves[i]
         clip = _sub(track_element, "clipitem", id=video_ids[i])
         clip_timing(clip, event)
+        if h_in or h_out:
+            if h_in:
+                clip.find("start").text = "-1"
+                clip.find("in").text = str(int(event["src_in"]) - h_in)
+            if h_out:
+                clip.find("end").text = "-1"
+                clip.find("out").text = str(int(event["src_out"]) + h_out)
         _sub(clip, "alphatype", "none")
         _sub(clip, "pixelaspectratio", "square")
         _sub(clip, "anamorphic", "FALSE")
@@ -642,6 +652,24 @@ def write_fcp7_xml(tl: dict, path: str | Path) -> Path:
         add_links(clip, group_links(i, linked.get(i, [])))
         if event.get("kind") == "card":
             _card_marks(clip)
+        if h_out:
+            cut = _rec_out(event)
+            item = _sub(track_element, "transitionitem")
+            _sub(item, "start", cut - h_out)
+            _sub(item, "end", cut + h_out)
+            _sub(item, "alignment", "center")
+            _rate_element(item, fps, ntsc)
+            effect = _sub(item, "effect")
+            _sub(effect, "name", "Cross Dissolve")
+            _sub(effect, "effectid", "Cross Dissolve")
+            _sub(effect, "effectcategory", "Dissolve")
+            _sub(effect, "effecttype", "transition")
+            _sub(effect, "mediatype", "video")
+            _sub(effect, "wipecode", 0)
+            _sub(effect, "wipeaccuracy", 100)
+            _sub(effect, "startratio", 0)
+            _sub(effect, "endratio", 1)
+            _sub(effect, "reverse", "FALSE")
     _sub(track_element, "enabled", "TRUE")
     _sub(track_element, "locked", "FALSE")
 
@@ -1310,14 +1338,34 @@ def _otio_clip(event: dict, rate: float, is_audio: bool) -> dict:
             "media_references": {"DEFAULT_MEDIA": reference}, "active_media_reference_key": "DEFAULT_MEDIA"}
 
 
+def _dissolve_after(video: list[dict], i: int) -> int:
+    """Half the length of the cross dissolve from video event i into the next (0 for a straight cut): only
+    between clips that touch, and only as far as both clips have media to spare."""
+    if i + 1 >= len(video):
+        return 0
+    a, b = video[i], video[i + 1]
+    h = min(int(a.get("x_out", 0) or 0), int(b.get("x_in", 0) or 0))
+    if h <= 0 or _rec_out(a) != int(b["rec_in"]):
+        return 0
+    spare_a = int(a.get("media_frames") or 10 ** 9) - int(a["src_out"])
+    return max(0, min(h, spare_a, int(b["src_in"]), (_rec_out(a) - int(a["rec_in"])) // 2,
+                      (_rec_out(b) - int(b["rec_in"])) // 2))
+
+
 def _otio_track(name: str, kind: str, events: list[dict], duration: int, rate: float) -> dict:
     children: list[dict] = []
     position = 0
-    for event in sorted(events, key=lambda e: int(e["rec_in"])):
+    ordered = sorted(events, key=lambda e: int(e["rec_in"]))
+    for i, event in enumerate(ordered):
         if int(event["rec_in"]) > position:
             children.append(_otio_gap(int(event["rec_in"]) - position, rate))
         children.append(_otio_clip(event, rate, kind == "Audio"))
         position = _rec_out(event)
+        h = _dissolve_after(ordered, i) if kind == "Video" else 0
+        if h:      # a cross dissolve centred on the cut (the clips keep their cut points; OTIO's own layout)
+            children.append({"OTIO_SCHEMA": "Transition.1", "metadata": {}, "name": "Cross Dissolve",
+                             "transition_type": "SMPTE_Dissolve", "in_offset": _otio_time(h, rate),
+                             "out_offset": _otio_time(h, rate)})
     if position < duration:
         children.append(_otio_gap(duration - position, rate))
     return {"OTIO_SCHEMA": "Track.1", "metadata": {}, "name": name, "source_range": None, "effects": [],

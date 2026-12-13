@@ -1554,3 +1554,45 @@ def test_reads_an_fcp7_style_export_without_premiere_extras(tmp_path):
     assert read_fcp7_xml(path, sequence="Trailer")["duration"] == 10
     with pytest.raises(ValueError):
         read_fcp7_xml(path, sequence="Missing")
+
+
+def dissolve_timeline() -> dict:
+    """The sample with a cross dissolve on every cut where two film clips touch (6 frames each side)."""
+    tl = sample_timeline()
+    v = tl["video"]
+    for a, b in zip(v, v[1:]):
+        if a["kind"] == b["kind"] == "film" and a["rec_in"] + a["src_out"] - a["src_in"] == b["rec_in"] \
+                and a["src_out"] - a["src_in"] >= 12 and b["src_out"] - b["src_in"] >= 12:
+            a["x_out"] = b["x_in"] = 6
+    return tl
+
+
+def test_dissolves_round_trip_through_the_fcp7_xml(tmp_path):
+    tl = dissolve_timeline()
+    n = sum(1 for e in tl["video"] if e.get("x_out"))
+    assert n >= 5
+    out = write_fcp7_xml(tl, tmp_path / "trailer.xml")
+    root = ET.parse(out).getroot()
+    items = root.findall(".//video/track/transitionitem")
+    assert len(items) == n
+    for item in items:
+        assert item.findtext("alignment") == "center"
+        assert int(item.findtext("end")) - int(item.findtext("start")) == 12
+        assert item.findtext("effect/name") == "Cross Dissolve"
+    back = read_fcp7_xml(out)
+    assert_same_events(back["video"], tl["video"], VIDEO_KEYS)       # clips keep their cut points
+    assert all(r["change"] == "kept" for r in compare(tl, back))
+
+
+@needs_otio
+def test_opentimelineio_reads_the_dissolves(tmp_path):
+    tl = dissolve_timeline()
+    n = sum(1 for e in tl["video"] if e.get("x_out"))
+    for path, adapter in ((write_fcp7_xml(tl, tmp_path / "t.xml"), "fcp_xml"), (write_otio(tl, tmp_path / "t.otio"), None)):
+        timeline = otio.adapters.read_from_file(str(path), adapter_name=adapter) if adapter else \
+            otio.adapters.read_from_file(str(path))
+        video = [t for t in timeline.tracks if t.kind == otio.schema.TrackKind.Video][0]
+        trans = [c for c in video if isinstance(c, otio.schema.Transition)]
+        assert len(trans) == n, path
+        assert all(round(t.in_offset.to_frames()) == 6 and round(t.out_offset.to_frames()) == 6 for t in trans)
+        assert_otio_agrees(video, [e for e in tl["video"]])

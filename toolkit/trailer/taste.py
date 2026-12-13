@@ -60,6 +60,7 @@ KNOBS: dict[str, tuple[float, float, float]] = {
     "pre": (0.12, 0.04, 0.4),       # seconds kept before a line starts
     "tail": (0.3, 0.1, 0.8),        # seconds kept after a line ends
     "latest": (0.9, 0.6, 0.97),     # how far into the film lines and shots may come from (less: fewer spoilers)
+    "flow": (1.0, 0.0, 2.0),        # length of the dissolves between shots (0: straight cuts, 2: twice as long)
 }
 
 PULL = 0.04      # how strongly each lesson pulls the weights back towards the rules

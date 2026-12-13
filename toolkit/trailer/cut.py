@@ -94,7 +94,7 @@ def _focus(film: str, src: int, n: int, fps: float) -> float:
     return 0.5 + 0.7 * (x - 0.5)                                 # lean towards the middle
 
 
-def _film_filter(size: tuple[int, int], src_size: tuple[int, int], focus: float = 0.5) -> str:
+def _film_filter(size: tuple[int, int], src_size: tuple[int, int], focus: float = 0.5, tag: str = "") -> str:
     W, H = size
     sw, sh = src_size
     if W >= H:   # landscape: the whole picture, letterboxed
@@ -107,57 +107,127 @@ def _film_filter(size: tuple[int, int], src_size: tuple[int, int], focus: float 
     bw = int(round(sh * W / H / 2)) * 2
     bx = int(round(max(0, min(sw - bw, focus * sw - bw / 2))))
     y = (H - fg_h) // 2
-    return (f"split=2[a][b];[a]crop={min(sw, bw)}:{sh}:{bx}:0,scale={W}:{H}:flags=bilinear,"
-            f"gblur=sigma=28,eq=brightness=-0.16:saturation=0.8[bg];"
-            f"[b]crop={cw}:{sh}:{cx}:0,scale={W}:{fg_h}:flags=lanczos[fg];[bg][fg]overlay=0:{y},setsar=1")
-
-
-def _fades(e: dict, n: int, fps: float) -> list[str]:
-    out = []
-    for key, kind in (("fade_in", "in"), ("dip_in", "in")):
-        if e.get(key):
-            out.append(f"fade=t=in:st=0:d={e[key] / fps:.4f}")
-    for key in ("dip_out", "fade_out"):
-        if e.get(key):
-            out.append(f"fade=t=out:st={(n - e[key]) / fps:.4f}:d={e[key] / fps:.4f}")
-    return out
-
-
-def _clip_job(e: dict, plan: dict, film: str, src_size: tuple[int, int]) -> tuple[str, str, list | None]:
-    """What one event needs drawn: (key, kind, ffmpeg arguments). The key names everything that changes the
-    picture, so a cut that is made again (a line swapped) only redraws the pieces that changed."""
-    fps, (W, H) = plan["fps"], plan["size"]
-    n = e["frames"]
-    r = rate(fps)
-    if e["type"] == "black":
-        args = ["-f", "lavfi", "-i", f"color=c=black:s={W}x{H}:r={r}", "-frames:v", str(n), "-r", r]
-        return _hash("black", args), "black", args
-    if e["type"] == "card":
-        return _hash("card", e["kind"], e["text"], e.get("sub"), n, fps, W, H), "card", None
-    vf = _film_filter((W, H), src_size, e.get("focus", 0.5))
-    fades = _fades(e, n, fps)
-    if fades:
-        vf = vf + "," + ",".join(fades)
-    args = ["-ss", f"{e['src'] / fps:.6f}", "-i", film, "-frames:v", str(n),
-            "-filter_complex" if W < H else "-vf", vf, "-r", r]
-    return _hash("film", args, os.path.getsize(film) if os.path.isfile(film) else 0), "film", args
+    t = tag
+    return (f"split=2[{t}a][{t}b];[{t}a]crop={min(sw, bw)}:{sh}:{bx}:0,scale={W}:{H}:flags=bilinear,"
+            f"gblur=sigma=28,eq=brightness=-0.16:saturation=0.8[{t}bg];"
+            f"[{t}b]crop={cw}:{sh}:{cx}:0,scale={W}:{fg_h}:flags=lanczos[{t}fg];[{t}bg][{t}fg]overlay=0:{y},setsar=1")
 
 
 def _hash(*parts) -> str:
     return hashlib.sha1(json.dumps(parts, default=str).encode("utf-8")).hexdigest()[:16]
 
 
-def _clip(e: dict, plan: dict, film: str, src_size: tuple[int, int], work: Path, stop) -> Path:
-    key, kind, args = _clip_job(e, plan, film, src_size)
-    out = work / f"{kind}_{key}.mp4"
-    if out.is_file() and count_frames(out) == e["frames"]:
+def _handles(e: dict) -> tuple[int, int]:
+    return int(e.get("x_in", 0) or 0), int(e.get("x_out", 0) or 0)
+
+
+def _card_clip(e: dict, plan: dict, work: Path, stop) -> Path:
+    """A title card drawn whole, with the frames its dissolves borrow (cards are drawn, so they always have them)."""
+    W, H = plan["size"]
+    xi, xo = _handles(e)
+    n = e["frames"] + xi + xo
+    key = _hash("card", e["kind"], e["text"], e.get("sub"), n, plan["fps"], W, H)
+    out = work / f"card_{key}.mp4"
+    if out.is_file() and count_frames(out) == n:
         return out
     tmp = out.with_name(out.stem + ".part.mp4")
-    if kind == "card":
+    _cards.write_card(tmp, e["kind"], e["text"], n, fps=plan["fps"], size=(W, H), sub=e.get("sub"))
+    os.replace(tmp, out)
+    return out
+
+
+def _source(e: dict, k0: int, k1: int, plan: dict, film: str, src_size: tuple[int, int], cards: dict, label: str,
+            tag: str) -> tuple[list[str], str]:
+    """Frames [k0, k1) of one piece's picture (counted from the first frame its dissolve borrows), as ffmpeg
+    input arguments and a filter chain from input `label` to output `[tag]`."""
+    fps, (W, H) = plan["fps"], plan["size"]
+    r = rate(fps)
+    n = k1 - k0
+    if e["type"] == "black":
+        return (["-f", "lavfi", "-i", f"color=c=black:s={W}x{H}:r={r}"],
+                f"[{label}]trim=end_frame={n},setpts=PTS-STARTPTS,format=yuv420p[{tag}]")
+    if e["type"] == "card":
+        return (["-i", str(cards[id(e)])],
+                f"[{label}]trim=start_frame={k0}:end_frame={k1},setpts=PTS-STARTPTS,format=yuv420p[{tag}]")
+    xi, _ = _handles(e)
+    start = (e["src"] - xi + k0) / fps
+    vf = _film_filter((W, H), src_size, e.get("focus", 0.5), tag=tag + "_")
+    return (["-ss", f"{start:.6f}", "-i", film],
+            f"[{label}]{vf},trim=end_frame={n},setpts=PTS-STARTPTS,format=yuv420p[{tag}]")
+
+
+def _segments(plan: dict) -> list[tuple]:
+    """The finished picture as a run of segments: ("body", i) for the part of piece i shown on its own, and
+    ("mix", i) for the dissolve from piece i into piece i + 1. Their lengths add up to the cut exactly."""
+    ev = plan["events"]
+    out = []
+    for i, e in enumerate(ev):
+        xi, xo = _handles(e)
+        if e["frames"] - xi - xo > 0:
+            out.append(("body", i, e["frames"] - xi - xo))
+        if xo and i + 1 < len(ev):
+            out.append(("mix", i, 2 * xo))
+    return out
+
+
+def _fade_filter(e: dict, body_len: int, fps: float) -> str:
+    """Fades to or from black inside a piece (beside a black gap), on its own part only."""
+    parts = []
+    fi, fo = int(e.get("fade_in", 0) or 0), int(e.get("fade_out", 0) or 0)
+    if fi:
+        parts.append(f"fade=t=in:st=0:d={min(fi, body_len) / fps:.4f}")
+    if fo:
+        parts.append(f"fade=t=out:st={max(0, body_len - fo) / fps:.4f}:d={min(fo, body_len) / fps:.4f}")
+    return ",".join(parts)
+
+
+def _segment(seg: tuple, plan: dict, film: str, src_size: tuple[int, int], cards: dict, work: Path, stop) -> Path:
+    kind, i, n = seg
+    ev, fps = plan["events"], plan["fps"]
+    r = rate(fps)
+    e = ev[i]
+    xi, xo = _handles(e)
+    if kind == "body":
+        args, graph = _source(e, 2 * xi, xi + e["frames"] - xo, plan, film, src_size, cards, "0:v", "s")
+        fade = _fade_filter(e, n, fps)
+        if fade:
+            graph = graph[:-len("[s]")] + "," + fade + "[s]"
+    else:   # a dissolve, centred on the cut: the end of piece i melts into the start of piece i + 1
+        b = ev[i + 1]
+        h = xo
+        a_args, a_graph = _source(e, xi + e["frames"] - h, xi + e["frames"] + h, plan, film, src_size, cards,
+                                  "0:v", "s")
+        b_args, b_graph = _source(b, 0, 2 * h, plan, film, src_size, cards, "0:v", "s")
+        key = _hash("mix", a_args, a_graph, b_args, b_graph, n, plan["size"],
+                    os.path.getsize(film) if os.path.isfile(film) else 0)
+        out = work / f"mix_{key}.mp4"
+        if out.is_file() and count_frames(out) == n:
+            return out
+        # both sides are read as plain frames and mixed here, frame by frame, with exact weights
         W, H = plan["size"]
-        _cards.write_card(tmp, e["kind"], e["text"], e["frames"], fps=plan["fps"], size=(W, H), sub=e.get("sub"))
-    else:
-        _run(["ffmpeg", "-nostdin", "-v", "error", "-y"] + args + ENC + [str(tmp)], stop)
+        size = W * H * 3 // 2
+        sides = []
+        for args, graph in ((a_args, a_graph), (b_args, b_graph)):
+            raw = _run(["ffmpeg", "-nostdin", "-v", "error"] + args + ["-filter_complex", graph, "-map", "[s]",
+                                                                      "-frames:v", str(n), "-f", "rawvideo",
+                                                                      "-pix_fmt", "yuv420p", "-"], stop).stdout
+            if len(raw) < n * size:
+                raise RuntimeError(f"a dissolve could read only {len(raw) // size} of its {n} frames")
+            sides.append(np.frombuffer(raw[:n * size], dtype=np.uint8).reshape(n, size))
+        w = ((np.arange(n, dtype=np.float32) + 0.5) / n)[:, None]
+        mixed = np.clip(np.rint(sides[0] * (1.0 - w) + sides[1] * w), 0, 255).astype(np.uint8)
+        tmp = out.with_name(out.stem + ".part.mp4")
+        _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{W}x{H}",
+              "-r", r, "-i", "-", "-frames:v", str(n), "-r", r] + ENC + [str(tmp)], stop, input=mixed.tobytes())
+        os.replace(tmp, out)
+        return out
+    key = _hash(kind, args, graph, n, plan["size"], os.path.getsize(film) if os.path.isfile(film) else 0)
+    out = work / f"{kind}_{key}.mp4"
+    if out.is_file() and count_frames(out) == n:
+        return out
+    tmp = out.with_name(out.stem + ".part.mp4")
+    _run(["ffmpeg", "-nostdin", "-v", "error", "-y"] + args + ["-filter_complex", graph, "-map", "[s]",
+                                                              "-frames:v", str(n), "-r", r] + ENC + [str(tmp)], stop)
     os.replace(tmp, out)
     return out
 
@@ -171,36 +241,40 @@ def count_frames(path: Path) -> int:
         return -1
 
 
-def picture(plan: dict, film: str, src_size: tuple[int, int], work: Path, progress=None, stop=None) -> list[Path]:
-    """One clip per event, each checked for its exact frame count."""
+def picture(plan: dict, film: str, src_size: tuple[int, int], work: Path, progress=None,
+            stop=None) -> tuple[list[Path], list[Path | None]]:
+    """The finished picture as segments (each checked for its exact frame count) to join in order, and for
+    each piece its drawn title card (with handles) where it is one, for the editor's timeline."""
     work.mkdir(parents=True, exist_ok=True)
     W, H = plan["size"]
-    if W < H:
-        for e in plan["events"]:
-            if e["type"] == "film":
-                e["focus"] = round(_focus(film, e["src"], e["frames"], plan["fps"]), 3)
     events = plan["events"]
-    keys = [_clip_job(e, plan, film, src_size)[0] for e in events]
-    first = {}
-    for i, k in enumerate(keys):   # the same piece twice (two blacks of one length) is drawn once
-        first.setdefault(k, i)
-    made: dict[str, Path] = {}
+    if W < H:
+        for e in events:
+            if e["type"] == "film":
+                xi, xo = _handles(e)
+                e["focus"] = round(_focus(film, e["src"] - xi, e["frames"] + xi + xo, plan["fps"]), 3)
+    workers = max(1, min(4, (os.cpu_count() or 2) // 2))
+    cards: dict[int, Path] = {}
+    card_events = [e for e in events if e["type"] == "card"]
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for e, path in zip(card_events, pool.map(lambda e: _card_clip(e, plan, work, stop), card_events)):
+            cards[id(e)] = path
+    segs = _segments(plan)
     done = 0
-
-    def one(i):
-        return keys[i], _clip(events[i], plan, film, src_size, work, stop)
-    with ThreadPoolExecutor(max_workers=max(1, min(4, (os.cpu_count() or 2) // 2))) as pool:
-        for k, path in pool.map(one, sorted(first.values())):
-            made[k] = path
+    paths: list[Path] = []
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for path in pool.map(lambda sg: _segment(sg, plan, film, src_size, cards, work, stop), segs):
+            paths.append(path)
             done += 1
             if progress:
-                progress(done / len(first))
-    clips = [made[k] for k in keys]
-    for e, path in zip(plan["events"], clips):
+                progress(done / len(segs))
+    for sg, path in zip(segs, paths):
         got = count_frames(path)
-        if got != e["frames"]:
-            raise RuntimeError(f"a piece of picture came out {got} frames long instead of {e['frames']}")
-    return clips  # type: ignore[return-value]
+        if got != sg[2]:
+            raise RuntimeError(f"a piece of picture came out {got} frames long instead of {sg[2]}")
+    if sum(sg[2] for sg in segs) != plan["total"]:
+        raise RuntimeError("the pieces of picture do not add up to the length of the cut")
+    return paths, [cards.get(id(e)) for e in events]
 
 
 # ------------------------------------------------------------------ sound
@@ -266,8 +340,9 @@ def mix(plan: dict, film: str, music: dict, bed_db: float = -18.0, stop=None) ->
         lvl = speech_level(x)
         gain = max(-12.0, min(10.0, SPEECH_DB - lvl))
         e["gain_db"] = round(gain, 1)
-        fi = e.get("dip_in", 0) / fps if e.get("dip_in") else 0.03
-        fo = e.get("dip_out", 0) / fps if e.get("dip_out") else 0.04
+        # the sound eases in and out with the picture's dissolves and fades (never into a word, see below)
+        fi = max(0.05, 2 * e.get("x_in", 0) / fps, e.get("fade_in", 0) / fps, e.get("dip_in", 0) / fps)
+        fo = max(0.08, 2 * e.get("x_out", 0) / fps, e.get("fade_out", 0) / fps, e.get("dip_out", 0) / fps)
         if e.get("speech"):             # fades end before the first word and start after the last one
             fi = min(fi, max(0.01, e["speech"][0] - t_src))
             fo = min(fo, max(0.01, t_src + secs - e["speech"][1]))
@@ -387,16 +462,19 @@ def editor_timeline(plan: dict, film: str, st: dict, music: dict, clips: list[Pa
         if e["type"] == "card":
             dst = cards_dir / f"{i:02d} {e['kind']}.mp4"
             shutil.copyfile(clip, dst)
+            xi, xo = _handles(e)
             video.append({"name": f"Card: {e['text']}"[:60], "kind": "card", "file": str(dst.resolve()),
-                          "src_in": 0, "src_out": e["frames"], "rec_in": e["rec"], "media_frames": e["frames"],
-                          "media_width": W, "media_height": H, "fit": "fit"})
+                          "src_in": xi, "src_out": xi + e["frames"], "rec_in": e["rec"],
+                          "media_frames": e["frames"] + xi + xo,
+                          "media_width": W, "media_height": H, "fit": "fit", "x_in": xi, "x_out": xo})
             continue
         label = {"cold": "Cold open", "bite": "Line", "shout": "Line", "button": "Button", "big": "Shot",
                  "rush": "Rush"}.get(e["role"], "Shot")
         nm = f"{label}: {e['line']}" if e.get("line") else f"{label} {e['src'] / fps:.1f}s"
         video.append({"name": nm[:60], "kind": "film", "file": film_abs, "src_in": e["src"],
                       "src_out": e["src"] + e["frames"], "rec_in": e["rec"], "media_frames": int(st["frames"]),
-                      "media_width": int(st["width"]), "media_height": int(st["height"]), "fit": fit})
+                      "media_width": int(st["width"]), "media_height": int(st["height"]), "fit": fit,
+                      "x_in": int(e.get("x_in", 0)), "x_out": int(e.get("x_out", 0))})
         if e.get("sound"):
             a_in, a_out = e.get("audio_in", 0), e.get("audio_out", e["frames"])
             a_in = max(a_in, -e["rec"], -e["src"])
@@ -437,7 +515,8 @@ def editor_timeline(plan: dict, film: str, st: dict, music: dict, clips: list[Pa
     (folder / "READ ME.txt").write_text(
         f"{name}\n\n"
         f"Import {plan['label']}.xml into Premiere Pro (File > Import) or DaVinci Resolve (File > Import > Timeline).\n"
-        f"{plan['label']}.otio is the same cut for Resolve 18.5 or newer; {plan['label']}.edl is a plain fallback.\n"
+        f"{plan['label']}.otio is the same cut for Resolve 18.5 or newer; {plan['label']}.edl is a plain fallback\n"
+        "(the EDL has straight cuts; the XML and OTIO carry the same cross dissolves as the finished video).\n"
         "The film is linked where it was when the cut was made; the title cards are in the cards folder.\n"
         "Drop your polished timeline back into Cutline (Teach it) and it learns from your changes.\n",
         encoding="utf-8")

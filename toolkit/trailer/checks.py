@@ -36,8 +36,10 @@ def _item(name: str, ok: bool, note: str) -> dict:
 def plan_checks(plan: dict, st: dict) -> list[dict]:
     fps, cuts, words = float(plan["fps"]), st["cuts"], st["words"]
     items = []
+    # (a dissolve borrows a few frames past a piece's ends: those must be clean too)
     flashes = [e for e in plan["events"] if e["type"] == "film"
-               and not _brain.clean_span(cuts, e["src"], e["src"] + e["frames"])]
+               and not _brain.clean_span(cuts, e["src"] - int(e.get("x_in", 0)),
+                                         e["src"] + e["frames"] + int(e.get("x_out", 0)))]
     items.append(_item("No flashes of the wrong shot", not flashes,
                        f"Each shot stays on screen at least {_brain.MIN_PIECE} frames." if not flashes
                        else f"{len(flashes)} piece(s) would show a few frames of another shot."))
@@ -73,6 +75,24 @@ def _tiny(video: Path, size: tuple[int, int], crop: tuple[int, int, int, int] | 
                          capture_output=True, **_nw()).stdout
     k = len(raw) // (w * h)
     return np.frombuffer(raw[:k * w * h], dtype=np.uint8).reshape(k, h, w).astype(np.float32) / 255.0
+
+
+def dissolve_glitches(plan: dict, frames: np.ndarray, jump: float = 0.35, share: float = 0.02) -> list[str]:
+    """Times of frames in or beside a dissolve that look like neither the frame before nor the frame after
+    (a one-frame flash: what a mixing fault looks like). A true dissolve changes a little every frame."""
+    fps = plan["fps"]
+    out = []
+    for i, e in enumerate(plan["events"][:-1]):
+        h = int(e.get("x_out", 0) or 0)
+        if not h:
+            continue
+        cut = plan["events"][i + 1]["rec"]
+        for k in range(max(1, cut - h - 1), min(len(frames) - 1, cut + h + 1)):
+            d = np.minimum(np.abs(frames[k] - frames[k - 1]), np.abs(frames[k] - frames[k + 1]))
+            if float((d > jump).mean()) > share:      # a real dissolve moves each spot a little at a time
+                out.append(f"{k / fps:.2f}s")
+                break
+    return out
 
 
 def picture_area(plan: dict, st: dict) -> tuple[int, int, int, int] | None:
@@ -125,8 +145,8 @@ def alignment(plan: dict, st: dict, frames: np.ndarray) -> tuple[int, int, list[
         if e["type"] != "film":
             continue
         a, n = e["rec"], e["frames"]
-        skip_head = max(e.get("fade_in", 0), e.get("dip_in", 0)) + 1
-        skip_tail = max(e.get("fade_out", 0), e.get("dip_out", 0)) + 1
+        skip_head = max(e.get("fade_in", 0), e.get("dip_in", 0), e.get("x_in", 0)) + 1   # fades and dissolves
+        skip_tail = max(e.get("fade_out", 0), e.get("dip_out", 0), e.get("x_out", 0)) + 1
         out = frames[a + skip_head:a + n - skip_tail].mean(axis=(1, 2)).astype(np.float64)
         if len(out) < 6:
             unsure += 1
@@ -169,8 +189,8 @@ def flashes(plan: dict, st: dict, video: Path) -> list[str]:
             continue
         e = plan["events"][i]
         j = c - e["rec"]
-        if e["type"] != "film" or j <= 1 or j >= e["frames"] - 1:
-            continue                                   # a cut between pieces, or inside a card or black
+        if e["type"] != "film" or j <= 1 + int(e.get("x_in", 0)) or j >= e["frames"] - 1 - int(e.get("x_out", 0)):
+            continue                                   # a cut (or dissolve) between pieces, or in a card or black
         if j >= _brain.MIN_PIECE and e["frames"] - j >= _brain.MIN_PIECE:
             continue                                   # a cut well inside a piece: the film's own edit
         src = e["src"] + j
@@ -240,6 +260,12 @@ def video_checks(plan: dict, st: dict, video: Path) -> list[dict]:
                 outside.append(e["text"])
     items.append(_item("Titles inside the safe area", not outside,
                        "Every title card stays inside the title-safe frame." if not outside else ", ".join(outside)))
+    mixes = [(e, plan["events"][i + 1]) for i, e in enumerate(plan["events"][:-1]) if e.get("x_out")]
+    if mixes:
+        odd = dissolve_glitches(plan, _tiny(video, (W, H), None))
+        items.append(_item("Dissolves blend cleanly", not odd,
+                           f"All {len(mixes)} dissolves melt from one shot into the next with no odd frame."
+                           if not odd else "Look at " + ", ".join(odd[:6])))
     area = picture_area(plan, st)
     fl = flashes(plan, st, video)
     items.append(_item("No stray frames in the finished cut", not fl,

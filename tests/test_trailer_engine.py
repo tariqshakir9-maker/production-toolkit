@@ -159,7 +159,7 @@ def test_run_makes_every_cut(made):
 def test_run_checks_pass(made):
     items = made["result"]["checks"]["items"]
     must = ("No flashes of the wrong shot", "No word cut off", "Exact length", "Sound matches picture", "Loudness",
-            "Titles inside the safe area", "No stray frames in the finished cut")
+            "Titles inside the safe area", "No stray frames in the finished cut", "Dissolves blend cleanly")
     for it in items:
         if any(it["name"].endswith(m) for m in must):
             assert it["ok"], it
@@ -218,3 +218,42 @@ def test_remake_redraws_only_what_changed(made):
     assert set(listed) <= {c.name for c in clips}
     # pieces from the first try that the second try kept were not drawn again
     assert len(clips) < 2 * len(set(listed))
+
+
+def test_cuts_flow_with_dissolves(made):
+    mem = json.loads((Path(made["result"]["folder"]) / make.MEMORY).read_text())
+    for kind, cut in mem["cuts"].items():
+        ev = cut["plan"]["events"]
+        mixes = [e for e in ev if e.get("x_out")]
+        assert mixes, kind                                    # shots melt into each other, not hard switches
+        for a, b in zip(ev, ev[1:]):
+            assert a.get("x_out", 0) == b.get("x_in", 0)
+            assert a["frames"] - a.get("x_in", 0) - a.get("x_out", 0) >= 2   # every piece is seen on its own
+        assert any(it["name"].endswith("Dissolves blend cleanly") and it["ok"] for it in cut["checks"]), kind
+        xml = Path(cut["timeline"]).with_name(f"{cut['plan']['label']}.xml")
+        assert "<transitionitem>" in xml.read_text(encoding="utf-8")
+
+
+def test_dissolve_check_catches_a_flash():
+    import numpy as np
+    plan = {"fps": 24.0, "events": [{"rec": 0, "frames": 20, "x_out": 3}, {"rec": 20, "frames": 20, "x_in": 3}]}
+    frames = np.zeros((40, 20, 48), dtype=np.float32)
+    frames[20:] = 0.6
+    for k in range(17, 23):                                   # a proper dissolve: fine
+        frames[k] = 0.6 * (k - 16.5) / 6
+    assert checks.dissolve_glitches(plan, frames) == []
+    frames[19, :, :24] = 1.0                                  # one frame with half of it blown out
+    assert checks.dissolve_glitches(plan, frames) == ["0.79s"]
+
+
+def test_too_choppy_makes_the_dissolves_longer(made, monkeypatch):
+    from toolkit.trailer.taste import Taste
+    monkeypatch.setenv("CUTLINE_HOME", str(Path(made["root"]) / "home_choppy"))
+    before = Taste.load().knob("flow")
+    make.feedback(made["result"]["folder"], "teaser", False, "Too choppy")
+    after = Taste.load().knob("flow")
+    assert after > before
+    a, b = {"type": "film", "role": "big"}, {"type": "film", "role": "big"}
+    from toolkit.trailer import brain
+    assert brain.dissolve(a, b, 24.0, after) > brain.dissolve(a, b, 24.0, before)
+    assert brain.dissolve(a, b, 24.0, 0.0) == 0                 # flow 0: straight cuts

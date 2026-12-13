@@ -596,15 +596,8 @@ def plan(kind: str, picks: dict, st: dict, music: dict, taste: Taste, title: str
         if total + (p["end"] - p["start"]) <= f["cold_max"] or not keep:
             keep.append(p)
             total += p["end"] - p["start"]
-    for i, p in enumerate(keep):
-        e = spoken(p, "cold")
-        if i == 0 and kind != "phone":
-            e["fade_in"] = 8
-        if i > 0:
-            e["dip_in"] = 3
-        if i < len(keep) - 1:
-            e["dip_out"] = 3
-        add(e)
+    for p in keep:          # the pieces flow into each other with dissolves (see smooth)
+        add(spoken(p, "cold"))
 
     # ---- the body on the beat grid
     grid = Grid(music, fps, frame)
@@ -721,9 +714,7 @@ def plan(kind: str, picks: dict, st: dict, music: dict, taste: Taste, title: str
     # ---- stop, black, the button, the title
     add({"type": "black", "frames": int(round(0.5 * fps))})
     if f["button"] and picks.get("button"):
-        e = spoken(picks["button"], "button")
-        e["fade_out"] = 2
-        add(e)
+        add(spoken(picks["button"], "button"))
     tail_frames = int(round(grid.time(8) * fps)) if music.get("kind") != "none" else int(round(4 * fps))
     tail_at = frame
     add({"type": "card", "kind": "title", "text": title, "frames": tail_frames})
@@ -733,9 +724,77 @@ def plan(kind: str, picks: dict, st: dict, music: dict, taste: Taste, title: str
         music_events.append({"at": tail_at, "src": grid.t0, "frames": frame - tail_at, "fade_in": 0.004,
                              "fade_out": min(3.2, (frame - tail_at) / fps * 0.8), "role": "tail"})
     add({"type": "black", "frames": 8})
+    smooth(ev, st, fps, taste.knob("flow"))
     return {"kind": kind, "label": f["label"], "fps": fps, "size": [W, H], "events": ev, "music": music_events,
             "total": frame, "title": title, "notes": notes, "body_beats": body_beats,
             "bpm": music.get("bpm"), "music_kind": music.get("kind")}
+
+
+def dissolve(a: dict, b: dict, fps: float, flow: float = 1.0) -> int:
+    """How many frames shot `a` takes to melt into shot `b` (0 for a straight cut). Long and soft where the
+    trailer breathes (big shots, title cards), short where it races (the rush, shouts), so it flows without
+    losing the beat. A dissolve sits centred on the cut, so every change still lands on its beat."""
+    ra = a.get("role") or a.get("kind") or a["type"]
+    rb = b.get("role") or b.get("kind") or b["type"]
+    fast = {"rush", "shout"}
+    slow = {"big", "line", "title", "credit"}
+    if a["type"] == "black" or b["type"] == "black":
+        d = 12 if (ra in ("title", "credit") or rb in ("title", "credit") or rb == "cold") else 8
+        if ra in fast or ra in ("bite", "big"):          # into the black when the music stops: quick
+            d = 4
+    elif ra in fast or rb in fast:
+        d = 4
+    elif ra in slow and rb in slow:
+        d = 12
+    elif ra == "cold" and rb == "cold":
+        d = 8
+    elif ra == "cold":                                    # the music comes in: soft but still a hit
+        d = 6
+    else:
+        d = 10
+    return int(round(d * flow * fps / 24.0 / 2)) * 2
+
+
+def smooth(ev: list[dict], st: dict, fps: float, flow: float = 1.0) -> None:
+    """Gives every change between two pieces a dissolve: sets x_out on the piece before and x_in on the piece
+    after (half the dissolve each, in frames). The frames a dissolve borrows from past a piece's end or before
+    its start (its handles) must come from the same shot, so a dissolve is shortened, or left a straight cut,
+    where the film cuts away too soon. Every piece keeps at least a few frames of its own in the clear."""
+    cuts, total = st["cuts"], int(st.get("frames") or 10 ** 9)
+    keep_clear = 2
+    for a, b in zip(ev, ev[1:]):
+        if a["type"] == "black" or b["type"] == "black":
+            # to or from black: a fade inside the picture itself, which borrows nothing from the film
+            if a["type"] == "black" and b["type"] != "black":
+                b["fade_in"] = max(0, min(dissolve(a, b, fps, flow), b["frames"] - keep_clear))
+            elif b["type"] == "black" and a["type"] != "black":
+                a["fade_out"] = max(0, min(dissolve(a, b, fps, flow), a["frames"] - a.get("x_in", 0) - a.get("fade_in", 0)
+                                           - keep_clear))
+            continue
+        h = dissolve(a, b, fps, flow) // 2
+        h = max(0, min(h, a["frames"] - a.get("x_in", 0) - a.get("fade_in", 0) - keep_clear,
+                       (b["frames"] - keep_clear) // 2))
+        while h > 0:
+            ok = True
+            if a["type"] == "film":
+                end = a["src"] + a["frames"]
+                ok = end + h <= total and clean_span(cuts, a["src"] - a.get("x_in", 0), end + h) \
+                    and not _cut_in(cuts, end, end + h)
+            if ok and b["type"] == "film":
+                ok = b["src"] - h >= 0 and clean_span(cuts, b["src"] - h, b["src"] + b["frames"]) \
+                    and not _cut_in(cuts, b["src"] - h + 1, b["src"] + 1)
+            if ok:
+                break
+            h -= 1
+        if h > 0:
+            a["x_out"] = h
+            b["x_in"] = h
+
+
+def _cut_in(cuts: list[int], a: int, b: int) -> bool:
+    """True when a shot starts at any frame in [a, b)."""
+    i = bisect_left(cuts, a)
+    return i < len(cuts) and cuts[i] < b
 
 
 def summary(p: dict) -> list[str]:
