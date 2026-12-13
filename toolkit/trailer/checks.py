@@ -264,7 +264,7 @@ def video_checks(plan: dict, st: dict, video: Path) -> list[dict]:
     if mixes:
         odd = dissolve_glitches(plan, _tiny(video, (W, H), None))
         items.append(_item("Dissolves blend cleanly", not odd,
-                           f"All {len(mixes)} dissolves melt from one shot into the next with no odd frame."
+                           f"All {len(mixes)} dissolves blend with no odd frame."
                            if not odd else "Look at " + ", ".join(odd[:6])))
     area = picture_area(plan, st)
     fl = flashes(plan, st, video)
