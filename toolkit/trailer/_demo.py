@@ -465,14 +465,26 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
                                        f"00:00:04:00 00:00:00:00 00:00:04:00\n")
         out.append({"kind": kind, "label": label, "video": str(video), "poster": str(base) + ".jpg",
                     "seconds": secs, "width": w, "height": h, "timeline": str(tl)})
-    items = [{"name": "Loudness", "ok": True, "note": "-14 LUFS for online, peaks under -1 dB"},
-             {"name": "Black and flash frames", "ok": True, "note": "None found"},
-             {"name": "Title cards", "ok": True, "note": "Every card is on screen long enough to read"},
-             {"name": "Lengths", "ok": True, "note": "Each cut is within a second of its target"},
-             {"name": "Phone framing", "ok": True, "note": "Faces stay inside the 9:16 frame"},
-             {"name": "Spoilers", "ok": True, "note": "Nothing from the last ten minutes is used"}]
-    if os.environ.get("CUTLINE_DEMO_WARN"):
-        items[3] = {"name": "Lengths", "ok": False, "note": "The teaser runs 34 s: a little over its 30 s target"}
+    # the same checks, worded the same way, as a real run makes for every cut
+    items = []
+    for kind in cuts:
+        label, secs, (w, h) = CUTS[kind]
+        frames_n = int(secs * 24)
+        rows = [("No flashes of the wrong shot", "Each shot stays on screen at least 10 frames."),
+                ("No word cut off", "Every spoken piece starts and ends between words."),
+                ("Length", f"{secs:.1f} seconds."),
+                ("Exact length", f"{frames_n} frames, planned {frames_n}."),
+                ("Sound matches picture", f"picture {secs:.2f} s, sound {secs:.2f} s."),
+                ("Loudness", "-15.0 LUFS, peak -2.6 dBFS (aim -15 LUFS, peak under -1)."),
+                ("Titles inside the safe area", "Every title card stays inside the title-safe frame."),
+                ("No stray frames in the finished cut", "Checked the head and tail of every piece frame by frame."),
+                ("Every line heard in full", "Listened to the finished cut: every line comes through whole.")]
+        if w > h:
+            rows.insert(8, ("Every piece on its exact frame", "Every piece lined up with the film frame by frame."))
+        items += [{"name": f"{label}: {n}", "ok": True, "note": note} for n, note in rows]
+    if os.environ.get("CUTLINE_DEMO_WARN") and items:
+        k = next(i for i, it in enumerate(items) if it["name"].endswith(": Loudness"))
+        items[k] = dict(items[k], ok=False, note="-16.4 LUFS, peak -3.0 dBFS (aim -15 LUFS, peak under -1).")
     report = folder / "report.json"
     report.write_text(json.dumps({"title": title, "film": film, "music": music, "cuts": out, "checks": items},
                                  indent=1), encoding="utf-8")

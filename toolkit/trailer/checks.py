@@ -39,7 +39,7 @@ def plan_checks(plan: dict, st: dict) -> list[dict]:
     flashes = [e for e in plan["events"] if e["type"] == "film"
                and not _brain.clean_span(cuts, e["src"], e["src"] + e["frames"])]
     items.append(_item("No flashes of the wrong shot", not flashes,
-                       "Every piece of picture keeps at least a quarter second of each shot it shows." if not flashes
+                       f"Each shot stays on screen at least {_brain.MIN_PIECE} frames." if not flashes
                        else f"{len(flashes)} piece(s) would show a few frames of another shot."))
     clipped = []
     for e in plan["events"]:

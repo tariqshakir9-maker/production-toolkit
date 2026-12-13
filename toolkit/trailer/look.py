@@ -26,6 +26,7 @@ FIELD = "#10121a"                     # the inside of a text field (the typing b
 LINE = "#2a2d3d"                      # quiet outlines
 SOFT = "#b4b8c9"                      # body text on the dark
 DIM = "#80859a"                       # small print
+WARN = "#ffb35c"                      # what needs a look (warm, not alarming)
 
 
 def font(size: int, weight: str = "medium"):

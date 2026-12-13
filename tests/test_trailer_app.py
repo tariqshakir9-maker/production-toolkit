@@ -327,3 +327,18 @@ def test_window_opens_and_changes_screens(demo, monkeypatch):
         a.root.update()
     finally:
         a.root.destroy()
+
+
+def test_checks_are_grouped_by_what_was_checked():
+    from toolkit.trailer.app import group_checks
+    items = [{"name": "Teaser: Loudness", "ok": True, "note": "-15.0 LUFS"},
+             {"name": "Trailer: Loudness", "ok": False, "note": "-16.4 LUFS"},
+             {"name": "Teaser: Length", "ok": True, "note": "30 s"},
+             {"name": "Trailer: Length", "ok": True, "note": "60 s"},
+             {"name": "Phone: Length", "ok": True, "note": "25 s"},
+             {"name": "Old style check", "ok": True, "note": "fine"}]
+    g = {x["name"]: x for x in group_checks(items)}
+    assert list(g) == ["Loudness", "Length", "Old style check"]
+    assert not g["Loudness"]["ok"] and g["Loudness"]["note"] == "Trailer: -16.4 LUFS"
+    assert g["Length"]["ok"] and g["Length"]["note"] == "Passed on the teaser, the trailer and the phone."
+    assert g["Old style check"]["note"] == "fine"

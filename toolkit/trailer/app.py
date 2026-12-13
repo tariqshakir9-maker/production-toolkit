@@ -486,6 +486,34 @@ class Hot:
             self.command()
 
 
+def group_checks(items: list[dict]) -> list[dict]:
+    """The run's checks gathered by what was checked ("Teaser: Loudness", "Trailer: Loudness" -> "Loudness"),
+    each with one line to show: what failed, or what passed."""
+    groups: dict[str, dict] = {}
+    for it in items:
+        name = it.get("name", "")
+        cut, sep, what = name.partition(": ")
+        if not sep:
+            cut, what = "", name
+        g = groups.setdefault(what, {"name": what, "ok": True, "cuts": [], "notes": [], "bad": []})
+        g["cuts"].append(cut)
+        g["notes"].append(it.get("note", ""))
+        if not it.get("ok"):
+            g["ok"] = False
+            g["bad"].append(f"{cut}: {it.get('note', '')}" if cut else it.get("note", ""))
+    out = []
+    for g in groups.values():
+        if g["bad"]:
+            note = "; ".join(g["bad"])
+        elif len(set(g["notes"])) == 1 or not any(g["cuts"]):
+            note = g["notes"][0]
+        else:
+            cuts = [c.lower() for c in g["cuts"]]
+            note = "Passed on the " + (", the ".join(cuts[:-1]) + " and the " + cuts[-1] if len(cuts) > 1 else cuts[0]) + "."
+        out.append({"name": g["name"], "ok": g["ok"], "note": note})
+    return out
+
+
 class App:
     """The Cutline window."""
 
@@ -1119,14 +1147,43 @@ class App:
         look, px = self.look, self.px
         items = checks.get("items") or []
         ok = checks.get("passed", all(i.get("ok") for i in items))
-        d = Dialog(self, "Every cut was checked" if ok else "Worth a look", width=px(520), tone="good" if ok else "warn")
-        for it in items:
-            y = d.reserve(px(4))
-            medal = look.stage_medal("check", px(34), "done" if it.get("ok") else "fail", self.S)
-            self.image(d.pad - px(6), y, f"chk{next(_ids)}", medal, tags=("dlg",), canvas=d.c)
-            d.text(it.get("name", ""), font="h3", fill=look.INK, x=d.pad + px(36))
-            d.text(it.get("note", ""), font="small", fill=look.DIM, x=d.pad + px(36))
-            d.space(px(8))
+        groups = group_checks(items)
+        two = len(groups) > 6                      # a real run checks every cut many ways: two columns, one row each
+        width = px(820) if two else px(520)
+        d = Dialog(self, "Every cut was checked" if ok else "Worth a look", width=width, tone="good" if ok else "warn")
+        if two:
+            n = len(items)
+            d.text(f"{n} checks on {len({i.get('name', '').partition(': ')[0] for i in items})} cuts, "
+                   "grouped by what was checked." if ok else "Most checks passed. These need a look:",
+                   fill=look.DIM, font="small")
+            d.space(px(10))
+        col_w = (d.width - 2 * d.pad - px(24)) // 2 if two else d.width - 2 * d.pad
+        row_h = px(58)
+        rows = (len(groups) + 1) // 2 if two else len(groups)
+        top = d.y
+        for k, g in enumerate(groups):
+            col, row = (k % 2, k // 2) if two else (0, k)
+            x = d.pad + col * (col_w + px(24))
+            if two:
+                y = top + row * row_h
+            else:
+                y = d.reserve(px(4))
+            medal = look.stage_medal("check", px(34), "done" if g["ok"] else "fail", self.S)
+            self.image(x - px(6), y, f"chk{next(_ids)}", medal, tags=("dlg",), canvas=d.c)
+            if two:
+                self.text(x + px(36), y, self.cut_text(g["name"], "h3", col_w - px(40)), "h3", look.INK,
+                          tags=("dlg",), canvas=d.c)
+                self.text(x + px(36), y + px(22), self.cut_text(g["note"], "small", col_w - px(40)), "small",
+                          look.DIM if g["ok"] else look.WARN, tags=("dlg",), canvas=d.c)
+            else:
+                d.text(g["name"], font="h3", fill=look.INK, x=x + px(36))
+                d.text(g["note"], font="small", fill=look.DIM if g["ok"] else look.WARN, x=x + px(36))
+                d.space(px(8))
+        if two:
+            d.y = top + rows * row_h
+            for it in items:     # what failed, in full, under the grid
+                if not it.get("ok"):
+                    d.text(f"{it.get('name', '')}: {it.get('note', '')}", font="small", fill=look.WARN)
         d.space(px(6))
         d.buttons([], end=[("OK", "hot", d.close)])
         d.show(modal=False)
