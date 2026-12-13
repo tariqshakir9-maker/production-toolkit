@@ -342,3 +342,53 @@ def test_checks_are_grouped_by_what_was_checked():
     assert not g["Loudness"]["ok"] and g["Loudness"]["note"] == "Trailer: -16.4 LUFS"
     assert g["Length"]["ok"] and g["Length"]["note"] == "Passed on the teaser, the trailer and the phone."
     assert g["Old style check"]["note"] == "fine"
+
+
+def test_the_last_card_line_reaches_the_engine(demo, tmp_path, monkeypatch):
+    """The optional last card typed in Settings goes to the engine with every run."""
+    from toolkit.trailer import app
+    seen = {}
+
+    class Engine:
+        @staticmethod
+        def run(film, out_dir, **kw):
+            seen.update(kw)
+            return {"folder": out_dir, "cuts": [], "checks": {}}
+    monkeypatch.setattr(app, "pick_engine", lambda: (Engine, ""))
+    q, stop = queue.Queue(), threading.Event()
+    app._child(str(tmp_path / "f.mp4"), str(tmp_path / "out"), {"title": "Q", "credit": "A film by Q"}, {}, q, stop)
+    assert seen["credit"] == "A film by Q"
+    app._child(str(tmp_path / "f.mp4"), str(tmp_path / "out"), {"title": "Q"}, {}, q, stop)
+    assert seen["credit"] is None
+
+
+@pytest.mark.skipif(not _have_screen(), reason="needs a display and tkinter")
+def test_settings_keep_the_last_card_line(demo, monkeypatch):
+    monkeypatch.setenv("CUTLINE_SPLASH", "0")
+    monkeypatch.setenv("CUTLINE_SIZE", "1180x760+20+20")
+    from toolkit.trailer import app
+    a = app.App()
+    try:
+        a.root.deiconify()
+        for _ in range(5):
+            a.root.update()
+        a.settings["credit"] = "A film by Q"
+        a.settings_dialog()
+        for _ in range(10):
+            a.root.update()
+        def every(w):
+            yield w
+            for c in w.winfo_children():
+                yield from every(c)
+        boxes = [w for w in every(a.root) if isinstance(w, a.tk.Entry)]
+        box = next(b for b in boxes if b.get() == "A film by Q")
+        box.focus_force()
+        a.root.update()
+        box.delete(0, "end")
+        box.insert(0, "  In cinemas this spring ")
+        box.event_generate("<KeyRelease>", when="now")
+        a.root.update()
+        assert a.settings["credit"] == "In cinemas this spring"
+        assert app.load_settings().get("credit") == "In cinemas this spring"
+    finally:
+        a.root.destroy()

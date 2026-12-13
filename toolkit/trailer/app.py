@@ -374,7 +374,8 @@ def _child(film: str, out_dir: str, opts: dict, env: dict, q, stop) -> None:
             pass
     try:
         result = eng.run(film, out_dir, title=opts.get("title"), music=opts.get("music"),
-                         cuts=tuple(opts.get("cuts") or ("teaser", "trailer", "phone")), progress=progress, stop=stop)
+                         cuts=tuple(opts.get("cuts") or ("teaser", "trailer", "phone")), progress=progress, stop=stop,
+                         credit=opts.get("credit") or None)
         q.put(("stopped",) if stop.is_set() else ("done", result))
     except BaseException as e:  # reported in the window
         if stop.is_set():
@@ -874,7 +875,8 @@ class App:
         ctx = mp.get_context("spawn")
         q, stop = ctx.Queue(), ctx.Event()
         env = {"ANTHROPIC_API_KEY": self.key, "TOOLKIT_ENGINE": "claude" if self.key else ""}
-        opts = {"title": title, "music": music, "cuts": list(cuts)}
+        opts = {"title": title, "music": music, "cuts": list(cuts),
+                "credit": str(self.settings.get("credit") or "").strip() or None}
         # not a daemon: the engine may start helpers of its own; the window stops it when it closes
         proc = ctx.Process(target=_child, args=(film, str(out), opts, env, q, stop), daemon=False)
         self.run = {"proc": proc, "q": q, "stop": stop, "t0": time.time(), "film": film, "title": title,
@@ -1136,6 +1138,18 @@ class App:
                 d.c.itemconfigure(out_text, text=self.cut_text(p, "body", d.width - 2 * d.pad))
         d.button("Change…", "glass", change, px(130), out_y)
         d.space(px(22))
+        d.label("Last card of the trailer")
+        d.text("Optional: a credit, or a line such as \u201cIn cinemas this spring\u201d. Left empty, the trailer "
+               "ends on the title.", fill=look.DIM, font="small")
+        d.space(px(10))
+        credit = d.entry("For example: A film by Sam Lee", str(self.settings.get("credit") or ""))
+
+        def keep_credit(_=None):
+            self.settings["credit"] = credit.get().strip()[:120]
+            save_settings(self.settings)
+        credit.bind("<KeyRelease>", keep_credit, add="+")
+        credit.bind("<FocusOut>", keep_credit, add="+")
+        d.space(px(22))
         d.label("About")
         version = app_version()
         d.text(f"{APP_NAME} {'(development copy)' if version == 'dev' else version}. Makes trailers on your computer "
@@ -1338,7 +1352,7 @@ class Dialog:
             self.button(text, kind, cmd, w, y, x=x)
             x -= app.px(10)
 
-    def entry(self, placeholder: str = ""):
+    def entry(self, placeholder: str = "", value: str = ""):
         app, tk = self.app, self.app.tk
         h = app.px(48)
         y = self.reserve(h)
@@ -1355,6 +1369,8 @@ class Dialog:
                              tags=("dlg",))
         e.bind("<FocusIn>", lambda ev: paint(True))
         e.bind("<FocusOut>", lambda ev: paint(False))
+        if value:
+            e.insert(0, value)
         if placeholder:
             _hint(app, e, placeholder)
         paint(False)
