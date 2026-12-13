@@ -1,12 +1,16 @@
 # Builds Cutline for Windows: the app (PyInstaller, with ffmpeg inside), a self-test of the built app on a
 # generated film, pictures of the app and the installer, and Cutline-Setup.exe.
-# Start it by hand (Actions > cutline-app > Run workflow), or push a tag cutline-vX.Y.Z to also attach the
-# installer to that release. (Scriptline's own builds use tags vX.Y.Z, so the two never start each other.)
+# Start it by hand (Actions > cutline-app > Run workflow), push a tag cutline-vX.Y.Z to also attach the
+# installer to that release, or (from a cloud session, which cannot start workflows by hand) change
+# app/cutline_build.txt on a claude/ branch. (Scriptline's own builds use tags vX.Y.Z, so the two never
+# start each other.)
 name: cutline-app
 on:
   workflow_dispatch:
   push:
     tags: ["cutline-v*"]
+    branches: ["claude/**"]
+    paths: ["app/cutline_build.txt", ".github/workflows/cutline-app.yml"]
 permissions:
   contents: write
 jobs:
