@@ -1,0 +1,379 @@
+"""Cutline's engine: one call turns a finished film into a teaser, a trailer and a tall phone cut.
+
+    result = make.run("Film.mov", "Videos/Cutline", title="My Film")
+
+Steps (each reported through `progress(stage, fraction, note, image)`):
+  listen / watch   the film study (study.py), cached so a second run of the same film starts at once
+  music            the user's track, or the film's own score found by ear (music.py)
+  choose           the editor's brain (brain.py) picks lines, shots and card words; Claude helps when connected
+  cut              each cut is made: picture, sound mix, poster frame, editor's timeline (cut.py)
+  check            every cut is checked by machine (checks.py)
+
+The app learns: `feedback()` takes the user's Good / Not quite, `learn_from_timeline()` an editor's polished
+timeline; both change the taste (taste.py) used for the next film.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import time
+from pathlib import Path
+
+from . import brain, checks, cut, music as _music, study
+from . import timeline as _tl
+from .taste import KNOBS, Taste, home
+
+STAGES = [("listen", "Listening to the film"), ("watch", "Watching every shot"), ("music", "Finding the music"),
+          ("choose", "Choosing the moments"), ("cut", "Cutting the trailers"), ("check", "Checking every cut")]
+ORDER = ("teaser", "trailer", "phone")
+MEMORY = "cutline.json"
+
+
+class Stopped(RuntimeError):
+    pass
+
+
+def engine_name() -> str:
+    from .. import claude_api
+    return "Claude" if claude_api.engine() == "claude" else "on its own"
+
+
+_JUNK = re.compile(r"^(?:\d{3,4}p|4k|uhd|hd|x26[45]|h26[45]|hevc|avc|bluray|blu|ray|web|webrip|web-dl|dl|hdr|"
+                   r"final|master|export|prores|dnxhd|v\d+|copy|draft|mix|stereo|5\.1|aac|mov|mp4)$", re.I)
+_SMALL = {"a", "an", "the", "of", "and", "or", "in", "on", "at", "to", "for", "by", "with", "from"}
+
+
+def guess_title(film: str) -> str:
+    """A tidy title from the file name: 'tears_of_steel_1080p.mov' becomes 'Tears of Steel'."""
+    stem = Path(film).stem
+    words = [w for w in re.split(r"[\s._\-]+", stem) if w]
+    keep = []
+    for w in words:
+        if _JUNK.match(w) or re.fullmatch(r"[\[(]?(19|20)\d\d[\])]?", w):
+            if keep:
+                break
+            continue
+        keep.append(w)
+    if not keep:
+        return stem
+    if all(w.islower() or w.isupper() for w in keep):
+        keep = [w.lower() if i and w.lower() in _SMALL else w[:1].upper() + w[1:].lower() for i, w in enumerate(keep)]
+    return " ".join(keep)
+
+
+def _key(film: str) -> str:
+    p = Path(film)
+    st = p.stat()
+    return hashlib.sha1(f"{p.resolve()}|{st.st_size}|{int(st.st_mtime)}".encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def _new_folder(out_dir: Path, title: str) -> Path:
+    safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", title).strip(" .") or "Film"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    folder = out_dir / safe
+    n = 2
+    while folder.exists():
+        folder = out_dir / f"{safe} ({n})"
+        n += 1
+    folder.mkdir(parents=True)
+    return folder
+
+
+def _check_stop(stop) -> None:
+    if stop is not None and stop.is_set():
+        raise Stopped()
+
+
+def _ai_picks(cands: dict, title: str, picks: dict, taste: Taste, log: list) -> dict:
+    """Claude's picks when a key is connected (the rules learn from them); otherwise the rules' own."""
+    from .. import claude_api
+    if claude_api.engine() != "claude":
+        return picks
+    try:
+        ai = brain.ask_ai(cands, title, lambda prompt: claude_api.ask(prompt, max_tokens=4000, effort="medium"))
+    except Exception as e:  # no network, a bad key...: the rules carry on alone
+        log.append(f"Claude could not help this time ({type(e).__name__}); the rules chose on their own.")
+        return picks
+    if not ai:
+        log.append("Claude's answer was not usable; the rules chose on their own.")
+        return picks
+    merged = brain.merge_ai(picks, ai, taste, cands)
+    try:
+        taste.save()
+    except OSError:
+        pass
+    log.append("Claude chose the lines and wrote the title cards; the rules learned from its picks.")
+    return merged
+
+
+def _runner_ups(cands: dict, picks: dict, taste: Taste) -> dict:
+    """For learning later: what was used for each job, and the best of what was passed over."""
+    used = {p["id"] for k in ("cold", "bites", "shouts") for p in picks[k]}
+    if picks.get("button"):
+        used.add(picks["button"]["id"])
+    used_shots = {s["index"] for k in ("big", "rush") for s in picks[k]}
+    mem = {}
+    for key, role in (("cold", "cold"), ("bites", "bite"), ("shouts", "shout")):
+        rest = sorted((p for p in cands["pieces"] if p["id"] not in used),
+                      key=lambda p: taste.score(role, p["feats"]), reverse=True)[:8]
+        mem[role] = {"used": [p["feats"] for p in picks[key]], "rest": [p["feats"] for p in rest]}
+    if picks.get("button"):
+        rest = sorted((p for p in cands["pieces"] if p["id"] not in used),
+                      key=lambda p: taste.score("button", p["feats"]), reverse=True)[:8]
+        mem["button"] = {"used": [picks["button"]["feats"]], "rest": [p["feats"] for p in rest]}
+    for key in ("big", "rush"):
+        rest = sorted((s for s in cands["shots"] if s["index"] not in used_shots),
+                      key=lambda s: taste.score(key, s["feats"]), reverse=True)[:10]
+        mem[key] = {"used": [s["feats"] for s in picks[key]], "rest": [s["feats"] for s in rest]}
+    return mem
+
+
+def run(film: str, out_dir: str, *, title: str | None = None, music: str | None = None,
+        cuts: tuple = ORDER, progress=None, stop=None, credit: str | None = None, language: str | None = None,
+        keep_work: bool = False) -> dict:
+    """Make the cuts; returns {"folder", "title", "cuts": [...], "checks": {...}, "report"}."""
+    t_start = time.time()
+    film = str(Path(film).resolve())
+    if not Path(film).is_file():
+        raise FileNotFoundError(f"cannot find {film}")
+    cuts = tuple(k for k in ORDER if k in set(cuts)) or ORDER
+    title = (title or "").strip() or guess_title(film)
+    folder = _new_folder(Path(out_dir), title)
+    cache = home() / "films" / _key(film)
+    work = folder / ".work"
+    log: list[str] = []
+
+    def say(stage: str, frac: float, note: str = "", image: str | None = None) -> None:
+        if progress:
+            try:
+                progress(stage, max(0.0, min(1.0, float(frac))), note, image)
+            except Exception:
+                pass
+
+    # ---- the film study (listening and watching run side by side)
+    def study_progress(stage, frac, note=""):
+        say(stage if stage in ("listen", "watch") else "watch", frac, note)
+    try:
+        st = study.study(film, cache, progress=study_progress, stop=stop, language=language)
+    except study.Stopped as e:
+        raise Stopped() from e
+    _check_stop(stop)
+    say("listen", 1.0, f"Heard {len(st['lines'])} lines")
+    say("watch", 1.0, f"Found {len(st['shots'])} shots")
+    if not st["lines"]:
+        log.append("No speech was heard: the cut is made from pictures and music only.")
+
+    # ---- the music
+    say("music", 0.05, "Listening for the score" if not music else "Reading your track")
+    prefs_path = cache / "prefs.json"
+    prefs = json.loads(prefs_path.read_text(encoding="utf-8")) if prefs_path.is_file() else {}
+    m = None
+    try:
+        m = _music.from_track(music) if music else _music.from_film(film, st, skip=int(prefs.get("music_skip", 0)))
+    except Exception as e:
+        log.append(f"The music could not be read ({e}).")
+    if not m:
+        m = _music.none(st["fps"])
+        log.append("No steady music was found: add your own track for the best result.")
+        say("music", 1.0, "No steady music found; cutting to a steady pulse")
+    else:
+        where = "your track" if music else f"the film's own score at {int(m['start'] // 60)}:{int(m['start'] % 60):02d}"
+        say("music", 1.0, f"Music from {where}, {m['bpm']:.0f} beats a minute")
+    _check_stop(stop)
+
+    # ---- choosing
+    taste = Taste.load()
+    say("choose", 0.1, "Weighing every line and shot")
+    cands = brain.candidates(st)
+    picks = brain.choose(cands, taste)
+    say("choose", 0.4, f"Weighed {len(cands['pieces'])} lines and {len(cands['shots'])} shots")
+    picks = _ai_picks(cands, title, picks, taste, log)
+    thumbs = cache / "moments"
+    thumbs.mkdir(parents=True, exist_ok=True)
+    moments = [("cold", p["start"]) for p in picks["cold"]] + [("big", s["start_s"] + s["seconds"] / 2) for s in picks["big"]]
+    moments += [("bite", p["start"]) for p in picks["bites"]] + [("rush", s["start_s"] + s["seconds"] / 2) for s in picks["rush"][:6]]
+    for i, (role, t) in enumerate(moments):
+        _check_stop(stop)
+        jpg = thumbs / f"m{i:02d}_{int(t * 100)}.jpg"
+        try:
+            if not jpg.is_file():
+                jpg.write_bytes(study.frame_at(film, int(t * st["fps"]), st["fps"], size=(320, 180)))
+            say("choose", 0.4 + 0.5 * (i + 1) / len(moments), {"cold": "Opening line", "big": "Big shot",
+                                                               "bite": "Line under the music",
+                                                               "rush": "Fast cut"}[role], str(jpg))
+        except Exception:
+            pass
+    plans = {k: brain.plan(k, picks, st, m, taste, title, credit if k == "trailer" else None) for k in cuts}
+    say("choose", 1.0, "Every moment chosen")
+
+    # ---- cutting
+    results, all_items = [], []
+    memory = {"version": 1, "film": film, "title": title, "made": time.strftime("%Y-%m-%d %H:%M"),
+              "music": {k: v for k, v in m.items() if k not in ("beats", "downbeats")},
+              "learn": _runner_ups(cands, picks, taste), "cuts": {}, "log": log}
+    src_size = (int(st["width"]), int(st["height"]))
+    for n, kind in enumerate(cuts):
+        plan = plans[kind]
+        label = plan["label"]
+        base = n / len(cuts)
+
+        def part(x, label=label, base=base):
+            say("cut", base + x / len(cuts), f"{label}: cutting the picture")
+        clips = cut.picture(plan, film, src_size, work / kind, progress=lambda x: part(0.6 * x), stop=stop)
+        say("cut", base + 0.65 / len(cuts), f"{label}: mixing the sound")
+        raw, sound_report = cut.mix(plan, film, m, bed_db=taste.knob("bed_db"), stop=stop)
+        wav = cut.master(raw, work / kind, stop=stop)
+        say("cut", base + 0.8 / len(cuts), f"{label}: putting it together")
+        video = cut.join(clips, wav, folder / f"{title} - {label}.mp4", plan["fps"], stop=stop)
+        poster = cut.poster(video, plan, folder / f"{title} - {label}.jpg")
+        xml = cut.editor_timeline(plan, film, st, m, clips, folder / f"{label} timeline")
+        say("cut", base + 1.0 / len(cuts), f"{label} made", str(poster))
+        results.append({"kind": kind, "label": label, "video": str(video), "poster": str(poster),
+                        "seconds": round(plan["total"] / plan["fps"], 2), "width": plan["size"][0],
+                        "height": plan["size"][1], "timeline": str(xml)})
+        memory["cuts"][kind] = {"plan": plan, "sound": sound_report, "timeline": str(xml.parent / "timeline.json")}
+
+    # ---- checking
+    for n, kind in enumerate(cuts):
+        _check_stop(stop)
+        plan = plans[kind]
+        say("check", n / len(cuts), f"Checking the {plan['label'].lower()} frame by frame")
+        items = checks.plan_checks(plan, st) + checks.video_checks(plan, st, Path(results[n]["video"]))
+        for it in items:
+            it["name"] = f"{plan['label']}: {it['name']}"
+        all_items += items
+        memory["cuts"][kind]["checks"] = items
+    say("check", 1.0, "All checks done")
+    passed = all(i["ok"] for i in all_items)
+    report = {"title": title, "film": film, "seconds_taken": round(time.time() - t_start, 1),
+              "engine": engine_name(), "music": memory["music"], "notes": log,
+              "cuts": [{**r, "events": brain.summary(plans[r["kind"]])} for r in results],
+              "checks": all_items, "passed": passed}
+    report_path = folder / "report.json"
+    report_path.write_text(json.dumps(report, indent=1), encoding="utf-8")
+    (folder / MEMORY).write_text(json.dumps(memory, indent=1, default=float), encoding="utf-8")
+    if not keep_work:
+        shutil.rmtree(work, ignore_errors=True)
+    return {"folder": str(folder), "title": title, "cuts": results,
+            "checks": {"passed": passed, "items": all_items}, "report": str(report_path)}
+
+
+# ------------------------------------------------------------------ learning
+def _load_memory(folder: str) -> dict:
+    p = Path(folder) / MEMORY
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def feedback(folder: str, kind: str, liked: bool, note: str | None = None) -> None:
+    """The user's Good / Not quite on one cut, with the reasons they ticked."""
+    mem = _load_memory(folder)
+    taste = Taste.load()
+    learn = mem.get("learn", {})
+    reasons = (note or "").lower()
+    src = f"feedback:{kind}"
+    if liked:
+        for role, d in learn.items():
+            taste.learn(role, d.get("used", []), d.get("rest", [])[:4], source=src, strength=0.4)
+    else:
+        if "too slow" in reasons:
+            taste.nudge("pace", 0.1, src)
+            taste.nudge("rush", 0.1, src)
+        if "too fast" in reasons:
+            taste.nudge("pace", -0.1, src)
+            taste.nudge("rush", -0.1, src)
+        if "wrong lines" in reasons:
+            for role in ("cold", "bite", "shout", "button"):
+                d = learn.get(role, {})
+                taste.learn(role, d.get("rest", [])[:3], d.get("used", []), source=src, strength=0.6)
+        if "wrong moments" in reasons or "too dark" in reasons:
+            for role in ("big", "rush"):
+                d = learn.get(role, {})
+                rest = d.get("rest", [])
+                if "too dark" in reasons:
+                    rest = sorted(rest, key=lambda f: f.get("lit", 0), reverse=True)
+                taste.learn(role, rest[:3], d.get("used", []), source=src, strength=0.6)
+        if "gives too much away" in reasons:
+            taste.nudge("latest", -0.05, src)
+        if "music" in reasons:
+            film = mem.get("film")
+            if film and Path(film).is_file():
+                prefs_path = home() / "films" / _key(film) / "prefs.json"
+                prefs = json.loads(prefs_path.read_text(encoding="utf-8")) if prefs_path.is_file() else {}
+                prefs["music_skip"] = int(prefs.get("music_skip", 0)) + 1
+                prefs_path.parent.mkdir(parents=True, exist_ok=True)
+                prefs_path.write_text(json.dumps(prefs), encoding="utf-8")
+    taste.save()
+    fb = Path(folder) / "feedback.json"
+    got = json.loads(fb.read_text(encoding="utf-8")) if fb.is_file() else []
+    got.append({"t": time.strftime("%Y-%m-%d %H:%M"), "cut": kind, "liked": bool(liked), "note": note})
+    fb.write_text(json.dumps(got, indent=1), encoding="utf-8")
+
+
+def learn_from_timeline(folder: str, edited_timeline_path: str) -> str:
+    """An editor's polished timeline (Final Cut XML from Premiere/Resolve, or an EDL): learn what they kept,
+    cut, moved and added. Returns one plain sentence for the window."""
+    mem = _load_memory(folder)
+    path = Path(edited_timeline_path)
+    edited = _tl.read_edl(path) if path.suffix.lower() == ".edl" else _tl.read_fcp7_xml(path)
+    best = None
+    for kind, c in mem.get("cuts", {}).items():
+        try:
+            orig = json.loads(Path(c["timeline"]).read_text(encoding="utf-8"))
+        except (OSError, ValueError, KeyError):
+            continue
+        changes = _tl.compare(orig, edited)
+        kept = sum(1 for x in changes if x.get("change") in ("kept", "trimmed", "moved"))
+        if best is None or kept > best[0]:
+            best = (kept, kind, orig, changes)
+    if best is None or best[0] == 0:
+        return "That timeline doesn't match any of this film's cuts, so nothing was learned from it."
+    _, kind, orig, changes = best
+    plan = mem["cuts"][kind]["plan"]
+    film_events = [e for e in plan["events"] if e["type"] in ("film", "card")]
+    taste = Taste.load()
+    study_cache = home() / "films" / _key(mem["film"]) if Path(mem["film"]).is_file() else None
+    st = study.study(mem["film"], study_cache) if study_cache else None
+    cands = brain.candidates(st) if st else None
+    feats_of = {}
+    if cands:
+        feats_of.update({p["id"]: (p["feats"], r) for p in cands["pieces"] for r in ("x",)})
+        feats_of.update({f"s{s['index']}": (s["feats"], "shot") for s in cands["shots"]})
+    role_of = {"cold": "cold", "bite": "bite", "shout": "shout", "button": "button", "big": "big", "rush": "rush"}
+    good: dict[str, list] = {}
+    bad: dict[str, list] = {}
+    kept = cutn = added = 0
+    pre_shift = []
+    for ch in changes:
+        if ch.get("change") == "added":
+            added += 1
+            continue
+        i = ch.get("event")
+        if i is None or i >= len(film_events):
+            continue
+        e = film_events[i]
+        if e["type"] != "film":
+            continue
+        role = role_of.get(e.get("role"))
+        f = feats_of.get(e.get("pick"), (None,))[0]
+        if not role or f is None:
+            continue
+        if ch["change"] == "removed":
+            bad.setdefault(role, []).append(f)
+            cutn += 1
+        else:
+            good.setdefault(role, []).append(f)
+            kept += 1
+            if e.get("sound") and ch.get("src_shift"):
+                pre_shift.append(-ch["src_shift"] / plan["fps"])
+    for role in set(good) | set(bad):
+        rest = mem.get("learn", {}).get(role, {}).get("rest", [])[:3]
+        taste.learn(role, good.get(role, []) or rest, bad.get(role, []) or rest, source="editor", strength=1.0)
+    if pre_shift:
+        taste.nudge("pre", max(-0.2, min(0.2, sum(pre_shift) / len(pre_shift))), "editor")
+    taste.save()
+    parts = [f"kept {kept}", f"cut {cutn}"] + ([f"added {added}"] if added else [])
+    return (f"Learned from the editor's {plan['label'].lower()}: {', '.join(parts)} of its pieces. "
+            "The next film will lean towards what they kept.")
