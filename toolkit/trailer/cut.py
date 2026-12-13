@@ -361,10 +361,14 @@ def editor_timeline(plan: dict, film: str, st: dict, music: dict, clips: list[Pa
         src_file = str(Path(music["source"]).resolve())
         media = int(math.floor(float(music.get("duration", 0)) * fps))
         for m in plan["music"]:
-            s_in = int(round(m["src"] * fps))
+            s_in, rec_in, n = int(round(m["src"] * fps)), m["at"], m["frames"]
+            if s_in < 0:                       # never before the start of the file
+                rec_in, n, s_in = rec_in - s_in, n + s_in, 0
+            if n <= 0:
+                continue
             music_track.append({"name": "Music" if m["role"] == "bed" else "Music (title)", "kind": "film",
-                                "file": src_file, "src_in": s_in, "src_out": min(media, s_in + m["frames"]),
-                                "rec_in": m["at"], "media_frames": media, "gain_db": -4.0})
+                                "file": src_file, "src_in": s_in, "src_out": min(media, s_in + n),
+                                "rec_in": rec_in, "media_frames": media, "gain_db": -4.0})
     sound_tracks: list[list] = []         # J- and L-cuts can overlap by a few frames: spread over tracks
     for ev_ in sorted(film_sound, key=lambda x: x["rec_in"]):
         for trk in sound_tracks:

@@ -38,6 +38,7 @@ def _level(y: np.ndarray, sr: int, t0: float, t1: float) -> float:
 
 def _entry(y: np.ndarray, sr: int, t0: float, t1: float, rise_db: float = 6.0) -> float | None:
     """Where music comes in with a hit inside [t0, t1]: the biggest jump in loudness (20 ms blocks)."""
+    t0 = max(0.0, t0)
     a, b = max(0, int(t0 * sr)), min(len(y), int(t1 * sr))
     blk = int(0.02 * sr)
     if b - a < blk * 40:
@@ -62,8 +63,9 @@ def _entry(y: np.ndarray, sr: int, t0: float, t1: float, rise_db: float = 6.0) -
 
 
 def _grid(source: str, kind: str, tr: dict, start: float, end: float, duration: float) -> dict | None:
-    bts = [b for b in tr.get("beats", []) if b >= start - 0.05]
-    downs = [d for d in tr.get("downbeats", []) if d >= start - 0.05]
+    start = max(0.0, start)
+    bts = [b for b in tr.get("beats", []) if b >= max(0.0, start - 0.05)]
+    downs = [d for d in tr.get("downbeats", []) if d >= max(0.0, start - 0.05)]
     if len(bts) < 8 or not downs:
         return None
     k0 = min(range(len(bts)), key=lambda i: abs(bts[i] - downs[0]))
@@ -136,7 +138,7 @@ def from_film(film: str | Path, st: dict, y: np.ndarray | None = None, skip: int
             steps += 1
         hit = _entry(y, SR, a - 4.0, a + 0.5)        # a cue often starts with a hit just before the steady part
         if hit is not None and hit < a and not speech(hit, a):
-            a = hit - 0.02
+            a = max(0.0, hit - 0.02)
         core = [float(x) for x in s["beats"]]
         if len(core) < 8:
             continue
