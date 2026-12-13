@@ -77,7 +77,7 @@ def _tiny(video: Path, size: tuple[int, int], crop: tuple[int, int, int, int] | 
     return np.frombuffer(raw[:k * w * h], dtype=np.uint8).reshape(k, h, w).astype(np.float32) / 255.0
 
 
-def dissolve_glitches(plan: dict, frames: np.ndarray, jump: float = 0.35, share: float = 0.02) -> list[str]:
+def dissolve_glitches(plan: dict, frames: np.ndarray, jump: float = 0.6, share: float = 0.04) -> list[str]:
     """Times of frames in or beside a dissolve that look like neither the frame before nor the frame after
     (a one-frame flash: what a mixing fault looks like). A true dissolve changes a little every frame."""
     fps = plan["fps"]

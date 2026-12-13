@@ -789,6 +789,15 @@ def smooth(ev: list[dict], st: dict, fps: float, flow: float = 1.0) -> None:
         if h > 0:
             a["x_out"] = h
             b["x_in"] = h
+        else:
+            # the film cuts away right at the edge, so nothing can be borrowed: dip through black instead
+            # (each side fades inside its own frames), which still flows where a straight cut would jolt
+            k = max(1, dissolve(a, b, fps, flow) // 2) if flow > 0 else 0
+            a_room = a["frames"] - a.get("x_in", 0) - a.get("fade_in", 0) - keep_clear
+            b_room = (b["frames"] - keep_clear) // 2
+            if k and a_room > 0 and b_room > 0:
+                a["fade_out"] = min(k, a_room)
+                b["fade_in"] = min(k, b_room)
 
 
 def _cut_in(cuts: list[int], a: int, b: int) -> bool:

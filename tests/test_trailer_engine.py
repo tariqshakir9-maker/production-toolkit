@@ -228,6 +228,8 @@ def test_cuts_flow_with_dissolves(made):
         assert mixes, kind                                    # shots melt into each other, not hard switches
         for a, b in zip(ev, ev[1:]):
             assert a.get("x_out", 0) == b.get("x_in", 0)
+            if not (a["type"] == b["type"] == "black"):        # no hard switch anywhere: a dissolve or a dip
+                assert a.get("x_out") or a.get("fade_out") or b.get("fade_in"), (kind, a, b)
             assert a["frames"] - a.get("x_in", 0) - a.get("x_out", 0) >= 2   # every piece is seen on its own
         assert any(it["name"].endswith("Dissolves blend cleanly") and it["ok"] for it in cut["checks"]), kind
         xml = Path(cut["timeline"]).with_name(f"{cut['plan']['label']}.xml")
