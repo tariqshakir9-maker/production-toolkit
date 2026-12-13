@@ -11,8 +11,15 @@ def _own_lessons_and_engine(tmp_path, monkeypatch):
 
 
 
+try:
+    import faster_whisper.utils as _fw
+except Exception:   # an install without the listening tools: nothing to keep from downloading
+    _fw = None
+
+
 @pytest.fixture(autouse=True)
 def _no_model_download(monkeypatch):
     """Tests never download Cutline's 1.6 GB listening model: it counts as already on the computer, and
     its name goes straight to Whisper (which the tests replace)."""
-    monkeypatch.setattr("faster_whisper.utils.download_model", lambda name, *a, **kw: name)
+    if _fw is not None:
+        monkeypatch.setattr(_fw, "download_model", lambda name, *a, **kw: name)
