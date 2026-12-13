@@ -431,12 +431,53 @@ def join(clips: list[Path], sound: Path, out: Path, fps: float, stop=None) -> Pa
     return out
 
 
-def poster(video: Path, plan: dict, out: Path) -> Path:
-    """A poster frame: the middle of the liveliest big shot (or the title card)."""
+def _poster_score(rgb) -> float:
+    """How well a frame works as a poster: lit, colourful, crisp (not caught mid-blur), not murky or blown out."""
+    import numpy as np
+    a = rgb.astype(np.float32) / 255.0
+    luma = a @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    m, contrast = float(luma.mean()), float(luma.std())
+    colour = float((a.max(axis=2) - a.min(axis=2)).mean())
+    crisp = float(np.abs(np.diff(luma, axis=0)).mean() + np.abs(np.diff(luma, axis=1)).mean())
+    score = min(contrast / 0.22, 1.0) + 0.8 * min(colour / 0.35, 1.0) + 0.8 * min(crisp / 0.06, 1.0)
+    score -= 2.0 * max(0.0, 0.2 - m) / 0.2 + max(0.0, m - 0.75) / 0.25
+    return score
+
+
+def _frame_at(video: Path, t: float, w: int = 160):
+    import numpy as np
+    try:
+        raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{t:.3f}", "-i", str(video), "-frames:v",
+                              "1", "-vf", f"scale={w}:-2", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                             capture_output=True, timeout=60, **_nw()).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not raw or len(raw) % (w * 3):
+        return None
+    return np.frombuffer(raw, dtype=np.uint8).reshape(-1, w, 3)
+
+
+def poster(video: Path, plan: dict, out: Path, avoid: set | None = None) -> Path:
+    """A poster frame: the best-looking moment among the cut's big shots and spoken pieces (lit, colourful,
+    crisp), preferring one the other cuts' posters have not used (`avoid` holds their film frames and gains
+    this one); the title card if no shot will do."""
     fps = plan["fps"]
-    pick = next((e for e in plan["events"] if e["type"] == "film" and e["role"] == "big"), None)
-    pick = pick or next((e for e in plan["events"] if e["type"] == "card" and e["kind"] == "title"), None)
+    shots = [e for e in plan["events"] if e["type"] == "film" and e.get("role") in ("big", "cold", "bite", "button")]
+    best, best_score = None, -1e9
+    for e in shots[:14]:
+        mid = e["frames"] // 2
+        rgb = _frame_at(video, (e["rec"] + mid) / fps)
+        if rgb is None:
+            continue
+        score = _poster_score(rgb) + (0.25 if e.get("role") == "big" else 0.0)
+        if avoid and any(abs(int(e["src"]) + mid - a) < 2 * fps for a in avoid):
+            score -= 0.6
+        if score > best_score:
+            best, best_score = e, score
+    pick = best or next((e for e in plan["events"] if e["type"] == "card" and e["kind"] == "title"), None)
     t = (pick["rec"] + pick["frames"] // 2) / fps if pick else 1.0
+    if best is not None and avoid is not None:
+        avoid.add(int(best["src"]) + best["frames"] // 2)
     W, H = plan["size"]
     scale = "scale=640:-2" if W >= H else "scale=-2:640"
     _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{t:.3f}", "-i", str(video), "-frames:v", "1",

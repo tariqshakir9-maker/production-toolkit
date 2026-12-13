@@ -222,6 +222,7 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
     src_size = (int(st["width"]), int(st["height"]))
     avoid: set = set()
     listened: dict = {}
+    posters: set = set()      # film frames the cuts' posters show, so each cut gets its own
     for n, kind in enumerate(cuts):
         label = brain.FORMATS[kind]["label"]
         base = n / len(cuts)
@@ -251,7 +252,7 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
             plans = {k: (brain.plan(k, picks, st, m, taste, title, credit if k == "trailer" else None)
                          if k not in listened else plans[k]) for k in cuts}
         listened[kind] = items
-        poster = cut.poster(video, plan, folder / f"{title} - {label}.jpg")
+        poster = cut.poster(video, plan, folder / f"{title} - {label}.jpg", posters)
         xml = cut.editor_timeline(plan, film, st, m, clips, folder / f"{label} timeline")
         say("cut", base + 1.0 / len(cuts), f"{label} made", str(poster))
         results.append({"kind": kind, "label": label, "video": str(video), "poster": str(poster),
