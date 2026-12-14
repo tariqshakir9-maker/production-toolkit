@@ -167,6 +167,48 @@ def _runner_ups(cands: dict, picks: dict, taste: Taste) -> dict:
     return mem
 
 
+def _readme(folder: Path, title: str, results: list, items: list) -> Path:
+    """'READ ME.txt': what each file in the folder is for, in plain words."""
+    rows = []
+    for r in results:
+        label = r["label"]
+        size = f"{r['width']} x {r['height']}"
+        noun = {"phone": "phone cut"}.get(r["kind"], label.lower())
+        if rows:
+            rows.append(("", ""))
+        rows.append((Path(r["video"]).name, f"the {noun}, {r['seconds']:.1f} s, {size}, ready to post"))
+        if r.get("captioned"):
+            rows.append((Path(r["captioned"]).name, "the same with its lines on the picture, for people watching "
+                                                    "with the sound off"))
+        if r.get("feed"):
+            rows.append((Path(r["feed"]).name, "the same as a 4:5 post (1080 x 1350) for Instagram and Facebook "
+                                               "feeds"))
+        if r.get("subtitles"):
+            rows.append((Path(r["subtitles"]).name, "its lines as a subtitle file (SRT) for YouTube and the "
+                                                    "platforms"))
+        if r.get("master"):
+            rows.append((Path(r["master"]).name, "delivery master: Apple ProRes 422 HQ, 24-bit stereo sound"))
+        if r.get("textless"):
+            rows.append((Path(r["textless"]).name, "the master with the title cards left out (textless), so the "
+                                                   "cards can be set in another language"))
+        rows.append((Path(r["poster"]).name, "a poster frame"))
+        rows.append((Path(r["timeline"]).parent.name + "/", "the cut for Premiere Pro or DaVinci Resolve (its own "
+                                                            "READ ME says how)"))
+    bad = [i for i in items if not i.get("ok")]
+    checked = (f"Cutline checked the cuts {len(items)} ways before you saw them, and every check passed."
+               if not bad else f"Cutline checked the cuts {len(items)} ways; {len(bad)} need a look (see report.json "
+               "or the checks in the app).")
+    width = max(len(a) for a, _ in rows) + 3
+    text = (f"{title}: trailers made by Cutline on {time.strftime('%Y-%m-%d at %H:%M')}\n\n"
+            + "\n".join(f"{a.ljust(width)}{b}".rstrip() for a, b in rows)
+            + f"\n\n{'report.json'.ljust(width)}what was checked and what Cutline chose"
+            + f"\n{MEMORY.ljust(width)}what Cutline remembers about this run (it reads it when you teach it)\n\n"
+            + checked + "\nThe sound is mixed to -15 LUFS with peaks under -1 dB, the level streaming sites play at.\n")
+    out = folder / "READ ME.txt"
+    out.write_text(text, encoding="utf-8")
+    return out
+
+
 MASTERED = ("trailer", "teaser")     # the cuts distributors take as files; the phone cut goes straight online
 
 
@@ -386,6 +428,10 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
               "checks": all_items, "passed": passed}
     report_path = folder / "report.json"
     report_path.write_text(json.dumps(report, indent=1), encoding="utf-8")
+    try:
+        _readme(folder, title, results, all_items)
+    except OSError:
+        pass
     (folder / MEMORY).write_text(json.dumps(memory, indent=1, default=float), encoding="utf-8")
     if not keep_work:
         shutil.rmtree(work, ignore_errors=True)

@@ -260,6 +260,10 @@ def test_run_makes_every_cut(made):
     out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
                           "-of", "csv=p=0", phone["feed"]], capture_output=True, text=True)
     assert out.stdout.strip() == "1080,1350"                       # and a 4:5 post for the feeds
+    readme = (Path(r["folder"]) / "READ ME.txt").read_text(encoding="utf-8")   # and a note on every file
+    for c in r["cuts"]:
+        assert Path(c["video"]).name in readme and Path(c["poster"]).name in readme
+    assert Path(phone["feed"]).name in readme and "checked the cuts" in readme
     for c in r["cuts"]:                        # every cut with words in it comes with its subtitle file
         if c.get("subtitles"):
             assert Path(c["subtitles"]).read_text(encoding="utf-8").startswith("1\n")
