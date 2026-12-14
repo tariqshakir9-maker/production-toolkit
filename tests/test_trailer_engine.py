@@ -483,3 +483,14 @@ def test_a_failed_write_leaves_no_part_file(tmp_path):
         cut._finished(out, ".mov", fail)
     assert list(tmp_path.iterdir()) == []
     assert cut._finished(out, ".mov", lambda tmp: tmp.write_bytes(b"whole")) == out and out.read_bytes() == b"whole"
+
+
+def test_masters_are_skipped_when_the_disk_is_nearly_full(tmp_path, monkeypatch):
+    """A ProRes master runs to gigabytes: with too little free space none is started, and the reason is given."""
+    plan = {"size": (1920, 1080), "fps": 24.0, "total": 1440, "events": [{"type": "card"}, {"type": "film"}]}
+    monkeypatch.setattr(make.shutil, "disk_usage", lambda p: type("U", (), {"free": 2 * 2 ** 30})())
+    monkeypatch.setattr(make.cut, "master_mov", lambda *a, **k: pytest.fail("a master was started"))
+    with pytest.raises(RuntimeError, match="free disk space"):
+        make._masters(plan, [], None, "film.mp4", (1920, 1080), tmp_path, tmp_path, "Film", "Trailer", None,
+                      lambda x: None)
+    assert list(tmp_path.iterdir()) == []

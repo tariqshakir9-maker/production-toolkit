@@ -226,7 +226,8 @@ def _readme(folder: Path, title: str, results: list, items: list) -> Path:
     return out
 
 
-MASTERED = ("trailer", "teaser")     # the cuts distributors take as files; the phone cut goes straight online
+MASTERED = ("trailer", "teaser")
+MASTER_BYTES_PER_SECOND = 20e6    # ProRes 422 HQ at 1080p24 with 24-bit sound measured about 17.5 MB a second     # the cuts distributors take as files; the phone cut goes straight online
 
 
 def _masters(plan: dict, pieces: list, wav, film: str, src_size, work: Path, folder: Path, title: str, label: str,
@@ -235,6 +236,13 @@ def _masters(plan: dict, pieces: list, wav, film: str, src_size, work: Path, fol
     checked to be the cut's exact length in frames."""
     out = {}
     made: list[Path] = []
+    W, H = plan["size"]
+    count = 2 if any(e.get("type") == "card" for e in plan["events"]) else 1
+    need = count * plan["total"] / plan["fps"] * MASTER_BYTES_PER_SECOND * (W * H) / (1920 * 1080) + 2 ** 30
+    free = shutil.disk_usage(folder).free
+    if free < need:                       # never fill the disk: say so, and the cut stands without them
+        raise RuntimeError(f"they need about {need / 2 ** 30:.1f} GB of free disk space and "
+                           f"{free / 2 ** 30:.1f} GB is free")
     part(0.0)
     try:
         mov = cut.master_mov(pieces, wav, folder / f"{title} - {label} (ProRes 422 HQ).mov", plan["fps"], stop)
