@@ -451,10 +451,11 @@ def test_read_edl_from_another_program(tmp_path):
         "* FROM CLIP NAME: Unknown.mov\n", encoding="utf-8")
     back = read_edl(edl, fps=24, files=[FILM, f"{CARDS}/card_a.mp4"])
     assert [e["file"] for e in back["video"]] == [FILM, f"{CARDS}/card_a.mp4", "Unknown.mov"]
-    assert [(e["src_in"], e["src_out"], e["rec_in"]) for e in back["video"]] == [(540, 587, 14), (1680, 1728, 61), (960, 984, 109)]
+    # the 12-frame dissolve is read with the cut in its middle: 6 frames later, the clip before playing on
+    assert [(e["src_in"], e["src_out"], e["rec_in"]) for e in back["video"]] == [(540, 593, 14), (1686, 1728, 67), (960, 984, 109)]
     assert back["duration"] == 133
     notes = " ".join(back["notes"])
-    assert "dissolve" in notes and "speed change" in notes and "1 sound-only event was not read" in notes
+    assert "speed change" in notes and "1 sound-only event was not read" in notes
 
 
 # ---------------------------------------------------------------------------------------------------- OTIO
@@ -1596,3 +1597,38 @@ def test_opentimelineio_reads_the_dissolves(tmp_path):
         assert len(trans) == n, path
         assert all(round(t.in_offset.to_frames()) == 6 and round(t.out_offset.to_frames()) == 6 for t in trans)
         assert_otio_agrees(video, [e for e in tl["video"]])
+
+
+def test_dissolves_round_trip_through_the_edl(tmp_path):
+    """The EDL carries each cross dissolve the CMX3600 way (a zero-length line, then a D line) and reads it back
+    with the cut in the dissolve's middle, so the clips keep their cut points."""
+    tl = dissolve_timeline()
+    n = sum(1 for e in tl["video"] if e.get("x_out"))
+    out = write_edl(tl, tmp_path / "trailer.edl")
+    lines = out.read_bytes().decode("utf-8").split("\r\n")
+    d_lines = [l for l in lines if l[:3].isdigit() and l.split()[3] == "D"]
+    assert len(d_lines) == n and all(l.split()[4] == "012" for l in d_lines)
+    for i, line in enumerate(lines):
+        if line in d_lines:
+            before = lines[i - 1].split()
+            assert before[0] == line.split()[0] and before[3] == "C"         # same event, zero length
+            assert before[4] == before[5] and before[6] == before[7] == line.split()[7]
+            assert lines[i + 1].startswith("* FROM CLIP NAME: ") and lines[i + 2].startswith("* TO CLIP NAME: ")
+    back = read_edl(out, fps=24)
+    assert back["duration"] == 1673 and not any("dissolve" in note for note in back["notes"])
+    assert_same_events(back["video"], tl["video"], ("name", "src_in", "src_out", "rec_in"))
+    assert all(r["change"] == "kept" for r in compare(tl, back))
+    write_edl(tl, tmp_path / "a1.edl", "A1")                              # sound tracks stay straight cuts
+    assert not [l for l in (tmp_path / "a1.edl").read_text().splitlines() if l[:3].isdigit() and l.split()[3] != "C"]
+
+
+@needs_otio
+def test_opentimelineio_reads_the_edl_dissolves(tmp_path):
+    tl = dissolve_timeline()
+    n = sum(1 for e in tl["video"] if e.get("x_out"))
+    timeline = otio.adapters.read_from_file(str(write_edl(tl, tmp_path / "t.edl")), adapter_name="cmx_3600", rate=24)
+    track = timeline.tracks[0]
+    assert round(track.duration().to_frames()) == 1673
+    trans = [c for c in track if isinstance(c, otio.schema.Transition)]
+    assert len(trans) == n
+    assert all(round((t.in_offset + t.out_offset).to_frames()) == 12 for t in trans)

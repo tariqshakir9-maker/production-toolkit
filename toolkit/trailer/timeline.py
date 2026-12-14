@@ -1161,27 +1161,45 @@ def write_edl(tl: dict, path: str | Path, track: str = "V") -> Path:
     lines = [f"TITLE: {title[:70]}", f"FCM: {'DROP FRAME' if drop else 'NON-DROP FRAME'}", ""]
     count = 0
 
-    def event_line(reel: str, src_in: int, src_out: int, rec_in: int, rec_out: int) -> None:
+    def event_line(reel: str, src_in: int, src_out: int, rec_in: int, rec_out: int, how: str = "C",
+                   frames: int = 0, again: bool = False) -> None:
         nonlocal count
-        count += 1
-        lines.append(f"{count:03d}  {reel:<8} {channel:<5} {'C':<4} {'':>3} "
+        count += 0 if again else 1
+        lines.append(f"{count:03d}  {reel:<8} {channel:<5} {how:<4} {f'{frames:03d}' if frames else '':>3} "
                      f"{tc(src_in)} {tc(src_out)} {tc(rec_in)} {tc(rec_out)}")
 
+    def clip_name(event: dict) -> str:
+        return _one_line(_slashes(event["file"]).rsplit("/", 1)[-1])
+
+    ordered = sorted(events, key=lambda e: int(e["rec_in"]))
+    # A cross dissolve (picture only) is written the CMX3600 way: it starts where the clip before stops, as a
+    # zero-length line for that clip and a "D" line for the next, with the same event number. Centred on the
+    # cut, it starts half its length early, and the clip before plays on through it from its spare frames.
+    half = [_dissolve_after(ordered, i) if channel == "V" else 0 for i in range(len(ordered))]
     position = 0
-    for event in sorted(events, key=lambda e: int(e["rec_in"])):
-        rec_in, rec_out = int(event["rec_in"]), _rec_out(event)
-        if rec_in > position:
-            event_line("BL", 0, rec_in - position, position, rec_in)
-        source = int(event.get("media_tc_start", 0) or 0) + int(event["src_in"])
-        event_line("AX", source, source + _length(event), rec_in, rec_out)
-        lines.append(f"* FROM CLIP NAME: {_one_line(_slashes(event['file']).rsplit('/', 1)[-1])}")
+    for i, event in enumerate(ordered):
+        early = half[i - 1] if i else 0
+        rec_in, rec_out = int(event["rec_in"]) - early, _rec_out(event) - half[i]
+        source = int(event.get("media_tc_start", 0) or 0) + int(event["src_in"]) - early
+        if early:
+            before = ordered[i - 1]
+            out = int(before.get("media_tc_start", 0) or 0) + int(before["src_out"]) - early
+            event_line("AX", out, out, rec_in, rec_in)
+            event_line("AX", source, source + (rec_out - rec_in), rec_in, rec_out, "D", 2 * early, again=True)
+            lines.append(f"* FROM CLIP NAME: {clip_name(before)}")
+            lines.append(f"* TO CLIP NAME: {clip_name(event)}")
+        else:
+            if rec_in > position:
+                event_line("BL", 0, rec_in - position, position, rec_in)
+            event_line("AX", source, source + (rec_out - rec_in), rec_in, rec_out)
+            lines.append(f"* FROM CLIP NAME: {clip_name(event)}")
         lines.append(f"* SOURCE FILE: {_one_line(event['file'])}")
         lines.append(f"* COMMENT: {_one_line(event['name'])}")
         if channel == "AA":
             gain = float(event.get("gain_db", 0.0) or 0.0)
             lines.append(f"* SOUND: gain {gain:+.2f} dB, fade in {int(event.get('fade_in', 0) or 0)} frames, "
                          f"fade out {int(event.get('fade_out', 0) or 0)} frames")
-        position = max(position, rec_out)
+        position = max(position, rec_out + half[i])
     duration = int(tl["duration"])
     if position < duration:
         event_line("BL", 0, duration - position, position, duration)
@@ -1227,7 +1245,7 @@ def read_edl(path: str | Path, fps: int = 24, ntsc: bool = False, start: str | N
                 continue
             current = {"number": int(fields[0]), "reel": fields[1], "channel": fields[2].upper(),
                        "transition": fields[3].upper(), "tcs": codes[-4:], "source_drop": source_drop,
-                       "comments": {}}
+                       "comments": {}, "frames": int(fields[4]) if len(fields) > 8 and fields[4].isdigit() else 0}
             rows.append(current)
         elif current is not None:
             comment = line.lstrip("*").strip()
@@ -1264,14 +1282,17 @@ def read_edl(path: str | Path, fps: int = 24, ntsc: bool = False, start: str | N
         if not (row["channel"] == "B" or "V" in row["channel"].split("/")):
             audio_only += 1
             continue
-        if row["transition"] != "C":
+        dissolve = 0
+        if row["transition"] == "D" and row["frames"] > 0:
+            dissolve = row["frames"]
+        elif row["transition"] != "C":
             kind = "a dissolve" if row["transition"].startswith("D") else "a wipe or key"
             notes.append(f"event {row['number']} comes in with {kind} ({row['transition']}); read as a cut")
         comments = row["comments"]
         if "M2" in comments:
             notes.append(f"event {row['number']} has a speed change (M2 {comments['M2']}); "
                          "read at its record length")
-        clip_name = comments.get("FROM CLIP NAME", "")
+        clip_name = comments.get("TO CLIP NAME") or comments.get("FROM CLIP NAME", "")
         file = comments.get("SOURCE FILE") or comments.get("FROM CLIP") or comments.get("FROM FILE")
         if file:
             file = _url_to_path(file) if file[:5].lower() == "file:" else _slashes(file)
@@ -1281,7 +1302,7 @@ def read_edl(path: str | Path, fps: int = 24, ntsc: bool = False, start: str | N
             file = clip_name or row["reel"]
         length = rec_out - rec_in
         video.append({"name": comments.get("COMMENT") or clip_name or row["reel"], "kind": "film", "file": file,
-                      "src_in": src_in, "src_out": src_in + length, "rec_in": rec_in})
+                      "src_in": src_in, "src_out": src_in + length, "rec_in": rec_in, "_dissolve": dissolve})
     if audio_only:
         notes.append(f"{audio_only} sound-only event{'s were' if audio_only != 1 else ' was'} not read "
                      "(video events only)")
@@ -1289,6 +1310,13 @@ def read_edl(path: str | Path, fps: int = 24, ntsc: bool = False, start: str | N
     # a dissolve's first line is a zero-length tail of the clip before: drop exact repeats of a position
     tidy: list[dict] = []
     for event in video:
+        h = event.pop("_dissolve", 0) // 2
+        if h and tidy and _rec_out(tidy[-1]) == event["rec_in"] and _length(event) > h:
+            # a dissolve between two clips: the cut sits in its middle (where write_edl's dissolves are centred)
+            tidy[-1] = dict(tidy[-1], src_out=tidy[-1]["src_out"] + h)
+            event = dict(event, src_in=event["src_in"] + h, rec_in=event["rec_in"] + h)
+        elif h:
+            notes.append(f"{event['name']} comes in with a dissolve from black or a gap; read as a cut")
         if tidy and event["rec_in"] < _rec_out(tidy[-1]):
             if event["rec_in"] == tidy[-1]["rec_in"]:
                 tidy[-1] = event
