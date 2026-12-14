@@ -42,11 +42,16 @@ class SoundEvent:
 
 
 def load_audio(video: str | Path) -> np.ndarray:
-    """Decode the first audio track to 16 kHz mono float32 with ffmpeg."""
+    """Decode the first audio track to 16 kHz mono float32 with ffmpeg.
+
+    Sample 0 is the start of the file as a player shows it. A sound track that starts later than
+    the picture (common after an edit or a re-wrap) is padded with silence, and holes in a broken
+    recording are filled, so every time measured on the sound is a time on the film's own clock.
+    Without this, subtitles came out early by however late the sound track started."""
     if not Path(video).is_file():
         raise FileNotFoundError(f"cannot find {video}")
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", str(SAMPLE_RATE),
-           "-f", "f32le", "-"]
+           "-af", "aresample=async=1:first_pts=0", "-f", "f32le", "-"]
     out = subprocess.run(cmd, capture_output=True)
     if out.returncode != 0 or not out.stdout:
         msg = [x for x in out.stderr.decode(errors="replace").splitlines() if x.strip()]
@@ -78,6 +83,47 @@ def has_video(video: str | Path) -> bool:
     out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_type",
                           "-of", "csv=p=0", str(video)], capture_output=True, text=True)
     return "video" in out.stdout
+
+
+STANDARD_RATES = (23.976, 24.0, 25.0, 29.97, 30.0, 48.0, 50.0, 59.94, 60.0)
+
+
+def picture_clock(video: str | Path) -> dict:
+    """When each picture frame is really shown, on the same clock as `load_audio`.
+
+    Returns {"start": seconds before the first frame, "times": [a time for every frame] or None,
+    "variable": True when the frames are not evenly spaced, "fps": frames a second to time on}.
+    Phone and screen recordings have a variable frame rate, and some files show their first frame
+    late; counting frames at a fixed rate then puts every shot change in the wrong place. Reading
+    the frame times costs no decoding. Anything unreadable gives start 0 and no times (the old way)."""
+    out = {"start": 0.0, "times": None, "variable": False, "fps": None}
+    try:
+        import av
+
+        with av.open(str(video)) as c:
+            if not c.streams.video:
+                return out
+            v = c.streams.video[0]
+            zero = (c.start_time or 0) / 1_000_000
+            tb = float(v.time_base)
+            pts = sorted(p.pts for p in c.demux(v) if p.pts is not None)
+            rate = v.average_rate or v.base_rate or v.guessed_rate
+    except Exception:
+        return out
+    if len(pts) < 2:
+        return out
+    times = [round(p * tb - zero, 4) for p in pts]
+    out["start"] = max(0.0, times[0])
+    gaps = np.diff(times)
+    typical = float(np.median(gaps))
+    # even spacing: almost every gap is the usual one (a few doubled frames do not make a file variable)
+    uneven = float(np.mean(np.abs(gaps - typical) > typical * 0.2))
+    out["variable"] = uneven > 0.02
+    out["times"] = times
+    measured = (len(times) - 1) / (times[-1] - times[0]) if times[-1] > times[0] else float(rate or 24)
+    if out["variable"]:
+        out["fps"] = min(STANDARD_RATES, key=lambda r: abs(r - measured))
+    return out
 
 
 def video_fps(video: str | Path) -> float:
@@ -160,14 +206,28 @@ def transcribe(audio: np.ndarray, language: str | None = None, model: str | None
     return words, info.language, dropped
 
 
-def detect_shots(video: str | Path) -> list[float]:
-    """Times (seconds) of shot changes in the picture ([] for an audio-only file)."""
+def detect_shots(video: str | Path, clock: dict | None = None) -> list[float]:
+    """Times (seconds) of shot changes in the picture ([] for an audio-only file).
+
+    `clock` (from `picture_clock`) puts the detector's times on the file's own clock, which matters
+    when the picture starts late or its frame rate varies."""
     if not has_video(video):
         return []
     from scenedetect import AdaptiveDetector, detect
 
     scenes = detect(str(video), AdaptiveDetector(), show_progress=False)
-    return [round(s[0].seconds if hasattr(s[0], "seconds") else s[0].get_seconds(), 3) for s in scenes[1:]]
+    clock = clock if clock is not None else picture_clock(video)
+    times, start = clock.get("times"), clock.get("start", 0.0)
+    out = []
+    for s in scenes[1:]:
+        t = s[0]
+        if hasattr(t, "pts"):      # PySceneDetect 0.7+: the frame's real time, counted from the first frame
+            out.append(round(t.seconds + start, 3))
+        elif times and 0 <= t.get_frames() < len(times):   # older: a frame count, so look its time up
+            out.append(round(times[t.get_frames()], 3))
+        else:
+            out.append(round(t.get_seconds() + start, 3))
+    return out
 
 
 # --------------------------------------------------------------- sound events

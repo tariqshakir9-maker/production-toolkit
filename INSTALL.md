@@ -50,7 +50,10 @@ laptop, plus a few minutes more for SDH. Keep the window open until it says **Do
 
 ## What you get
 A folder named after the video with:
-- the subtitles for each language as `.srt`, `.vtt` and `.ttml` (TTML is what streamers ingest);
+- the subtitles for each language as `.srt`, `.vtt`, `.ttml` (what streamers ingest), `.itt` (Apple) and,
+  for Western European languages, `.scc` (US broadcast captions);
+- with SDH ticked on an English film, a `Filmhub-ready` folder: the English SDH file in the style Filmhub
+  asks for, with a check sheet against Filmhub's own caption rules;
 - **READ ME FIRST.txt**, saying whether every file passed the checks;
 - **QC report** files, one per language;
 - **Review notes** (with a key): every change Claude made, with guesses marked *listen*.

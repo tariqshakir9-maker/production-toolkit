@@ -6,12 +6,13 @@ work. Claude runs these tools and reviews the results, so nobody has to learn
 them by hand.
 
 **What goes in:** a video file (any format ffmpeg reads, e.g. `.mov`, `.mp4`, `.mxf`),
-or an existing subtitle file (`.srt`, `.vtt`, `.ass` and others) that needs checking,
+or an existing subtitle file (`.srt`, `.vtt`, `.scc`, `.ass` and others) that needs checking,
 fixing or translating.
 
-**What comes out:** subtitle files in SRT, WebVTT and TTML (IMSC 1.1, the format
-streamers ingest), a QC report for each language, a list of words to double-check,
-and translations that fit the same timing.
+**What comes out:** subtitle files in SRT, WebVTT, TTML (IMSC 1.1, the format
+streamers ingest), iTT (Apple) and SCC (US broadcast captions), a QC report for each
+language, a list of words to double-check, translations that fit the same timing, and
+a Filmhub-ready English SDH pack checked against Filmhub's own caption rules.
 
 **Windows and Mac app:** *Scriptline* does the whole job in a window. Subtitles tab:
 pick a video, tick languages, press Start. Scripts tab: pick a screenplay and get the
@@ -48,7 +49,9 @@ files, and an SDH draft.
    `[music playing]` in the gaps between dialogue, for review.
 7. **Translate.** Each subtitle gets a character budget so the translation fits
    the same timing; the result is checked again in the new language.
-8. **Deliver** SRT, WebVTT and TTML for every language.
+8. **Deliver** SRT, WebVTT, TTML, iTT and (for Western European languages) SCC for every
+   language. An English SDH file also comes in a `Filmhub-ready` folder: sounds in capitals,
+   no italics, an ellipsis where a sentence runs on, and a check sheet against Filmhub's rules.
 
 **Honest limits (tested on *Tears of Steel*, a real film with loud action):**
 - About 1 word in 15 to 20 was misheard, nearly all shouted over music and
@@ -93,7 +96,7 @@ least half a second.
   translation fits the timing, then builds the translated subtitle file and re-checks it.
 
 **You get:** `qc_report.md` / `qc_report.csv`, a `.fixed.srt` file, translated subtitle files,
-and SRT / WebVTT / TTML versions of each.
+and SRT / WebVTT / TTML / iTT / SCC versions of each.
 
 
 ## Other tools in this repository (not the main service)

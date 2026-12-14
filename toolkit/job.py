@@ -1,7 +1,8 @@
 """One complete subtitle job, as the Windows app runs it.
 
 video -> subtitles (+ SDH) -> Claude review (if an API key is set) -> QC/fix with
-shot changes -> translations -> QC/fix each -> SRT, WebVTT and TTML for each.
+shot changes -> translations -> QC/fix each -> SRT, WebVTT, TTML, iTT and SCC for each
+(+ a Filmhub-ready English SDH pack).
 """
 from __future__ import annotations
 
@@ -124,6 +125,13 @@ def run_job(video: str, out_root: str, source_lang: str | None = None, targets: 
         summary["problems"] += sdh_left
         finish(sdh_final, lang, ".sdh")
         log(f"SDH: {rs['cues']} sound cue(s) suggested; " + ("PASS" if not sdh_left else f"{sdh_left} to fix"))
+        if lang == "en":   # Filmhub wants an English SDH file with every title, in its own style
+            from .delivery import filmhub_pack
+            pack = filmhub_pack(sdh_final, out / "Filmhub-ready", name, fps)
+            summary["filmhub"] = {"folder": str(out / "Filmhub-ready"), "problems": len(pack["problems"]),
+                                  "files": {k: str(v) for k, v in pack["files"].items()}}
+            log("Filmhub-ready English SDH: " + ("follows Filmhub's caption rules" if not pack["problems"] else
+                                                 f"{len(pack['problems'])} thing(s) to fix, see 'Filmhub check'"))
 
     # --- translations
     for code in targets or []:
@@ -164,7 +172,8 @@ def _write_readme(out: Path, summary: dict, lang_name: str, unsure: int) -> None
         "SUBTITLES - READ ME FIRST", "",
         f"Video: {Path(summary['video']).name}",
         f"Languages delivered: {langs}",
-        "Each language comes as .srt, .vtt and .ttml (TTML/IMSC 1.1 is the format streamers ingest).", "",
+        "Each language comes as .srt, .vtt, .ttml (TTML/IMSC 1.1, what streamers ingest), .itt (Apple)",
+        "and, for Western European languages, .scc (US broadcast captions, 29.97 drop-frame).", "",
         ("All files pass the timed-text checks." if not summary["problems"] else
          f"{summary['problems']} line(s) still break a rule: see the QC report files."), "",
     ]
@@ -178,6 +187,9 @@ def _write_readme(out: Path, summary: dict, lang_name: str, unsure: int) -> None
         text += ["This is the MACHINE DRAFT: no review was done (no thinking engine was chosen).",
                  f"About 1 word in 15 to 20 may be misheard; {unsure} uncertain word(s) are listed in",
                  "'working files/draft/review.json'. Send the draft for review before delivery."]
+    if summary.get("filmhub"):
+        text += ["", "The 'Filmhub-ready' folder holds the English SDH file in the style Filmhub asks for",
+                 "(sounds in capitals, no italics); its 'Filmhub check' sheet says whether it follows their rules."]
     if summary.get("lessons_applied"):
         text += [f"{summary['lessons_applied']} line(s) were fixed with lessons the app learned from earlier "
                  "reviews (see 'Learned fixes')."]

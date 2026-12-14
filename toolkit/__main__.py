@@ -44,7 +44,7 @@ def _main(argv: list[str] | None = None) -> int:
     p.add_argument("-o", "--out")
 
     p = sub.add_parser("subs-from-video", help="Film or episode -> timed subtitles (Whisper), shot-change "
-                                                "timing, QC, SRT/WebVTT/TTML")
+                                                "timing, QC, SRT/WebVTT/TTML/iTT/SCC")
     p.add_argument("video")
     p.add_argument("-l", "--lang", help="Spoken language code; detected if left out")
     p.add_argument("-o", "--out", default="output/subs")
@@ -54,11 +54,19 @@ def _main(argv: list[str] | None = None) -> int:
     p.add_argument("--model", help="Whisper model (default large-v3-turbo)")
     p.add_argument("--transcript", help="Reuse a transcript.json (e.g. after correcting words)")
 
-    p = sub.add_parser("subs-formats", help="Write SRT, WebVTT and TTML/IMSC 1.1 copies of a subtitle file")
+    p = sub.add_parser("subs-formats", help="Write SRT, WebVTT, TTML/IMSC 1.1, iTT and SCC copies of a "
+                                             "subtitle file")
     p.add_argument("subtitles")
     p.add_argument("-l", "--lang", required=True)
     p.add_argument("--fps", type=float, default=24.0)
     p.add_argument("-o", "--out", help="Base path without extension (default: next to the file)")
+
+    p = sub.add_parser("subs-filmhub", help="English SDH file -> Filmhub-ready pack (their style and rules, "
+                                             "SRT/WebVTT/iTT/SCC, check sheet)")
+    p.add_argument("subtitles", help="The finished English SDH file")
+    p.add_argument("--fps", type=float, default=24.0)
+    p.add_argument("-o", "--out", help="Folder (default: 'Filmhub-ready' next to the file)")
+    p.add_argument("--name", help="Film name for the files (default: from the file name)")
 
     p = sub.add_parser("subs-export", help="Make a translation worksheet (JSON) with per-line character budgets")
     p.add_argument("subtitles")
@@ -161,6 +169,14 @@ def _main(argv: list[str] | None = None) -> int:
         src = Path(a.subtitles)
         base = Path(a.out) if a.out else src.with_name(src.stem.removesuffix(".fixed"))
         paths = autosub.export_all(subtitles.load_subs(str(src)), base, a.lang, a.fps)
+    elif a.cmd == "subs-filmhub":
+        from .delivery import filmhub_pack
+        src = Path(a.subtitles)
+        name = a.name or src.name.split(".")[0]
+        r = filmhub_pack(src, Path(a.out) if a.out else src.parent / "Filmhub-ready", name, a.fps)
+        print("Follows Filmhub's caption rules." if not r["problems"] else
+              f"{len(r['problems'])} thing(s) to fix (see 'Filmhub check.txt').")
+        paths = {**r["files"], "check": r["check"]}
     elif a.cmd == "subs-export":
         from . import subtitles
         paths = {"worksheet": subtitles.export_for_translation(a.subtitles, a.lang, a.out, a.kids, a.sdh)}

@@ -600,7 +600,7 @@ def main() -> None:
         f.columnconfigure(0, weight=1, uniform="c")
         f.columnconfigure(1, weight=1, uniform="c")
         pages[name] = f
-    TITLES = {"subtitles": ("Subtitles", "From the video to timed, checked subtitles in SRT, WebVTT and TTML."),
+    TITLES = {"subtitles": ("Subtitles", "From the video to timed, checked subtitles in every delivery format."),
               "scripts": ("Scripts", "Breakdown, stripboard, shooting schedule, Day Out of Days and coverage."),
               "settings": ("Settings", "Thinking engine, free AI, Claude key, results folder and what the app has learned.")}
 
@@ -1189,7 +1189,7 @@ def main() -> None:
                 p.append(("SDH version and sound cues", ["deaf and hard of hearing"]))
             if a.get("targets") and eng:
                 p.append(("Translate and check", ["translating into"]))
-            return p + [("Write SRT, WebVTT and TTML", ["done."])]
+            return p + [("Write the delivery files", ["done."])]
         if kind == "scripts":
             p = get_ai + [("Read the script", ["reading the script"])]
             if a.get("bd"):

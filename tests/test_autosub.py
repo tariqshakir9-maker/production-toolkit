@@ -119,7 +119,8 @@ def test_write_imsc(tmp_path):
 def test_export_all_names(tmp_path):
     subs = subs_of(ev(1_000, 3_000))
     files = autosub.export_all(subs, tmp_path / "film.en", "en", FPS)
-    assert sorted(p.name for p in files.values()) == ["film.en.srt", "film.en.ttml", "film.en.vtt"]
+    assert sorted(p.name for p in files.values()) == ["film.en.itt", "film.en.scc", "film.en.srt", "film.en.ttml",
+                                                       "film.en.vtt"]
 
 
 def test_short_fragment_joined():

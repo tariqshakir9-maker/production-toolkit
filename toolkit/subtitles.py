@@ -84,13 +84,16 @@ def load_subs(path: str) -> "pysubs2.SSAFile":
         raise FileNotFoundError(f"cannot find {path}")
     if not Path(path).read_bytes().strip():
         raise ValueError(f"{path} is empty")
+    if Path(path).suffix.lower() == ".scc" or Path(path).read_bytes()[:16].lstrip(b"\xef\xbb\xbf").startswith(b"Scenarist_SCC"):
+        from .delivery import read_scc
+        return read_scc(path)
     for enc in ("utf-8-sig", "cp1252"):
         try:
             return pysubs2.load(path, encoding=enc)
         except UnicodeDecodeError:
             continue
         except pysubs2.exceptions.FormatAutodetectionError:
-            raise ValueError(f"{path} is not a subtitle file this tool can read (SRT, VTT, ASS, TTML...)") from None
+            raise ValueError(f"{path} is not a subtitle file this tool can read (SRT, VTT, SCC, ASS, TTML...)") from None
     raise ValueError(f"{path}: unknown text encoding; save it as UTF-8")
 
 

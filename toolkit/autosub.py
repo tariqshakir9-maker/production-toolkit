@@ -2,7 +2,7 @@
 
 video -> words with times (Whisper) -> subtitle events cut to Netflix rules ->
 times snapped to shot changes -> automatic QC fixes -> optional SDH sound cues
--> reports and delivery files (SRT, WebVTT, TTML/IMSC 1.1).
+-> reports and delivery files (SRT, WebVTT, TTML/IMSC 1.1, iTT and SCC).
 
 The automatic transcript is a first draft. Names, slang, overlapping speech,
 accents and quiet lines are where speech recognition makes mistakes, so the
@@ -411,7 +411,11 @@ def write_imsc(subs: pysubs2.SSAFile, path: Path, lang: str, fps: float) -> Path
 
 
 def export_all(subs: pysubs2.SSAFile, base: Path, lang: str, fps: float) -> dict[str, Path]:
-    """SRT, WebVTT and TTML/IMSC 1.1 versions of the same subtitles."""
+    """SRT, WebVTT, TTML/IMSC 1.1, iTT (Apple) and SCC (US broadcast) versions of the same subtitles.
+    There is no SCC file for a language whose letters that format cannot hold (it is Western
+    European only), and none is left behind from an earlier run."""
+    from . import delivery
+
     base.parent.mkdir(parents=True, exist_ok=True)
     out = {}
     for ext in ("srt", "vtt"):
@@ -419,6 +423,12 @@ def export_all(subs: pysubs2.SSAFile, base: Path, lang: str, fps: float) -> dict
         subs.save(str(p), encoding="utf-8")
         out[ext] = p
     out["ttml"] = write_imsc(subs, base.parent / f"{base.name}.ttml", lang, fps)
+    out["itt"] = delivery.write_itt(subs, base.parent / f"{base.name}.itt", lang, fps)
+    scc = base.parent / f"{base.name}.scc"
+    try:
+        out["scc"] = delivery.write_scc(subs, scc)
+    except ValueError:
+        scc.unlink(missing_ok=True)
     return out
 
 
@@ -445,7 +455,8 @@ def make_subtitles(video: str, lang: str | None = None, out_dir: str = "output/s
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     name = Path(video).stem
-    fps = fps or media.video_fps(video)
+    clock = media.picture_clock(video)
+    fps = fps or clock["fps"] or media.video_fps(video)
     audio = media.load_audio(video)
     if words_json:  # reuse an earlier (possibly corrected) transcript
         data = json.loads(Path(words_json).read_text(encoding="utf-8"))
@@ -457,12 +468,17 @@ def make_subtitles(video: str, lang: str | None = None, out_dir: str = "output/s
             ensure_ascii=False, indent=1), encoding="utf-8")
     lang = lang or heard
     rules = st.rules_for(lang, kids, sdh)
-    shots = media.detect_shots(video)
+    shots = media.detect_shots(video, clock)
     media.save_json(shots, out / "shots.json")
 
     moved = repair_word_times(words)
     subs = build_events(segment(words, rules), rules, fps)
     log = [f"moved {moved} word(s) that Whisper timed far from their sentence"] if moved else []
+    if clock["variable"]:
+        log.append(f"this video's frame rate varies; shot changes use each frame's real time and "
+                   f"subtitles are timed on a {fps:g} frames-a-second grid")
+    if clock["start"] > 0.02:
+        log.append(f"the picture starts {clock['start']:.2f} s into the file; times follow the file's own clock")
     log += st.autofix(subs, lang, fps, kids, sdh)
     log += settle(subs, shots, fps, rules)
     cues: list[dict] = []
@@ -481,7 +497,8 @@ def make_subtitles(video: str, lang: str | None = None, out_dir: str = "output/s
                                                 indent=1), encoding="utf-8")
     reports = st.write_report(issues, str(files["srt"]), rules, out, log, issues, fps)
     return {"files": files, "reports": reports, "issues": issues, "events": len(subs), "words": len(words),
-            "unsure": len(review), "cues": len(cues), "shots": len(shots), "language": lang, "fps": fps}
+            "unsure": len(review), "cues": len(cues), "shots": len(shots), "language": lang, "fps": fps,
+            "variable_rate": clock["variable"], "picture_start": clock["start"]}
 
 
 def requalify(path: str, lang: str, video_shots: str | None, fps: float = 24.0, kids: bool = False,
