@@ -296,11 +296,22 @@ def _norm(text: str) -> list[str]:
     return re.sub(r"[^a-z0-9' ]", " ", text.lower().replace("’", "'")).split()
 
 
+def _heard_whole(want: list[str], got: list[str]) -> bool:
+    """The line came through: its first word near the start of what was heard, and three quarters of its
+    letters, in order. Letters rather than whole words, so a made-up name heard a letter off ("Pub" as "Pulp",
+    "of Rhodos" as "uprode us") still counts, while a line cut short or buried under the music does not."""
+    import difflib
+    if not want or not got:
+        return False
+    first = any(difflib.SequenceMatcher(None, want[0], w).ratio() >= 0.5 for w in got[:3])
+    a, b = "".join(want), "".join(got)
+    found = sum(m.size for m in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks())
+    return first and found >= 0.75 * len(a)
+
+
 def listen_checks(plan: dict, video: Path, language: str | None = None, transcribe=None) -> tuple[list[dict], set]:
     """Listen to the finished cut (Whisper, as a viewer would hear it) and compare every line with what was
     meant to be heard. Returns the check and the ids of pieces that did not come through in full."""
-    import difflib
-
     from .. import media
     fps = plan["fps"]
     spoken = [e for e in plan["events"] if e["type"] == "film" and e.get("sound") and e.get("line")]
@@ -317,10 +328,7 @@ def listen_checks(plan: dict, video: Path, language: str | None = None, transcri
         t1 = t0 + (e.get("a1", t0) - e.get("a0", t0))
         heard = " ".join(w["text"] for w in words if w["start"] < t1 + 0.15 and w["end"] > t0 - 0.15)
         want, got = _norm(e["line"]), _norm(heard)
-        sm = difflib.SequenceMatcher(None, want, got)
-        found = sum(b.size for b in sm.get_matching_blocks())
-        first_ok = bool(want) and bool(got) and want[0] in got[:3]
-        if found < 0.75 * len(want) or not first_ok:
+        if not _heard_whole(want, got):
             bad.append(f'"{e["line"]}" was heard as "{heard.strip() or "nothing"}"')
             failed.add(e.get("pick"))
     item = _item("Every line heard in full", not bad,

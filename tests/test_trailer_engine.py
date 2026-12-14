@@ -494,3 +494,14 @@ def test_masters_are_skipped_when_the_disk_is_nearly_full(tmp_path, monkeypatch)
         make._masters(plan, [], None, "film.mp4", (1920, 1080), tmp_path, tmp_path, "Film", "Trailer", None,
                       lambda x: None)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_line_heard_a_letter_off_still_counts_but_a_cut_one_does_not():
+    ok = lambda want, got: checks._heard_whole(checks._norm(want), checks._norm(got))   # noqa: E731
+    assert ok("Pub, Emo! Is that what you want?", "Pulp,  Emo!  Is  that  what  you  want?")   # a made-up name
+    assert ok("No! The Colossus of Rhodos!", "No!  The  Colossus  uprode  us!")
+    assert ok("This blade has a dark past.", "music This blade has a dark past.")
+    assert not ok("This blade has a dark past.", "This blade has")                        # cut short
+    assert not ok("You are closer than you know.", "are closer than you know")            # its start lost
+    assert not ok("These are Dragonlands, Sintel.", "To be the Dragonlance to my conclusion.")
+    assert not ok("I have failed.", "")
