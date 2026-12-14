@@ -763,8 +763,8 @@ def editor_timeline(plan: dict, film: str, st: dict, music: dict, clips: list[Pa
     (folder / "READ ME.txt").write_text(
         f"{name}\n\n"
         f"Import {plan['label']}.xml into Premiere Pro (File > Import) or DaVinci Resolve (File > Import > Timeline).\n"
-        f"{plan['label']}.otio is the same cut for Resolve 18.5 or newer; {plan['label']}.edl is a plain fallback\n"
-        "(the EDL has straight cuts; the XML and OTIO carry the same cross dissolves as the finished video).\n"
+        f"{plan['label']}.otio is the same cut for Resolve 18.5 or newer. {plan['label']}.edl is the picture as a\n"
+        "CMX3600 EDL for Avid Media Composer and other systems (picture only, with the same cross dissolves).\n"
         "The hits, risers and braams are on their own track (Sound design.wav), made by Cutline, free to use.\n"
         "The slow push-ins on held shots are in the finished video only; add them back with Scale if you want them.\n"
         "The film is linked where it was when the cut was made; the title cards are in the cards folder.\n"
