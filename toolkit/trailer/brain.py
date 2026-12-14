@@ -381,11 +381,34 @@ def user_cards(text: str | None) -> list[dict]:
     else it is one card. Each card keeps at most 7 words."""
     parts = [" ".join(x.split()) for x in re.split(r"\s*[/|\n]\s*", text or "") if x.strip()][:2]
     if len(parts) == 1 and len(_words(parts[0])) > 5:
-        parts = list(card_pair(parts[0], strict=False) or parts)   # the user's own words are theirs to judge
-    parts = [" ".join(x.split()[:7]) for x in parts]
+        parts = list(card_pair(parts[0], strict=False) or _halves(parts[0]) or parts)   # theirs to judge
+    short = any(len(x.split()) > CARD_WORDS for x in parts)
+    parts = [" ".join(x.split()[:CARD_WORDS]) for x in parts]
+    extra = {"shortened": True} if short else {}
     if len(parts) == 2:
-        return [{"text": parts[0], "from": "user", "pair": 1}, {"text": parts[1], "from": "user", "pair": 2}]
-    return [{"text": t, "from": "user"} for t in parts]
+        return [{"text": parts[0], "from": "user", "pair": 1, **extra},
+                {"text": parts[1], "from": "user", "pair": 2, **extra}]
+    return [{"text": t, "from": "user", **extra} for t in parts]
+
+
+CARD_WORDS = 7            # words on one card at most
+
+
+def _halves(line: str) -> tuple[str, str] | None:
+    """A tagline too long for card_pair, split in two at the best place a reader would pause (after a comma,
+    before "and", "but", "when", never after "the" or "to"), each half fitting one card. None when it cannot."""
+    toks = line.split()
+    best, best_score = None, None
+    for k in range(1, len(toks)):
+        a, b = toks[:k], toks[k:]
+        if len(a) > CARD_WORDS or len(b) > CARD_WORDS:
+            continue
+        end = re.sub(r"[^a-z']", "", a[-1].lower().replace("’", "'"))
+        score = (2.0 if re.search(r"[,;:]$", a[-1]) else 0.0) + (1.5 if b[0].lower() in SPLIT_BEFORE else 0.0)
+        score -= (3.0 if end in STIFF_END else 0.0) + 0.4 * abs(len(a) - len(b)) + (2.0 if min(len(a), len(b)) < 2 else 0)
+        if best_score is None or score > best_score:
+            best, best_score = (" ".join(a).rstrip(",;:"), " ".join(b)), score
+    return best
 
 
 def _single_name(s: str) -> bool:

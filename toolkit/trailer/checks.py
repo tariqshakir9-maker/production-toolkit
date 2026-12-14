@@ -163,8 +163,11 @@ def _film_tiny(film: str, first: int, n: int, fps: float, w: int = 384, h: int =
     """n small grey frames of the film from frame `first` (for pieces whose picture was pushed in)."""
     if first < 0 or n <= 0:
         return None
+    # setpts first: raw output runs at a steady rate, and a picture that starts part of a frame after the time
+    # asked for would otherwise get its first frame twice (every frame after it one late), as the cut never does
     raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{first / fps:.6f}", "-i", film,
-                          "-frames:v", str(n), "-vf", f"scale={w}:{h}:flags=area,format=gray", "-f", "rawvideo", "-"],
+                          "-frames:v", str(n), "-vf", f"setpts=PTS-STARTPTS,scale={w}:{h}:flags=area,format=gray",
+                          "-f", "rawvideo", "-"],
                          capture_output=True, **_nw()).stdout
     k = len(raw) // (w * h)
     if k < n:

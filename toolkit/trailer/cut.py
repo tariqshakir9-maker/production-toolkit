@@ -53,6 +53,22 @@ def _run(cmd: list, stop=None, **kw) -> subprocess.CompletedProcess:
     return out
 
 
+def _finished(out: Path, suffix: str, make) -> Path:
+    """Write a delivery file through a ".part" file beside it, renamed only once whole; a failed or stopped
+    write leaves nothing behind (a ProRes master runs to gigabytes)."""
+    tmp = out.with_name(out.stem + ".part" + suffix)
+    try:
+        make(tmp)
+        os.replace(tmp, out)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+    return out
+
+
 def rate(fps: float) -> str:
     """ffmpeg's exact rate for a frame rate (23.976 is 24000/1001, not 23.976)."""
     for nominal in (24, 30, 60, 48, 120):
@@ -80,7 +96,7 @@ def _focus(film: str, src: int, n: int, fps: float) -> float:
     """Where the action is across a piece of picture, 0 (left) to 1 (right), for the tall crop."""
     w, h = 96, 40
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{src / fps:.6f}", "-i", film, "-frames:v", str(max(2, n)),
-           "-vf", f"scale={w}:{h}:flags=area,format=gray", "-f", "rawvideo", "-"]
+           "-vf", f"setpts=PTS-STARTPTS,scale={w}:{h}:flags=area,format=gray", "-f", "rawvideo", "-"]
     try:
         raw = subprocess.run(cmd, capture_output=True, timeout=60, **_nw()).stdout
     except Exception:
@@ -580,14 +596,12 @@ def textless(plan: dict) -> dict:
 def feed(video: Path, out: Path, fps: float, stop=None) -> Path:
     """The tall cut as a 4:5 post for Instagram and Facebook feeds (1080 x 1350): the middle of the 9:16
     frame, where the picture, the cards and the captions sit; the soft fill above and below is left out."""
-    tmp = out.with_name(out.stem + ".part.mp4")
-    _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(video), "-vf",
-          "crop=iw:trunc(iw*5/8)*2:0:(ih-trunc(iw*5/8)*2)/2,scale=1080:1350:flags=lanczos,setsar=1",
-          "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", rate(fps),
-          "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-c:a", "copy",
-          "-movflags", "+faststart", str(tmp)], stop)
-    os.replace(tmp, out)
-    return out
+    return _finished(out, ".mp4", lambda tmp: _run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(video), "-vf",
+         "crop=iw:trunc(iw*5/8)*2:0:(ih-trunc(iw*5/8)*2)/2,scale=1080:1350:flags=lanczos,setsar=1",
+         "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", rate(fps),
+         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-c:a", "copy",
+         "-movflags", "+faststart", str(tmp)], stop))
 
 
 def master_mov(clips: list[Path], sound: Path, out: Path, fps: float, stop=None) -> Path:
@@ -596,13 +610,11 @@ def master_mov(clips: list[Path], sound: Path, out: Path, fps: float, stop=None)
     lst = clips[0].parent / "list_master.txt"
     lst.write_text("".join(f"file '{c.name}'\n" for c in clips), encoding="utf-8")
     r = rate(fps)
-    tmp = out.with_name(out.stem + ".part.mov")
-    _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-i", str(sound),
-          "-map", "0:v:0", "-map", "1:a:0", "-c:v", "prores_ks", "-profile:v", "3", "-vendor", "apl0",
-          "-pix_fmt", "yuv422p10le", "-r", r, "-colorspace", "bt709", "-color_primaries", "bt709",
-          "-color_trc", "bt709", "-c:a", "pcm_s24le", "-ar", str(SR), "-ac", "2", str(tmp)], stop)
-    os.replace(tmp, out)
-    return out
+    return _finished(out, ".mov", lambda tmp: _run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-i", str(sound),
+         "-map", "0:v:0", "-map", "1:a:0", "-c:v", "prores_ks", "-profile:v", "3", "-vendor", "apl0",
+         "-pix_fmt", "yuv422p10le", "-r", r, "-colorspace", "bt709", "-color_primaries", "bt709",
+         "-color_trc", "bt709", "-c:a", "pcm_s24le", "-ar", str(SR), "-ac", "2", str(tmp)], stop))
 
 
 def _poster_score(rgb) -> float:

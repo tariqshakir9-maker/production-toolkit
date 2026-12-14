@@ -83,3 +83,21 @@ def test_nothing_said_means_no_subtitle_file(tmp_path):
     plan, st = _plan_and_study()
     st["words"] = []
     assert captions.write_srt(plan, st, tmp_path / "x.srt") is None
+
+
+def test_subtitle_lines_never_run_past_42_letters():
+    """A long sentence with a long word across its middle is split into subtitles that each break into lines
+    of 42 letters or fewer (never one word over an 80-letter line)."""
+    text = "My father told me never to come back to this house, unquestionably the worst night."
+    ws = text.split()
+    words = [{"text": w, "start": i * 0.3, "end": i * 0.3 + 0.25} for i, w in enumerate(ws)]
+    plan = {"fps": 24, "events": [{"type": "film", "sound": True, "line": text, "src": 0, "rec": 0, "frames": 240,
+                                   "a0": 0, "a1": 9}]}
+    cues = captions.chunks(plan, {"words": words}, sidecar=True)
+    assert " ".join(w for c in cues for w in c["words"]) == text
+    for c in cues:
+        lines = captions._two_lines(" ".join(c["words"])).split("\n")
+        assert len(lines) <= 2 and all(len(x) <= 42 for x in lines), lines
+    # and a line no break can keep to 42 is broken as evenly as it can be, not after its first word
+    assert captions._two_lines("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb cc").split(
+        "\n")[0].startswith("aaaa") and "\n" in captions._two_lines("a " + "b" * 50)

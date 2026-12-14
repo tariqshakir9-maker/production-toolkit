@@ -124,9 +124,11 @@ def render(plan: dict, total: int) -> np.ndarray | None:
     t0, p, stop, fast, mid = tm["t0"], tm["period"], tm["stop"], tm["fast"], tm["mid"]
     drone, ost, ticks, drums = (np.zeros(total) for _ in range(4))
     # the drone, which stops dead with the cut
-    dr = _drone(stop - t0 + 1.0, stop - t0)
-    dr[-int(0.012 * SR):] *= np.linspace(1, 0, int(0.012 * SR))
-    _place(drone, dr[: int((stop - t0) * SR)], t0)
+    dr = _drone(stop - t0 + 1.0, stop - t0)[: int((stop - t0) * SR)]
+    k = min(len(dr), int(0.012 * SR))
+    if k:
+        dr[-k:] *= np.linspace(1, 0, k)              # cut to length first, then faded: no click at the stop
+    _place(drone, dr, t0)
     # the ostinato and the ticks, on the grid
     eighths = int(round((stop - t0) / (p / 2)))
     for i in range(eighths):
@@ -172,10 +174,16 @@ def render(plan: dict, total: int) -> np.ndarray | None:
     body = drone + ost
     perc = ticks + drums
     end = int(stop * SR)                             # nothing rings past the stop: it goes dead with the picture
-    body[end:] = 0.0
-    perc[end:] = 0.0
+    ramp = np.linspace(1.0, 0.0, max(1, min(end, int(0.008 * SR))))   # in 8 ms, not in one sample (a click)
+
+    def dead(x: np.ndarray) -> None:
+        x[..., end - len(ramp):end] *= ramp
+        x[..., end:] = 0.0
+
+    dead(body)
+    dead(perc)
     wet = sfx._verb(body, 2.4, 0.35, 21)[:, :total] + sfx._verb(perc, 1.6, 0.25, 22)[:, :total]
-    wet[:, end:] = 0.0
+    dead(wet)
     if tm["title"] is not None and tm["end"] > tm["title"]:
         tail = sfx._verb(_tail(tm["end"] - tm["title"]), 3.2, 0.5, 23)
         out = np.zeros((2, total))

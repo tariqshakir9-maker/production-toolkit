@@ -144,7 +144,12 @@ def test_a_picture_that_starts_late_keeps_its_frame_numbers(film, tmp_path, monk
     moved = tmp_path / "late.mp4"
     _ffmpeg("-itsoffset", str(late), "-i", str(film), "-f", "lavfi", "-i", f"sine=f=300:duration={FRAMES / FPS}",
             "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", str(moved))
-    assert study.watch(moved)["cuts"] == CUTS
+    w = study.watch(moved)
+    assert w["cuts"] == CUTS
+    from toolkit.trailer import checks         # the check's own frames (for pushed-in pieces) agree as well
+    tiny = checks._film_tiny(str(moved), 30, 120, FPS).mean(axis=(1, 2))
+    errs = {lag: float(np.abs(np.diff(tiny) - np.diff(w["bright"][30 + lag:150 + lag])).mean()) for lag in (-1, 0, 1)}
+    assert min(errs, key=errs.get) == 0, errs
     monkeypatch.setattr(study, "MIN_SEGMENT_FRAMES", 50)
     info = study._probe(moved)
     many = study._decode(moved, info, None, study._Progress(None, "watch"), stretches=3)

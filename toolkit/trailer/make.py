@@ -70,8 +70,13 @@ def _key(film: str) -> str:
     return hashlib.sha1(f"{p.resolve()}|{st.st_size}|{int(st.st_mtime)}".encode("utf-8", "replace")).hexdigest()[:16]
 
 
+def _safe(title: str) -> str:
+    """The title as Windows (and every other system) allows it in a file or folder name."""
+    return re.sub(r"\s+", " ", re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", title)).strip(" .") or "Film"
+
+
 def _new_folder(out_dir: Path, title: str) -> Path:
-    safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", title).strip(" .") or "Film"
+    safe = _safe(title)
     out_dir.mkdir(parents=True, exist_ok=True)
     folder = out_dir / safe
     n = 2
@@ -109,14 +114,26 @@ def _ai_picks(cands: dict, title: str, picks: dict, taste: Taste, log: list) -> 
     return merged
 
 
+def _credits_start(looked: list[tuple[float, bool]], dur: float) -> float | None:
+    """When credits over the picture begin, from the moments looked at: the first lettering after 60% of the
+    film that every later look finds too (at least two looks), or a single find in the last tenth."""
+    late = sorted(x for x in looked if x[0] >= 0.6 * dur)
+    for k, (t, hit) in enumerate(late):
+        if hit and all(h for _, h in late[k:]) and (len(late) - k >= 2 or t >= 0.9 * dur):
+            return t
+    return None
+
+
 def _no_lettering(film: str, cands: dict, taste: Taste, picks: dict, say=None, rounds: int = 3) -> dict:
     """Shots with words on the picture (credits laid over the film, its own title) are swapped for others:
     the trailer puts its own words on its own cards. Each chosen shot is looked at a third and two thirds in.
-    Lettering found late in the film is taken as the start of credits over the picture: from a few seconds
-    before it (credits fade in) to the end, no shot is used."""
+    Lettering late in the film that goes on to the end (every later look finds it too, or it is in the
+    last tenth) is taken as credits over the picture: from a few seconds before it (credits fade in) to the
+    end, no shot is used. A one-off (a burned-in subtitle in the third act) only rules out its own shot."""
     from concurrent.futures import ThreadPoolExecutor
     dur = float(cands["duration"])
     seen: dict[int, list[float]] = {}           # shot -> the times lettering was found in it
+    looked: list[tuple[float, bool]] = []       # every moment looked at, and whether it had lettering
     avoid: set[int] = set()
     for _ in range(rounds):
         shots = [s for k in ("big", "rush", "spare_big", "spare_rush") for s in picks.get(k, [])]
@@ -129,13 +146,13 @@ def _no_lettering(film: str, cands: dict, taste: Taste, picks: dict, say=None, r
         for s in fresh:
             seen[s["index"]] = []
         for (s, t), hit in zip(looks, found):
+            looked.append((t, bool(hit)))
             if hit:
                 seen[s["index"]].append(t)
-        late = [t for ts in seen.values() for t in ts if t >= 0.6 * dur]
         new = {i for i, ts in seen.items() if ts}
-        if late:
-            start = min(late) - 3.0
-            new |= {s["index"] for s in cands["shots"] if s["end_s"] > start}
+        start = _credits_start(looked, dur)
+        if start is not None:
+            new |= {s["index"] for s in cands["shots"] if s["end_s"] > start - 3.0}
         new -= avoid
         if not new:
             break
@@ -217,20 +234,31 @@ def _masters(plan: dict, pieces: list, wav, film: str, src_size, work: Path, fol
     """The cut as a ProRes 422 HQ master, and its textless version (cards left out) as a master too, each
     checked to be the cut's exact length in frames."""
     out = {}
+    made: list[Path] = []
     part(0.0)
-    mov = cut.master_mov(pieces, wav, folder / f"{title} - {label} (ProRes 422 HQ).mov", plan["fps"], stop)
-    part(0.4)
-    bare = cut.textless(plan)
-    if any(e.get("was_card") for e in bare["events"]):
-        clean, _ = cut.picture(bare, film, src_size, work, stop=stop)
-        part(0.7)
-        clean_mov = cut.master_mov(clean, wav, folder / f"{title} - {label} textless (ProRes 422 HQ).mov",
-                                   plan["fps"], stop)
-        out["textless"] = str(clean_mov)
-    for f in [mov] + ([Path(out["textless"])] if "textless" in out else []):
-        got = cut.count_frames(f)
-        if got != plan["total"]:
-            raise RuntimeError(f"{f.name} came out {got} frames long instead of {plan['total']}")
+    try:
+        mov = cut.master_mov(pieces, wav, folder / f"{title} - {label} (ProRes 422 HQ).mov", plan["fps"], stop)
+        made.append(mov)
+        part(0.4)
+        bare = cut.textless(plan)
+        if any(e.get("was_card") for e in bare["events"]):
+            clean, _ = cut.picture(bare, film, src_size, work, stop=stop)
+            part(0.7)
+            clean_mov = cut.master_mov(clean, wav, folder / f"{title} - {label} textless (ProRes 422 HQ).mov",
+                                       plan["fps"], stop)
+            made.append(clean_mov)
+            out["textless"] = str(clean_mov)
+        for f in made:
+            got = cut.count_frames(f)
+            if got != plan["total"]:
+                raise RuntimeError(f"{f.name} came out {got} frames long instead of {plan['total']}")
+    except BaseException:
+        for g in made:                    # half a pair, or a master of the wrong length, is not left behind
+            try:
+                g.unlink()
+            except OSError:
+                pass
+        raise
     out["master"] = str(mov)
     part(1.0)
     return out
@@ -247,6 +275,7 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
     cuts = tuple(k for k in ORDER if k in set(cuts)) or ORDER
     title = (title or "").strip() or guess_title(film)
     folder = _new_folder(Path(out_dir), title)
+    name = _safe(title)                           # the title as it can stand in a file name
     cache = home() / "films" / _key(film)
     work = folder / ".work"
     log: list[str] = []
@@ -303,6 +332,9 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
     picks = _ai_picks(cands, title, picks, taste, log)
     if cards and brain.user_cards(cards):          # the user's own words for the cards come first
         picks["cards"] = brain.user_cards(cards)
+        if any(c.get("shortened") for c in picks["cards"]):
+            log.append("Your title card words were too long for two cards (7 words each); the cards keep the "
+                       "first 7 words of each half.")
         log.append("The title cards use your own words.")
     thumbs = cache / "moments"
     thumbs.mkdir(parents=True, exist_ok=True)
@@ -349,7 +381,7 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
             raw, sound_report = cut.mix(plan, film, m, bed_db=taste.knob("bed_db"), stop=stop, stems=stems)
             wav = cut.master(raw, work / kind, stop=stop)
             say("cut", base + 0.7 / len(cuts), f"{label}: putting it together")
-            video = cut.join(pieces, wav, folder / f"{title} - {label}.mp4", plan["fps"], stop=stop)
+            video = cut.join(pieces, wav, folder / f"{name} - {label}.mp4", plan["fps"], stop=stop)
             _check_stop(stop)
             say("cut", base + 0.8 / len(cuts), f"{label}: listening to every line")
             items, failed = checks.listen_checks(plan, video, language=st.get("language"))
@@ -366,24 +398,24 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
             plans = {k: (brain.plan(k, picks, st, m, taste, title, credit if k == "trailer" else None)
                          if k not in listened else plans[k]) for k in cuts}
         listened[kind] = items
-        poster = cut.poster(video, plan, folder / f"{title} - {label}.jpg", posters)
+        poster = cut.poster(video, plan, folder / f"{name} - {label}.jpg", posters)
         xml = cut.editor_timeline(plan, film, st, m, clips, folder / f"{label} timeline", design=stems.get("design"),
                                   score=stems.get("score"))
         try:
-            srt = captions.write_srt(plan, st, folder / f"{title} - {label}.srt")
+            srt = captions.write_srt(plan, st, folder / f"{name} - {label}.srt")
         except Exception as e:          # the cut stands without it
             srt = None
             log.append(f"The subtitle file for the {label.lower()} could not be written ({e}).")
         captioned = post = None
         if kind == "phone":          # phone video is mostly watched muted: a copy with the lines on the picture
             try:
-                captioned = captions.burn(video, plan, st, folder / f"{title} - {label} (captions).mp4", stop=stop)
+                captioned = captions.burn(video, plan, st, folder / f"{name} - {label} (captions).mp4", stop=stop)
             except cut.Stopped:
                 raise
             except Exception as e:      # the clean cut stands without it
                 log.append(f"The captioned phone cut could not be made ({e}).")
             try:                        # and a 4:5 post for the feeds, captioned where there are lines
-                post = cut.feed(Path(captioned or video), folder / f"{title} - {label} 4x5 feed.mp4", plan["fps"],
+                post = cut.feed(Path(captioned or video), folder / f"{name} - {label} 4x5 feed.mp4", plan["fps"],
                                 stop)
             except cut.Stopped:
                 raise
@@ -393,7 +425,7 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
         delivery = {}
         if masters and kind in MASTERED:     # files for distributors: ProRes masters, with and without the cards
             try:
-                delivery = _masters(plan, pieces, wav, film, src_size, work / kind, folder, title, label, stop,
+                delivery = _masters(plan, pieces, wav, film, src_size, work / kind, folder, name, label, stop,
                                     lambda x: say("cut", base + (0.9 + 0.1 * x) / len(cuts),
                                                   f"{label}: delivery masters"))
             except cut.Stopped:

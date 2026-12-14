@@ -38,17 +38,25 @@ LEAN = {"to", "for", "as", "than", "like", "so", "not", "never", "very", "too", 
         "under", "through", "without", "against"}
 
 
+def _breakable(texts: list[str]) -> bool:
+    """These words fit a subtitle: one line of 42 letters, or two of them broken between words."""
+    if len(" ".join(texts)) <= LINE:
+        return True
+    return any(len(" ".join(texts[:k])) <= LINE and len(" ".join(texts[k:])) <= LINE for k in range(1, len(texts)))
+
+
 def _split(phrase: list[dict], words_per: int = WORDS_PER, chars_per: int = CHARS_PER,
-           ideal: int = 14) -> list[list[dict]]:
+           ideal: int = 14, fits=None) -> list[list[dict]]:
     """... and is set in the fewest, most even captions that break where a reader would pause: never after
-    "the", "my" or "I", gladly before "for", "than", "when" (the least costly breaks, worked out exactly)."""
+    "the", "my" or "I", gladly before "for", "than", "when" (the least costly breaks, worked out exactly).
+    `fits`, when given, must also accept every caption of more than one word (the subtitle file's two lines)."""
     texts = [_clean(w["text"]) for w in phrase]
     n = len(texts)
     best, back = [0.0] + [float("inf")] * n, [0] * (n + 1)
     for j in range(1, n + 1):
         for i in range(max(0, j - words_per), j):
             chars = sum(len(t) for t in texts[i:j]) + (j - i - 1)
-            if chars > chars_per and j - i > 1:
+            if j - i > 1 and (chars > chars_per or (fits is not None and not fits(texts[i:j]))):
                 continue
             # each caption costs; very short or very full ones more
             cost = 1.0 + 0.004 * (chars - ideal) ** 2 * (14 / ideal) ** 2
@@ -89,7 +97,7 @@ def chunks(plan: dict, st: dict, sidecar: bool = False) -> list[dict]:
         groups: list[list[dict]] = []
         phrase: list[dict] = []
         ends = r"[.?!]$" if sidecar else r"[.?!,;:]$"
-        cut_up = (lambda ph: _split(ph, 16, 2 * LINE, 60)) if sidecar else _split
+        cut_up = (lambda ph: _split(ph, 16, 2 * LINE, 60, _breakable)) if sidecar else _split
         for w in mine:                    # a phrase runs to the next comma or full stop ...
             phrase.append(w)
             if re.search(ends, _clean(w["text"])):
@@ -157,12 +165,11 @@ def burn(video: str | Path, plan: dict, st: dict, out: str | Path, stop=None) ->
             tag = f"v{k}"
             graph.append(f"[{last}][{k + 1}:v]overlay={x}:{y}:enable='between(t,{c['t0']:.3f},{c['t1']:.3f})'[{tag}]")
             last = tag
-        tmp_out = out.with_name(out.stem + ".part.mp4")
-        _cut._run(args + ["-filter_complex", ";".join(graph), "-map", f"[{last}]", "-map", "0:a?",
-                          "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
-                          "-r", _cut.rate(plan["fps"]), "-colorspace", "bt709", "-color_primaries", "bt709",
-                          "-color_trc", "bt709", "-c:a", "copy", "-movflags", "+faststart", str(tmp_out)], stop)
-        tmp_out.replace(out)
+        _cut._finished(out, ".mp4", lambda tmp_out: _cut._run(
+            args + ["-filter_complex", ";".join(graph), "-map", f"[{last}]", "-map", "0:a?",
+                    "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+                    "-r", _cut.rate(plan["fps"]), "-colorspace", "bt709", "-color_primaries", "bt709",
+                    "-color_trc", "bt709", "-c:a", "copy", "-movflags", "+faststart", str(tmp_out)], stop))
     return out
 
 
@@ -177,7 +184,10 @@ def _two_lines(text: str) -> str:
     if len(text) <= LINE:
         return text
     words = text.split()
-    best, at = None, 1
+    if len(words) < 2:
+        return text
+    # if no break keeps both lines to 42 (chunks never makes such a subtitle), the most even one is taken
+    best, at = None, min(range(1, len(words)), key=lambda k: max(len(" ".join(words[:k])), len(" ".join(words[k:]))))
     for k in range(1, len(words)):
         a, b = " ".join(words[:k]), " ".join(words[k:])
         if len(a) > LINE or len(b) > LINE:

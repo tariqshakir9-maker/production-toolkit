@@ -91,6 +91,19 @@ def test_credits_over_the_picture_are_kept_out(monkeypatch):
     assert picks["lettered"]
 
 
+def test_one_burned_in_subtitle_late_in_the_film_only_rules_out_its_shot(monkeypatch):
+    st = _shots_study([5.0] * 30)                      # a 150 s film; one shot at 100-105 s carries a subtitle
+    cands = brain.candidates(st)
+    monkeypatch.setattr(make.study, "has_text", lambda film, t: 100.0 <= t < 105.0)
+    picks = make._no_lettering("film.mp4", cands, Taste(), brain.choose(cands, Taste()))
+    used = [s for k in ("big", "rush", "spare_big", "spare_rush") for s in picks[k]]
+    assert not [s for s in used if s["start_s"] < 104.0 and s["end_s"] > 101.0]
+    assert [s for s in used if s["start_s"] >= 105.0]                     # the end of the film is still there
+    assert make._credits_start([(95.0, False), (110.0, True), (130.0, True), (140.0, True)], 150.0) == 110.0
+    assert make._credits_start([(110.0, True), (130.0, False)], 150.0) is None
+    assert make._credits_start([(140.0, True)], 150.0) == 140.0
+
+
 def test_your_own_card_words():
     assert [c["text"] for c in brain.user_cards("One village / one llama")] == ["One village", "one llama"]
     assert [c.get("pair") for c in brain.user_cards("One village / one llama")] == [1, 2]
@@ -445,3 +458,28 @@ def test_a_line_that_repeats_itself_counts_against_a_bite():
     assert brain.line_feats(dict(p, text="Remind her what love is."), 600)["echo"] == 0.0
     assert brain.line_feats(dict(p, text="I know you, and you know me."), 600)["echo"] == 0.0   # "you" is a small word
     assert PRIOR["bite"]["echo"] < 0 and PRIOR["button"]["echo"] < 0
+
+
+def test_a_long_tagline_is_told_across_two_cards_not_cut_short():
+    cards = brain.user_cards("In a world where nobody remembers, one girl will not forget")
+    assert [c["text"] for c in cards] == ["In a world where nobody remembers", "one girl will not forget"]
+    assert not any(c.get("shortened") for c in cards)
+    long = brain.user_cards(" ".join(f"w{i}" for i in range(19)))
+    assert long and all(len(c["text"].split()) <= brain.CARD_WORDS for c in long) and long[0].get("shortened")
+
+
+def test_file_names_from_any_title(tmp_path):
+    assert make._safe("Mission: Impossible") == "Mission Impossible"
+    assert make._safe('AC/DC: "Live"?') == "AC DC Live" and make._safe(" ... ") == "Film"
+
+
+def test_a_failed_write_leaves_no_part_file(tmp_path):
+    out = tmp_path / "Film - Trailer (ProRes 422 HQ).mov"
+
+    def fail(tmp):
+        tmp.write_bytes(b"half a master")
+        raise RuntimeError("disk full")
+    with pytest.raises(RuntimeError):
+        cut._finished(out, ".mov", fail)
+    assert list(tmp_path.iterdir()) == []
+    assert cut._finished(out, ".mov", lambda tmp: tmp.write_bytes(b"whole")) == out and out.read_bytes() == b"whole"
