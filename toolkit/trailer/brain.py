@@ -965,17 +965,45 @@ def _fill(body: list, f: dict, picks: dict, st: dict, grid: "Grid", taste: Taste
     while at < len(body) and body[at][0] in ("big", "card"):    # after the opening shots and cards
         at += 1
     extra: list[tuple] = []
-    while length(body + extra) < need and (slow or quick):
-        gap = need - length(body + extra)
+
+    def laid(extra: list) -> list:
+        # in film order within each speed, slow ones first, then gathering pace
+        extra = sorted([x for x in extra if x[0] == "big"], key=lambda x: x[2]["start"]) + \
+            sorted([x for x in extra if x[0] == "rush"], key=lambda x: x[2]["start"])
+        out = body[:at] + extra + body[at:]
+        _build_up(out, grid)
+        return out
+    while length(laid(extra)) < need and (slow or quick):
+        gap = need - length(laid(extra))
         if slow and (gap > 8.0 or not quick):
             extra.append(("big", big_beats, slow.pop(0)))
         else:
             pool = quick or slow
             extra.append(("rush", 2, pool.pop(0)))
-    # in film order within each speed, slow ones first
-    extra = sorted([x for x in extra if x[0] == "big"], key=lambda x: x[2]["start"]) + \
-        sorted([x for x in extra if x[0] == "rush"], key=lambda x: x[2]["start"])
-    body[at:at] = extra
+    body[:] = laid(extra)
+
+
+def _build_up(body: list, grid: "Grid") -> None:
+    """With nothing said, the pictures tell the story, so the big shots before the rush run in the film's own
+    order and speed up as they go: the first third held longer (wide, to set the world), the last third
+    quicker, so the trailer gathers pace into the rush instead of ticking at one speed. Cards stay put."""
+    slots = []
+    for i, (kind_, b, it) in enumerate(body):
+        if kind_ in ("rush", "shout", "bite", "button"):
+            break
+        if kind_ == "big":
+            slots.append(i)
+    n = len(slots)
+    if n < 6:
+        return
+    shots = sorted((body[i][2] for i in slots), key=lambda it: it["start"])
+    fps = getattr(grid, "fps", 24.0)
+    for k, (i, it) in enumerate(zip(slots, shots)):
+        sec = BIG_SECONDS * (1.5 if k < n / 3 else 0.625 if k >= 2 * n / 3 else 1.0)    # ~3 s, 2 s, ~1 s
+        b, was = grid.even_beats(sec), body[i][1]
+        while b > was and b * grid.period * fps + 16 > it["end"] - it["start"]:
+            b -= 2                         # a shot held longer only if it has the frames (and some to dissolve)
+        body[i] = ("big", b, it)
 
 
 def dissolve(a: dict, b: dict, fps: float, flow: float = 1.0) -> int:

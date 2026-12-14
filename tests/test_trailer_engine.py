@@ -416,3 +416,16 @@ def test_delivery_masters_with_and_without_the_cards(made, tmp_path):
         assert "HQ" in streams[0].get("profile", "")
         assert streams[1]["codec_name"] == "pcm_s24le"
     assert "textless" in Path(got["textless"]).name
+
+
+def test_pictures_alone_gather_pace_in_film_order():
+    grid = brain.Grid.__new__(brain.Grid)
+    grid.period, grid.fps = 0.5, 24.0                   # 120 beats a minute
+    shots = [{"start": float(t), "end": float(t) + 400, "index": i} for i, t in enumerate([90, 10, 50, 30, 70, 20, 60, 40, 80])]
+    body = [("big", 4, s) for s in shots[:3]] + [("card", 4, {"start": 0.0})] + [("big", 4, s) for s in shots[3:]] \
+        + [("rush", 1, {"start": 5.0})]
+    brain._build_up(body, grid)
+    bigs = [(b, it["start"]) for k, b, it in body if k == "big"]
+    assert [t for _, t in bigs] == sorted(t for _, t in bigs)          # the film's own order
+    assert bigs[0][0] > bigs[4][0] > bigs[-1][0]                       # held long, then quicker
+    assert body[3][0] == "card" and body[-1][0] == "rush"              # cards and the rush stay where they were

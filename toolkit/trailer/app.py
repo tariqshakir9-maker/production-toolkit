@@ -1170,7 +1170,7 @@ class App:
         d.space(px(22))
         d.label("Delivery masters")
         d.text("For distributors and Apple TV: the trailer and teaser also as Apple ProRes 422 HQ files, with and "
-               "without the title cards (the textless version). Large files, about 1.3 GB a minute.",
+               "without the title cards (the textless version). Large files, about 1 GB a minute.",
                fill=look.DIM, font="small")
         d.space(px(10))
         mast_y = d.reserve(px(42))

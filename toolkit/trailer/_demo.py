@@ -471,7 +471,8 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
     for kind in cuts:
         label, secs, (w, h) = CUTS[kind]
         frames_n = int(secs * 24)
-        rows = [("No flashes of the wrong shot", "Each shot stays on screen at least 10 frames."),
+        rows = [("No flashes of the wrong shot",
+                 "No piece shows a stray bit (under 10 frames) of the shot next to it in the film."),
                 ("No word cut off", "Every spoken piece starts and ends between words."),
                 ("Length", f"{secs:.1f} seconds."),
                 ("Exact length", f"{frames_n} frames, planned {frames_n}."),
