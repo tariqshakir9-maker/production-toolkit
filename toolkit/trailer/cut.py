@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from . import cards as _cards
+from . import score as _score
 from . import sfx as _sfx
 from . import timeline as _tl
 
@@ -416,6 +417,7 @@ def _sidechain(n: int, hits: list[float], depth_db: float = -4.0) -> np.ndarray:
 
 
 COLD_DB = -2.0           # the opening scene sits a little under the rest, so the trailer has somewhere to go
+SCORE_DB = -2.0          # Cutline's own pulse sits a little under where a film's score would
 ARC_START_DB = -4.0      # the music under the first act, against where it is in the climb's last moment
 ARC_FAST_DB = 1.5        # the fast part
 ARC_TITLE_DB = 1.0       # the music back under the title
@@ -484,6 +486,19 @@ def mix(plan: dict, film: str, music: dict, bed_db: float = -18.0, stop=None, de
     else:
         root = 49.0
         placed = _sfx.design(plan) if design else []
+        x = _score.render(plan, len(out)) if design and music.get("kind") == "none" else None
+        if x is not None:      # no music in the film: Cutline's own pulse, shaped and ducked like a film's score
+            root = _score.ROOT
+            body = [e for e in plan["events"] if e.get("beat") is not None]
+            a = int(body[0]["rec"] / fps * SR) if body else 0
+            ref = speech_level(x[a:a + 20 * SR])
+            shape = _arc(plan, len(out)) * _sidechain(len(out), [s["at"] for s in placed if s["sound"] in
+                                                                  ("impact", "braam") and s["db"] >= -7.0])
+            x = x * np.float32(10 ** ((bed_db + SCORE_DB - ref) / 20)) * (duck * shape)[:, None]
+            out += x
+            plan["score"] = "Cutline pulse in " + _sfx.note_name(root)
+            if stems is not None:
+                stems["score"] = x[:total]
     if design and placed:
         fx, placed = _sfx.bus(plan, root, len(out))
         fx *= _gate(len(out), _speech_spans(plan), DESIGN_UNDER_WORDS)[:, None]
@@ -613,9 +628,10 @@ def write_wav(x: np.ndarray, path: Path) -> Path:
 
 
 def editor_timeline(plan: dict, film: str, st: dict, music: dict, clips: list[Path], folder: Path,
-                    design: np.ndarray | None = None) -> Path:
+                    design: np.ndarray | None = None, score: np.ndarray | None = None) -> Path:
     """Final Cut XML, EDL and OTIO of the cut, with its title cards beside them, for Premiere or Resolve.
-    `design`, the cut's sound design, goes on its own track as a WAV beside the timeline."""
+    `design`, the cut's sound design, goes on its own track as a WAV beside the timeline, and so does
+    `score`, Cutline's own music when the film had none."""
     folder.mkdir(parents=True, exist_ok=True)
     cards_dir = folder / "cards"
     cards_dir.mkdir(exist_ok=True)
@@ -675,12 +691,15 @@ def editor_timeline(plan: dict, film: str, st: dict, music: dict, clips: list[Pa
         else:
             sound_tracks.append([ev_])
     design_track = []
-    if design is not None and len(design):
-        wav = write_wav(design, folder / "Sound design.wav")
-        n = min(plan["total"], int(len(design) / SR * fps))
+    for x, label in ((score, "Music (Cutline pulse)"), (design, "Sound design")):
+        if x is None or not len(x):
+            continue
+        wav = write_wav(x, folder / f"{'Music' if x is score else 'Sound design'}.wav")
+        n = min(plan["total"], int(len(x) / SR * fps))
         if n > 0:
-            design_track.append({"name": "Sound design", "kind": "film", "file": str(wav.resolve()), "src_in": 0,
-                                 "src_out": n, "rec_in": 0, "media_frames": n, "gain_db": 0.0})
+            trk = music_track if x is score else design_track
+            trk.append({"name": label, "kind": "film", "file": str(wav.resolve()), "src_in": 0,
+                        "src_out": n, "rec_in": 0, "media_frames": n, "gain_db": 0.0})
     tl = {"name": name, "fps": tb, "ntsc": ntsc, "width": W, "height": H, "duration": plan["total"],
           "video": video, "audio": [t for t in sound_tracks + [music_track, design_track] if t],
           "markers": [{"frame": m["at"], "name": "Music in" if m["role"] == "bed" else "Title"} for m in plan.get("music", [])]}

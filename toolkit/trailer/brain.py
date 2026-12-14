@@ -25,15 +25,21 @@ import re
 import statistics
 from bisect import bisect_left, bisect_right
 
+import numpy as np
+
 from . import study as _study
 from .taste import Taste
 
 MIN_PIECE = 10       # frames: the shortest bit of a shot that may show inside a cut (less reads as a flash)
 LEAD = 8             # frames a line's sound may start before its picture (a J-cut: it begins under the shot before)
 LAG = 6              # frames a line's sound may run on after its picture ends (an L-cut)
+LONG_SHOT = 8.0      # a take this long is offered as several parts ...
+PART_SECONDS = 4.0   # ... of about this many seconds each
 SCENE_GAP = 3.0      # seconds of silence that end a spoken scene
 JOIN_GAP = 1.2       # lines closer than this can be heard as one piece
-ACCENT_BEATS = 2     # the quick shot laid between two lines under the music
+ACCENT_SECONDS = 1.0     # the quick shot laid between two lines under the music (two beats at 120 a minute)
+BIG_SECONDS = 2.0        # an opening shot (four beats at 120 a minute): the same time at any tempo
+CARD_SECONDS = 2.2       # a title card holds long enough to read at any tempo
 PUSH_ROLES = ("big", "cold", "bite", "button")   # held pieces get a slow push in, as trailers do
 PUSH_PER_SECOND = 0.018                          # how much closer the frame gets each second ...
 PUSH_MAX = 0.06                                  # ... and the most it ever gets (6%)
@@ -42,22 +48,34 @@ BUTTON_SECONDS = (1.2, 4.2)                      # a button is a short line that
 
 FORMATS: dict[str, dict] = {
     "trailer": {"label": "Trailer", "size": (1920, 1080), "cold": 3, "cold_max": 15.0, "piece_max": 6.5,
-                "act1": ["big", "big", "card", "big", "big", "card"], "bites": 4, "shouts": 2,
+                "act1": ["big", "big", "card", "big", "big", "card"], "act1_pair": ["big", "big", "big", "card", "big", "card"],
+                "bites": 4, "shouts": 2,
                 "rush_a": [1, 1, 2, 1, 1, 1], "rush_b": [1, 1, 1, 1, 2, 1, 1], "button": True, "head": 14, "least": 46.0},
     "teaser": {"label": "Teaser", "size": (1920, 1080), "cold": 2, "cold_max": 8.5, "piece_max": 5.0,
-               "act1": ["big", "card", "big"], "bites": 1, "shouts": 0,
+               "act1": ["big", "card", "big"], "act1_pair": ["big", "card", "big", "card"], "bites": 1, "shouts": 0,
                "rush_a": [1, 1, 1, 1, 1, 1, 2, 1], "rush_b": [], "button": True, "head": 10, "least": 21.0},
     "phone": {"label": "Phone", "size": (1080, 1920), "cold": 1, "cold_max": 4.6, "piece_max": 4.6,
-              "act1": ["big", "card"], "bites": 1, "shouts": 1,
+              "act1": ["big", "card"], "act1_pair": ["big", "card", "big", "card"], "bites": 1, "shouts": 1,
               "rush_a": [1, 1, 2, 1, 1], "rush_b": [1, 1, 1], "button": True, "head": 0, "least": 17.5},
 }
 
-FEEL = set("""love loved loves heart hate fault sorry done world dead die dying kill killed never always remember
+FEEL = set("""love loved loves heart hate fault sorry world dead die dying kill killed never always remember
 forgive broke broken crush destroy passion passions afraid scared freaked nightmare nightmares change changed
 lesson trust lie lied alone home end ending fight war save lost lose believe dream fear hope truth promise
 sacrifice family revenge blood power free chance everything nothing life death together gone wrong worse forgot
 forget mistake heart enemy future past ready time stop run hurt saved jerk admit whatever stupid idiot liar shut
-betray left leaving""".split())
+betray left leaving blade sword dark darkness shadow innocent quest hunter hunt dangerous danger closer kindred
+spirit soul dawn night legend fate destiny fire rise fall last memory memories earth lesson learned forever
+secret secrets journey survive monster beast dragon hero brave courage cold storm curse wild""".split())
+# everyday words that make a line read flat on a title card ("we're almost done", "sit still")
+PLAIN = set("""almost just really maybe gonna wanna okay ok yeah yep guys thing things stuff sit nice pretty kinda
+got totally actually anyway cool fine sure um uh hey ow""".split())
+TAGS = {"you know", "right", "okay", "ok", "huh", "man", "then", "though", "yeah", "please", "you see"}
+FILLER = set("""i you he she it we they me him us them all just so very too then there here this what who
+no yes oh not""".split())
+SPLIT_BEFORE = set("than to when until but and if because before after where who what for or while unless".split())
+STIFF_END = set("""a an the to and or but so if than that these those my your his our their its is are was were
+be been has have had will would can could should must not of in on at with from""".split())
 ORDER = set("""remind be look listen go move come tell stop let get run don't do take give help wait hold leave
 find show keep follow trust think remember forget say abort shoot fire hurry""".split())
 SWEAR = set("dick damn hell shit fuck fucking ass asses bastard crap bitch bloody".split())
@@ -123,6 +141,7 @@ def line_feats(p: dict, duration: float) -> dict:
         "number": 1.0 if re.search(r"\d", text) else 0.0,
         "trail": 1.0 if (text.rstrip().endswith(("...", "…")) or (text[:1].islower())) else 0.0,
         "single": 1.0 if n <= 1 else 0.0,
+        "plain": _clip(sum(1 for w in ws if w in PLAIN) / 1.5),
     }
 
 
@@ -203,13 +222,44 @@ def candidates(st: dict) -> dict:
             p["timing_ok"] = _timing_ok(st["words"], start, end)
             pieces.append(p)
     shots = []
+    extra = 1 + max([int(s["index"]) for s in st["shots"]] or [0])
     for s in st["shots"]:
         if s.get("credits"):
             continue
-        s = dict(s, start_s=s["start"] / fps, end_s=s["end"] / fps)
-        s["feats"] = shot_feats(s, dur)
-        shots.append(s)
+        for part in _parts(st, s):
+            if part is not s:
+                part["index"], extra = extra, extra + 1
+            part = dict(part, start_s=part["start"] / fps, end_s=part["end"] / fps)
+            part["feats"] = shot_feats(part, dur)
+            shots.append(part)
     return {"lines": lines, "pieces": pieces, "shots": shots, "duration": dur, "fps": fps}
+
+
+def _parts(st: dict, s: dict) -> list[dict]:
+    """A long take holds several moments (a camera move, a new action): one of LONG_SHOT seconds or more
+    is offered as parts of about PART_SECONDS each, so a film made of a few long takes still gives a
+    trailer enough different pictures. Each part is described from its own frames."""
+    fps = float(st["fps"])
+    if s["seconds"] < LONG_SHOT or st.get("motion") is None:
+        return [s]
+    n = int(s["seconds"] // PART_SECONDS)
+    motion = np.asarray(st["motion"], dtype=np.float64)
+    bright = np.asarray(st["bright"], dtype=np.float64)
+    sat = np.asarray(st["sat"], dtype=np.float64)
+    span = max(1, int(round(fps / 4)))
+    edges = [int(round(s["start"] + (s["end"] - s["start"]) * i / n)) for i in range(n + 1)]
+    out = []
+    for a, b in zip(edges, edges[1:]):
+        inner = motion[a + 1:b]
+        if not len(inner):
+            continue
+        peak = float(np.convolve(inner, np.ones(span) / span, mode="valid").max()) if len(inner) >= span \
+            else float(inner.mean())
+        mean_b = float(bright[a:b].mean())
+        out.append(dict(s, start=a, end=b, seconds=round((b - a) / fps, 3), part_of=s["index"],
+                        motion_mean=round(float(inner.mean()), 4), motion_peak=round(peak, 4),
+                        bright=round(mean_b, 4), sat=round(float(sat[a:b].mean()), 4), dark=mean_b < _study.DARK))
+    return out or [s]
 
 
 # ------------------------------------------------------------------ choosing
@@ -248,26 +298,83 @@ def _said(p: dict, texts: list[str]) -> bool:
     return False
 
 
-def card_text(line: str) -> str | None:
-    """A title card made from one of the film's own lines: lead-in words and names taken off, 2 to 5 words."""
+def _card_clean(line: str) -> str | None:
+    """A line made ready for a card: lead-ins ("Look,"), names ("Tom,") and tags (", you know") taken off;
+    None when it is two sentences or trails off."""
     t = line.strip().strip('"').replace("…", "...")
     if t.endswith("...") or not t:
         return None
     parts = [x.strip() for x in t.split(",")]
     while len(parts) > 1 and (parts[0].lower() in LEAD_INS or _single_name(parts[0])):
         parts.pop(0)
-    while len(parts) > 1 and _single_name(parts[-1].rstrip(".!?")):
+    while len(parts) > 1 and (_single_name(parts[-1].rstrip(".!?"))
+                              or parts[-1].rstrip(".!?").lower() in TAGS):
         parts.pop()
     t = ", ".join(parts).rstrip(".!")
     if "." in t.rstrip(".") or "!" in t:     # two sentences: not a card
         return None
-    ws = _words(t)
-    if not 2 <= len(ws) <= 5:
-        return None
+    return t or None
+
+
+def _cut_off(ws: list[str]) -> bool:
     last = ws[-1].lower()
-    if last in DANGLING or (len(ws) >= 3 and ws[-2].lower() == "to" and last in NEEDS_OBJECT):
+    return last in DANGLING or (len(ws) >= 3 and ws[-2].lower() == "to" and last in NEEDS_OBJECT)
+
+
+def _says_something(words: list[str]) -> bool:
+    """True when some word here carries meaning (not only "at all", "of the", "to you")."""
+    return any(w.strip(",.!?").lower().replace("’", "'") not in STIFF_END | FILLER for w in words)
+
+
+def card_text(line: str) -> str | None:
+    """A title card made from one of the film's own lines: lead-in words and names taken off, 2 to 5 words."""
+    t = _card_clean(line)
+    if not t:
+        return None
+    ws = _words(t)
+    if not 2 <= len(ws) <= 5 or _cut_off(ws):
         return None                       # "You've only failed to see": the thought is cut off
     return t
+
+
+def card_pair(line: str, strict: bool = True) -> tuple[str, str] | None:
+    """One line told across two cards with a shot between them, the way trailers build a sentence
+    ("You are closer" ... "than you know"). Split at a comma or before a joining word, never after
+    "the", "to" or "has", each half 2 to 5 words. None when the line does not split well."""
+    t = _card_clean(line)
+    if not t or t.rstrip().endswith("?"):
+        return None
+    toks = t.split()
+    if not 5 <= len(_words(t)) <= 8 or len(toks) != len(_words(t)) or _cut_off(_words(t)):
+        return None                       # four words or fewer read best on one card
+    best, best_score = None, -1.0
+    for k in range(2, len(toks) - 1):
+        a, b = toks[:k], toks[k:]
+        if not (2 <= len(a) <= 4 and 2 <= len(b) <= 5):
+            continue
+        end = a[-1].rstrip(",").lower().replace("’", "'")
+        if end in STIFF_END or (strict and not (_says_something(a) and _says_something(b))):
+            continue                      # never "No, nothing" ... "at all": each card must say something
+        score = (2.0 if a[-1].endswith(",") else 0.0) + (1.5 if b[0].lower() in SPLIT_BEFORE else 0.0)
+        score += 0.3 * (len(b) >= len(a)) - 0.4 * abs(len(a) - len(b)) + 1.0
+        if score > best_score:
+            best, best_score = (" ".join(a).rstrip(","), " ".join(b)), score
+    if not best or best[0].lower() == best[1].lower():
+        return None
+    return best
+
+
+def user_cards(text: str | None) -> list[dict]:
+    """The user's own words for the title cards (a tagline): "One village / one llama" is told across two
+    cards with a shot between them; one line without a slash is split the same way when it splits well,
+    else it is one card. Each card keeps at most 7 words."""
+    parts = [" ".join(x.split()) for x in re.split(r"\s*[/|\n]\s*", text or "") if x.strip()][:2]
+    if len(parts) == 1 and len(_words(parts[0])) > 5:
+        parts = list(card_pair(parts[0], strict=False) or parts)   # the user's own words are theirs to judge
+    parts = [" ".join(x.split()[:7]) for x in parts]
+    if len(parts) == 2:
+        return [{"text": parts[0], "from": "user", "pair": 1}, {"text": parts[1], "from": "user", "pair": 2}]
+    return [{"text": t, "from": "user"} for t in parts]
 
 
 def _single_name(s: str) -> bool:
@@ -275,13 +382,16 @@ def _single_name(s: str) -> bool:
     return len(ws) == 1 and ws[0][:1].isupper() and ws[0] not in NOT_NAME
 
 
-def choose(cands: dict, taste: Taste, counts: dict | None = None, avoid: set | None = None) -> dict:
+def choose(cands: dict, taste: Taste, counts: dict | None = None, avoid: set | None = None,
+           avoid_shots: set | None = None) -> dict:
     """The rules' picks for every job; `counts` says how many of each the longest cut needs, `avoid` names
-    pieces not to use for sound (e.g. ones the listening check could not hear in full)."""
+    pieces not to use for sound (e.g. ones the listening check could not hear in full), `avoid_shots` the
+    shots not to show (e.g. ones with credits over the picture)."""
     c = {"cold": 3, "bites": int(round(taste.knob("bites"))), "shouts": 2, "cards": 2, "big": 4, "rush": 18}
     c.update(counts or {})
     avoid = set(avoid or ())
-    dur, shots = cands["duration"], cands["shots"]
+    dur = cands["duration"]
+    shots = [s for s in cands["shots"] if s["index"] not in (avoid_shots or ())]
     all_pieces = cands["pieces"]
     pieces = [p for p in all_pieces if p.get("timing_ok", True) and p["id"] not in avoid]
     picks = {"cold": [], "bites": [], "shouts": [], "button": None, "cards": [], "big": [], "rush": [],
@@ -341,8 +451,8 @@ def choose(cands: dict, taste: Taste, counts: dict | None = None, avoid: set | N
                 and p["clean_db"] >= 1.0 and p["id"] not in ids]
         picks["shouts"] += _greedy(pool, lambda p: taste.score("shout", p["feats"]), c["shouts"] - len(ids), 3.0, taken)
 
-    # quote cards from short lines not heard elsewhere
-    cards = []
+    # quote cards from lines not heard elsewhere: a short line on one card, or one line told across two
+    cards, pairs = [], []
     for p in all_pieces:
         if p["first"] != p["last"] or p["prob"] < 0.85 or p["end"] > latest * dur:
             continue
@@ -350,15 +460,28 @@ def choose(cands: dict, taste: Taste, counts: dict | None = None, avoid: set | N
         if t:
             f = dict(p["feats"], short=1.0 if 2 <= len(_words(t)) <= 5 else 0.0, name=1.0 if _has_name(t) else 0.0)
             cards.append(dict(p, card=t, feats_card=f))
-    got = _greedy(cards, lambda p: taste.score("card", p["feats_card"]), c["cards"], 5.0, list(taken))
-    picks["cards"] = [{"text": p["card"], "from": p["id"]} for p in got]
-    on_cards = [(p["start"], p["end"]) for p in got]     # a line read on a card is not also heard
+        two = card_pair(p["text"])
+        if two and not _has_name(" ".join(two)):
+            f = dict(p["feats"], short=1.0, name=0.0, pair=1.0)
+            pairs.append(dict(p, card=two, feats_card=f))
+    score = lambda p: taste.score("card", p["feats_card"])       # noqa: E731
+    on_card = _greedy(cards, score, c["cards"], 5.0, list(taken))
+    pairs = [p for p in pairs if not any(_overlap(p["start"], p["end"], a, b, 5.0) for a, b in taken)]
+    top_pair = max(pairs, key=score, default=None)
+    if top_pair and score(top_pair) > (score(on_card[0]) if on_card else -1e9):
+        on_card = [top_pair]
+        picks["cards"] = [{"text": top_pair["card"][0], "from": top_pair["id"], "pair": 1},
+                          {"text": top_pair["card"][1], "from": top_pair["id"], "pair": 2}]
+    else:
+        picks["cards"] = [{"text": p["card"], "from": p["id"]} for p in on_card]
+    on_cards = [(p["start"], p["end"]) for p in on_card]     # a line read on a card is not also heard
 
     def unread(p):
         return all(p["end"] <= a or p["start"] >= b for a, b in on_cards)
 
     def said():
-        return [q["text"] for q in picks["cold"] + picks["shouts"] + picks["bites"]] + [x["text"] for x in picks["cards"]]
+        return ([q["text"] for q in picks["cold"] + picks["shouts"] + picks["bites"]]
+                + [p["text"] for p in on_card])
 
     # bites: clear, meaningful lines from the middle of the film
     pool = [p for p in pieces if 0.12 * dur <= p["start"] <= (latest - 0.02) * dur and p["end"] - p["start"] <= 4.6
@@ -384,20 +507,23 @@ def choose(cands: dict, taste: Taste, counts: dict | None = None, avoid: set | N
     if scene_span:
         spoken.append(scene_span)
     pool = [s for s in shots if s["seconds"] >= 2.3 and 0.03 * dur <= s["start_s"] <= 0.8 * dur and not s["dark"]]
-    picks["big"] = _greedy(pool, lambda s: taste.score("big", s["feats"]), c["big"], 10.0, list(spoken))
+    # shots are kept apart in a long film so the cut spans it; a short film (a few minutes) has no room
+    # for that, and any gap at all would rule out the shots next to each one used
+    gap = _clip((dur - 240.0) / 360.0)
+    picks["big"] = _greedy(pool, lambda s: taste.score("big", s["feats"]), c["big"], 10.0 * gap, list(spoken))
     used = list(spoken) + [(s["start_s"], s["end_s"]) for s in picks["big"]]
     pool = [s for s in shots if s["seconds"] >= 0.75 and 0.25 * dur <= s["start_s"] <= min(0.97, latest + 0.05) * dur
             and s["bright"] >= 0.1]
-    picks["rush"] = _greedy(pool, lambda s: taste.score("rush", s["feats"]), c["rush"], 1.5, used)
+    picks["rush"] = _greedy(pool, lambda s: taste.score("rush", s["feats"]), c["rush"], 1.5 * gap, used)
 
     # spares, used only when a cut would come out too short: a film with little or no talk (no opening
     # scene, bites or button) is told by its pictures, so it needs more of them
     pool = [s for s in shots if s["seconds"] >= 2.0 and 0.03 * dur <= s["start_s"] <= 0.85 * dur and not s["dark"]]
-    picks["spare_big"] = _greedy(pool, lambda s: taste.score("big", s["feats"]), 12, 5.0, list(used))
+    picks["spare_big"] = _greedy(pool, lambda s: taste.score("big", s["feats"]), 12, 5.0 * gap, list(used))
     used += [(s["start_s"], s["end_s"]) for s in picks["spare_big"]]
     pool = [s for s in shots if s["seconds"] >= 0.75 and 0.1 * dur <= s["start_s"] <= min(0.97, latest + 0.05) * dur
             and s["bright"] >= 0.1]
-    picks["spare_rush"] = _greedy(pool, lambda s: taste.score("rush", s["feats"]), 16, 1.5, used)
+    picks["spare_rush"] = _greedy(pool, lambda s: taste.score("rush", s["feats"]), 16, 1.5 * gap, used)
     return picks
 
 
@@ -474,7 +600,7 @@ def _word_edges(st: dict, t0: float, t1: float) -> tuple[float, float]:
     for w in st["words"]:
         if w["start"] < t0 - 0.005 and w["end"] > prev_end:
             prev_end = w["end"]
-        if w["start"] > t1 + 0.005 and w["start"] < next_start:
+        if w["start"] >= t1 - 0.001 and w["start"] < next_start:     # a word starting right as the piece ends counts
             next_start = w["start"]
     return prev_end, next_start
 
@@ -573,6 +699,14 @@ class Grid:
             n += 1
         return n
 
+    def even_beats(self, seconds: float, least: float = 0.0) -> int:
+        """The even number of beats (at least 2) closest to this many seconds at the music's tempo, and
+        never shorter than `least` seconds."""
+        n = max(2, 2 * int(seconds / self.period / 2 + 0.5))
+        while n * self.period < least - 1e-6:
+            n += 2
+        return n
+
     @property
     def available(self) -> int:
         """How many beats of real music there are after the body starts."""
@@ -630,14 +764,16 @@ def plan(kind: str, picks: dict, st: dict, music: dict, taste: Taste, title: str
     big = [s for s in picks["big"]]
     cards = list(picks["cards"])
     pace = taste.knob("pace")
-    big_beats = 4 if pace < 1.25 else 2
+    big_beats = grid.even_beats(BIG_SECONDS if pace < 1.25 else BIG_SECONDS / 2)    # same time at any tempo
+    card_beats = grid.even_beats(CARD_SECONDS, least=1.9)
     bi = ci = 0
-    for slot in f["act1"]:
+    paired = len(cards) >= 2 and cards[0].get("pair") == 1 and cards[1].get("pair") == 2
+    for slot in f["act1_pair"] if paired else f["act1"]:
         if slot == "big" and bi < len(big):
             body.append(("big", big_beats, big[bi]))
             bi += 1
         elif slot == "card" and ci < len(cards):
-            body.append(("card", 4, cards[ci]))
+            body.append(("card", card_beats, cards[ci]))
             ci += 1
     nb = f["bites"] if kind != "trailer" else int(round(taste.knob("bites")))
     heard = [(p["start"], p["end"]) for p in keep]      # a line already heard in the opening is not heard again
@@ -646,7 +782,7 @@ def plan(kind: str, picks: dict, st: dict, music: dict, taste: Taste, title: str
     accents = [s for s in picks.get("spare_big", []) if s.get("index") not in taken_idx]
     for i, p in enumerate(fresh[:nb]):
         if i and accents:      # never two lines back to back: a quick shot between them lets each one land
-            body.append(("big", ACCENT_BEATS, accents.pop(0)))
+            body.append(("accent", grid.even_beats(ACCENT_SECONDS), accents.pop(0)))
         body.append(("bite", None, p))
     rush = list(picks["rush"])
     rush_used = 0
@@ -666,45 +802,62 @@ def plan(kind: str, picks: dict, st: dict, music: dict, taste: Taste, title: str
     rush_slots(f["rush_b"])
     _fill(body, f, picks, st, grid, taste, fps, frame, big_beats, credit is not None and kind == "trailer")
 
-    k = 0
-    placed: list[dict] = []
-    for kind_, beats, item in body:
-        if kind_ in ("big", "rush"):
-            n = grid.frames(k, beats)
-            s = item
-            src = _study.lively_window(st, s["start"], s["end"], n)
-            if src is None:
-                continue
-            placed.append(dict(type="film", role=kind_, src=src, frames=n, sound=False, pick=f"s{s['index']}",
-                               beat=k, beats=beats))
-            k += beats
-        elif kind_ == "card":
-            n = grid.frames(k, beats)
-            placed.append(dict(type="card", kind="line", text=item["text"], frames=n, beat=k, beats=beats,
-                               pick=item.get("from")))
-            k += beats
-        else:   # a spoken bite or shout on the grid
-            a0, a1 = sound_window(st, item, taste)
-            beats_n = max(2, grid.beats_for(a1 - a0 + 0.08, k))
-            src = None
-            prev = placed[-1] if placed else None
-            lead = LEAD - (max(0, prev["audio_out"] - prev["frames"]) if prev and prev.get("sound") else 0)
-            for extra in (0, 1, 2):
-                n = grid.frames(k, beats_n + extra)
-                src = fit_fixed(st, a0, a1, n, lead=lead)
-                if src is not None:
-                    beats_n += extra
-                    break
-            if src is None:
-                notes.append(f"Left out \"{item['text'][:40]}\": no clean way to cut it.")
-                continue
-            n = grid.frames(k, beats_n)
-            placed.append(dict(type="film", role=kind_, src=src, frames=n, sound=True, line=item["text"],
-                               clean_db=item["clean_db"], pick=item["id"], beat=k, beats=beats_n,
-                               speech=[item["start"], item["end"]], **_audio_frames(a0, a1, src, n, fps)))
-            k += beats_n
+    def place(body: list) -> tuple[list[dict], int, list[str]]:
+        k = 0
+        placed: list[dict] = []
+        notes: list[str] = []
+        for kind_, beats, item in body:
+            if kind_ in ("big", "rush", "accent"):
+                n = grid.frames(k, beats)
+                s = item
+                src = _study.lively_window(st, s["start"], s["end"], n)
+                if src is None:
+                    continue
+                placed.append(dict(type="film", role="big" if kind_ == "accent" else kind_, src=src, frames=n,
+                                   sound=False, pick=f"s{s['index']}", beat=k, beats=beats))
+                k += beats
+            elif kind_ == "card":
+                n = grid.frames(k, beats)
+                placed.append(dict(type="card", kind="line", text=item["text"], frames=n, beat=k, beats=beats,
+                                   pick=item.get("from")))
+                k += beats
+            else:   # a spoken bite or shout on the grid
+                a0, a1 = sound_window(st, item, taste)
+                beats_n = max(2, grid.beats_for(a1 - a0 + 0.08, k))
+                src = None
+                prev = placed[-1] if placed else None
+                lead = LEAD - (max(0, prev["audio_out"] - prev["frames"]) if prev and prev.get("sound") else 0)
+                for extra in (0, 1, 2):
+                    n = grid.frames(k, beats_n + extra)
+                    src = fit_fixed(st, a0, a1, n, lead=lead)
+                    if src is not None:
+                        beats_n += extra
+                        break
+                if src is None:
+                    notes.append(f"Left out \"{item['text'][:40]}\": no clean way to cut it.")
+                    continue
+                n = grid.frames(k, beats_n)
+                placed.append(dict(type="film", role=kind_, src=src, frames=n, sound=True, line=item["text"],
+                                   clean_db=item["clean_db"], pick=item["id"], beat=k, beats=beats_n,
+                                   speech=[item["start"], item["end"]], **_audio_frames(a0, a1, src, n, fps)))
+                k += beats_n
+        return placed, k, notes
+
+    # a cut longer than the music loses its middle first (a bite and its accent, then an opening shot), so the
+    # rush and its shouts, the climax, are kept; only then is anything taken off the end
+    limit = grid.available
+    placed, k, skipped = place(body)
+    while k > limit:
+        drop = _middle_to_drop(body)
+        if drop is None:
+            break
+        for i in sorted(drop, reverse=True):
+            body.pop(i)
+        placed, k, skipped = place(body)
+        notes.append("Shortened to fit the music.")
+    notes.extend(skipped)
     # fit inside the music there is, then end on a bar line (where the music will stop dead)
-    per_bar, limit = grid.per_bar, grid.available
+    per_bar = grid.per_bar
     shots_by_pick = {f"s{s['index']}": s for s in picks["rush"] + picks["big"]}
     while k > limit and placed:
         k -= placed.pop()["beats"]
@@ -764,6 +917,26 @@ def plan(kind: str, picks: dict, st: dict, music: dict, taste: Taste, title: str
             "bpm": music.get("bpm"), "music_kind": music.get("kind")}
 
 
+def _middle_to_drop(body: list) -> list[int] | None:
+    """What to take out of the body when the cut is longer than the music: the last spoken bite (with the
+    quick shot before it) while two or more are left, then opening shots down to two, then the last spoken
+    bite; None when only the climax would be left to cut (the end is trimmed then)."""
+    bites = [i for i, x in enumerate(body) if x[0] == "bite"]
+    if len(bites) >= 2:
+        i = bites[-1]
+        return [i - 1, i] if i and body[i - 1][0] == "accent" else [i]
+    bigs = [i for i, x in enumerate(body) if x[0] == "big"]
+    if len(bigs) > 2:
+        cards = [i for i, x in enumerate(body) if x[0] == "card"]
+        keep_near = {i - 1 for i in cards} | {i + 1 for i in cards}      # the shot between two halves of a line
+        loose = [i for i in bigs if i not in keep_near] or bigs
+        return [loose[-1]]
+    if bites:
+        i = bites[-1]
+        return [i - 1, i] if i and body[i - 1][0] == "accent" else [i]
+    return None
+
+
 def _fill(body: list, f: dict, picks: dict, st: dict, grid: "Grid", taste: Taste, fps: float, head: int,
           big_beats: int, credit: bool) -> None:
     """A cut that would come out shorter than its format's least length (a film with little or no talk:
@@ -785,7 +958,7 @@ def _fill(body: list, f: dict, picks: dict, st: dict, grid: "Grid", taste: Taste
     need = f.get("least", 0.0)
     if length(body) >= need:
         return
-    used = {x[2].get("index") for x in body if x[0] in ("big", "rush")}
+    used = {x[2].get("index") for x in body if x[0] in ("big", "rush", "accent")}
     slow = [s for s in picks.get("spare_big", []) if s.get("index") not in used]
     quick = [s for s in picks.get("spare_rush", []) if s.get("index") not in used]
     at = 0

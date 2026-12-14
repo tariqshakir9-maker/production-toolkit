@@ -360,7 +360,17 @@ def test_the_last_card_line_reaches_the_engine(demo, tmp_path, monkeypatch):
     app._child(str(tmp_path / "f.mp4"), str(tmp_path / "out"), {"title": "Q", "credit": "A film by Q"}, {}, q, stop)
     assert seen["credit"] == "A film by Q"
     app._child(str(tmp_path / "f.mp4"), str(tmp_path / "out"), {"title": "Q"}, {}, q, stop)
-    assert seen["credit"] is None
+    assert seen["credit"] is None and seen["cards"] is None
+    app._child(str(tmp_path / "f.mp4"), str(tmp_path / "out"), {"title": "Q", "cards": "One village / one llama"},
+               {}, q, stop)
+    assert seen["cards"] == "One village / one llama"
+
+
+def test_card_words_are_kept_for_their_own_film():
+    from toolkit.trailer import app
+    settings = {"card_words": {"/films/a.mp4": "One village / one llama"}}
+    assert app.card_words(settings, "/films/a.mp4") == "One village / one llama"
+    assert app.card_words(settings, "/films/b.mp4") == "" and app.card_words({}, None) == ""
 
 
 @pytest.mark.skipif(not _have_screen(), reason="needs a display and tkinter")

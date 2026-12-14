@@ -77,7 +77,10 @@ def plan_checks(plan: dict, st: dict) -> list[dict]:
         items.append(_item("Sound design on its moments", not off,
                            f"{len(hits)} hits land on picture changes; {len(rises)} risers, swells and whooshes end exactly on them."
                            if not off else "Off the picture: " + "; ".join(off[:3]) + "."))
-    if plan.get("music_kind") == "none":
+    if plan.get("music_kind") == "none" and plan.get("score"):
+        items.append(_item("Music", True, "No steady music in the film, so Cutline wrote a trailer pulse for this cut "
+                                          "(your own track will make it stronger)."))
+    elif plan.get("music_kind") == "none":
         items.append(_item("Music", False, "No steady music was found in the film: add your own track for a stronger cut."))
     return items
 
@@ -91,21 +94,28 @@ def _tiny(video: Path, size: tuple[int, int], crop: tuple[int, int, int, int] | 
     return np.frombuffer(raw[:k * w * h], dtype=np.uint8).reshape(k, h, w).astype(np.float32) / 255.0
 
 
-def dissolve_glitches(plan: dict, frames: np.ndarray, jump: float = 0.6, share: float = 0.04) -> list[str]:
+def dissolve_glitches(plan: dict, frames: np.ndarray, jump: float = 0.6, share: float = 0.04,
+                      st: dict | None = None) -> list[str]:
     """Times of frames in or beside a dissolve that look like neither the frame before nor the frame after
-    (a one-frame flash: what a mixing fault looks like). A true dissolve changes a little every frame."""
+    (a one-frame flash: what a mixing fault looks like). A true dissolve changes a little every frame.
+    With the film's study, a jump the film itself has there (flickering lights, a flash) is not counted."""
     fps = plan["fps"]
     out = []
     for i, e in enumerate(plan["events"][:-1]):
         h = int(e.get("x_out", 0) or 0)
         if not h:
             continue
-        cut = plan["events"][i + 1]["rec"]
+        nxt = plan["events"][i + 1]
+        cut = nxt["rec"]
         for k in range(max(1, cut - h - 1), min(len(frames) - 1, cut + h + 1)):
             d = np.minimum(np.abs(frames[k] - frames[k - 1]), np.abs(frames[k] - frames[k + 1]))
-            if float((d > jump).mean()) > share:      # a real dissolve moves each spot a little at a time
-                out.append(f"{k / fps:.2f}s")
-                break
+            if float((d > jump).mean()) <= share:      # a real dissolve moves each spot a little at a time
+                continue
+            if st is not None and any(x.get("type") == "film" and _film_jumps(st, int(x["src"]) + k - x["rec"])
+                                      for x in (e, nxt)):
+                continue                                # the film's own picture jumps there
+            out.append(f"{k / fps:.2f}s")
+            break
     return out
 
 
@@ -254,8 +264,28 @@ def flashes(plan: dict, st: dict, video: Path) -> list[str]:
         k = bisect_left(cuts, src - 1)
         if k < len(cuts) and abs(cuts[k] - src) <= 1:
             continue
+        if _film_jumps(st, src):
+            continue                     # the film itself changes there (a flash of light, a whip): seen bigger
+                                         # in a tall crop, it can look like a cut, but it is the film's own picture
         out.append(f"{c / fps:.2f}s")
     return out
+
+
+def _film_jumps(st: dict, src: int) -> bool:
+    """True when the film's own picture changes suddenly at this frame (light, a flash, a whip pan): its
+    brightness jumps or its movement spikes well above the frames around it."""
+    bright, motion = st.get("bright"), st.get("motion")
+    if bright is None or motion is None:
+        return False
+    bright, motion = np.asarray(bright, dtype=float), np.asarray(motion, dtype=float)
+    n = min(len(bright), len(motion))
+    for s in range(max(1, src - 1), min(n, src + 2)):
+        if abs(bright[s] - bright[s - 1]) >= 0.03:
+            return True
+        near = float(np.median(motion[max(0, s - 12):s + 12]))
+        if motion[s] - near >= 0.035 and motion[s] >= 2.0 * near:
+            return True
+    return False
 
 
 def _norm(text: str) -> list[str]:
@@ -319,7 +349,7 @@ def video_checks(plan: dict, st: dict, video: Path, film: str | None = None) -> 
                        "Every title card stays inside the title-safe frame." if not outside else ", ".join(outside)))
     mixes = [(e, plan["events"][i + 1]) for i, e in enumerate(plan["events"][:-1]) if e.get("x_out")]
     if mixes:
-        odd = dissolve_glitches(plan, _tiny(video, (W, H), None))
+        odd = dissolve_glitches(plan, _tiny(video, (W, H), None), st=st)
         items.append(_item("Dissolves blend cleanly", not odd,
                            f"All {len(mixes)} dissolves blend with no odd frame."
                            if not odd else "Look at " + ", ".join(odd[:6])))

@@ -552,3 +552,44 @@ def test_no_internet_for_the_first_download_says_what_to_do(monkeypatch):
         study.fetch_model("large-v3-turbo", study._Progress(None, "listen"), None)
     words = A.friendly_error(e.value)
     assert "needs the internet once" in words and "Make trailers again" in words
+
+
+def _credits_picture(lines=14, size=(640, 360)):
+    """Credits over a soft picture: a gradient with a few blurred shapes, white names in rows."""
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+    from toolkit.trailer import cards
+    w, h = size
+    yy, xx = np.mgrid[0:h, 0:w]
+    base = (60 + 80 * xx / w + 30 * np.sin(yy / 40.0)).astype(np.uint8)
+    im = Image.fromarray(base).filter(ImageFilter.GaussianBlur(3))
+    d = ImageDraw.Draw(im)
+    font = ImageFont.truetype(cards.font_path(), 13)
+    for i in range(lines):
+        d.text((330, 20 + i * 23), ["Directed by", "Pablo Vazquez", "Story", "Sam Lee", "Music",
+                                     "Jan Morgenstern", "Animation"][i % 7], fill=245, font=font)
+    return np.asarray(im)
+
+
+def _texture(kind: str, size=(640, 360), seed=3):
+    """Grass (thin bright blades everywhere) or a cobbled wall (rows of small highlights)."""
+    rng = np.random.default_rng(seed)
+    w, h = size
+    g = np.full((h, w), 90.0)
+    if kind == "grass":
+        for _ in range(2500):
+            x, y, n = rng.integers(0, w), rng.integers(0, h), rng.integers(6, 22)
+            g[y:y + n, x] = 200
+    else:
+        for r in range(0, h, 12):
+            off = 8 if (r // 12) % 2 else 0
+            for c in range(off, w, 16):
+                g[r + 2:r + 9, c + 2:c + 13] = 150 + rng.integers(0, 60)
+    return g.astype(np.uint8)
+
+
+def test_lettering_over_the_picture_is_seen_and_textures_are_not():
+    pytest.importorskip("cv2")
+    assert study.lettered(_credits_picture())
+    assert not study.lettered(_credits_picture(lines=0))
+    assert not study.lettered(_texture("grass"))
+    assert not study.lettered(_texture("cobbles"))

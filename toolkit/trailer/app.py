@@ -375,7 +375,7 @@ def _child(film: str, out_dir: str, opts: dict, env: dict, q, stop) -> None:
     try:
         result = eng.run(film, out_dir, title=opts.get("title"), music=opts.get("music"),
                          cuts=tuple(opts.get("cuts") or ("teaser", "trailer", "phone")), progress=progress, stop=stop,
-                         credit=opts.get("credit") or None)
+                         credit=opts.get("credit") or None, cards=opts.get("cards") or None)
         q.put(("stopped",) if stop.is_set() else ("done", result))
     except BaseException as e:  # reported in the window
         if stop.is_set():
@@ -876,7 +876,8 @@ class App:
         q, stop = ctx.Queue(), ctx.Event()
         env = {"ANTHROPIC_API_KEY": self.key, "TOOLKIT_ENGINE": "claude" if self.key else ""}
         opts = {"title": title, "music": music, "cuts": list(cuts),
-                "credit": str(self.settings.get("credit") or "").strip() or None}
+                "credit": str(self.settings.get("credit") or "").strip() or None,
+                "cards": card_words(self.settings, film) or None}
         # not a daemon: the engine may start helpers of its own; the window stops it when it closes
         proc = ctx.Process(target=_child, args=(film, str(out), opts, env, q, stop), daemon=False)
         self.run = {"proc": proc, "q": q, "stop": stop, "t0": time.time(), "film": film, "title": title,
@@ -1149,6 +1150,23 @@ class App:
             save_settings(self.settings)
         credit.bind("<KeyRelease>", keep_credit, add="+")
         credit.bind("<FocusOut>", keep_credit, add="+")
+        film = self.home.film
+        if film:            # words for this film's title cards (a tagline), kept with the film
+            d.space(px(22))
+            d.label("Title card words")
+            d.text(f"Optional, for {self.cut_text(Path(film).name, 'small', px(300))}: your own words for the cards, "
+                   "such as \u201cOne village / one llama\u201d (a / splits them over two cards). Left empty, Cutline "
+                   "takes them from the film's own lines.", fill=look.DIM, font="small")
+            d.space(px(10))
+            words = d.entry("For example: The world has changed / so must we", card_words(self.settings, film))
+
+            def keep_words(_=None):
+                mine = dict(self.settings.get("card_words") or {})
+                mine[film] = words.get().strip()[:120]
+                self.settings["card_words"] = {k: v for k, v in mine.items() if v}
+                save_settings(self.settings)
+            words.bind("<KeyRelease>", keep_words, add="+")
+            words.bind("<FocusOut>", keep_words, add="+")
         d.space(px(22))
         d.label("About")
         version = app_version()
@@ -1540,6 +1558,11 @@ class Screen:
         x0 = c.bbox(t)[0] - px(14)
         c.create_oval(x0, self.foot_y - px(3.5), x0 + px(7), self.foot_y + px(3.5), fill=colour, width=0,
                       tags=("scr", "foot", "foot_eng"))
+
+
+def card_words(settings: dict, film: str | None) -> str:
+    """The user's own title card words for this film (set in Settings), or ""."""
+    return str((settings.get("card_words") or {}).get(film or "", "") or "").strip()
 
 
 class HomeScreen(Screen):

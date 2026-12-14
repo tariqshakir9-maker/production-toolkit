@@ -34,16 +34,18 @@ PRIOR: dict[str, dict[str, float]] = {
     # a line heard over the music (it has to be clear and mean something on its own)
     "bite": {"clean": 0.7, "sure": 1.0, "short": 0.8, "feel": 1.2, "order": 0.7, "you": 0.4, "name": 0.3,
              "question": 0.3, "exclaim": 0.0, "trail": -1.5, "number": -1.0, "single": -0.8, "loud": -0.5,
-             "dur": -0.3},
+             "dur": -0.3, "plain": -0.6},
     # a shouted line in the rush near the end
     "shout": {"exclaim": 1.0, "loud": 1.0, "feel": 0.8, "clean": 0.6, "sure": 0.8, "short": 0.6,
               "single": -0.5, "number": -1.0, "trail": -1.5},
     # the line played dry after the music stops: usually the funniest or most quotable one
     "button": {"long": 1.0, "turn": 0.9, "swear": 0.7, "me": 0.4, "name": 0.4, "clean": 1.0, "sure": 1.2,
-               "feel": 0.5, "question": -0.2, "exclaim": -0.2, "trail": -2.0, "number": -1.0},
+               "feel": 0.5, "question": -0.2, "exclaim": -0.2, "trail": -2.0, "number": -1.0, "plain": -1.0},
     # words for a title card taken from the film's own lines (when no AI writes them)
+    # ("pair": one line told across two cards with a shot between, the way trailers build a sentence)
     "card": {"short": 1.0, "sure": 1.5, "feel": 1.0, "question": -0.5, "exclaim": -0.3, "name": -1.0,
-             "you": -0.3, "me": -0.5, "trail": -2.0, "number": -1.0, "single": -1.0},
+             "you": -0.3, "me": -0.5, "trail": -2.0, "number": -1.0, "single": -1.0, "plain": -1.5,
+             "pair": 0.4},
     # big opening shots: lit, colourful, some movement, nobody talking
     "big": {"lit": 1.0, "colour": 0.6, "move": 0.4, "calm": 0.2, "talk": -0.8, "long": 0.5, "dark": -2.0,
             "early": 0.3},
@@ -94,8 +96,10 @@ class Taste:
     def __init__(self, weights: dict | None = None, knobs: dict | None = None, path: Path | None = None,
                  log: list | None = None, lessons: int = 0):
         self.weights = {r: dict(w) for r, w in (weights or PRIOR).items()}
-        for r, w in PRIOR.items():
-            self.weights.setdefault(r, dict(w))
+        for r, w in PRIOR.items():          # a rule added since these weights were saved starts at its prior
+            mine = self.weights.setdefault(r, dict(w))
+            for k, v in w.items():
+                mine.setdefault(k, v)
         self.knobs = {k: float((knobs or {}).get(k, v[0])) for k, v in KNOBS.items()}
         self.path = path
         self.log = list(log or [])[-200:]

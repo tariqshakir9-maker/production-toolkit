@@ -1177,3 +1177,65 @@ def frame_at(film, frame: int, fps: float, size=(320, 180)) -> bytes:
         msg = [x for x in out.stderr.decode(errors="replace").splitlines() if x.strip()]
         raise RuntimeError(f"could not show frame {frame} of {Path(film).name}" + (f" ({msg[-1]})" if msg else ""))
     return out.stdout
+
+
+# --------------------------------------------------------------------------- words on the picture
+TEXT_WIDTH = 640          # frames are read this wide to look for lettering
+TEXT_RULES = ((40, 150), (80, 40), (100, 40))   # (stroke contrast, letters on clear shared lines) that mean lettering
+
+
+def text_marks(gray: np.ndarray, contrast: float = 40.0) -> int:
+    """How many letter-like marks in a grey picture (0-255, about 640 wide) sit in rows with others like them,
+    with clear space just above and below: thin strokes at least `contrast` brighter than around them, of
+    similar height on a shared baseline, close together, on a line of their own. Credits over the picture
+    score in the hundreds; landscapes and faces stay near zero, and textures made of small highlights (grass,
+    roof tiles, cobbles) have no clear space around their rows, so they stay low."""
+    try:
+        import cv2
+    except Exception:          # without OpenCV the picture is not read for lettering
+        return 0
+    g = np.ascontiguousarray(gray, dtype=np.float32)
+    top = cv2.morphologyEx(g, cv2.MORPH_TOPHAT, cv2.getStructuringElement(cv2.MORPH_RECT, (9, 9)))
+    n, _, stats, _ = cv2.connectedComponentsWithStats((top > contrast).astype(np.uint8), connectivity=8)
+    comps = np.array([(x, y, w, h) for x, y, w, h, a in stats[1:]
+                      if 3 <= h <= 24 and 1 <= w <= 30 and 4 <= a <= 0.9 * w * h + 1], dtype=np.float64)
+    if len(comps) < 3:
+        return 0
+    x, y, w, h = comps.T
+    base = y + h
+    same_line = np.abs(base[:, None] - base[None, :]) <= 2
+    same_size = np.abs(h[:, None] - h[None, :]) <= np.maximum(2.0, 0.35 * h[:, None])
+    dx = np.abs(x[:, None] - x[None, :])
+    near = (dx > 0) & (dx <= 2.5 * np.maximum(h[:, None], 6.0))
+    lined = np.sum(same_line & same_size & near, axis=1) >= 2
+    bw = top > contrast
+    rows = bw.shape[0]
+    clear = 0
+    for i in np.flatnonzero(lined):
+        x0, y0, ww, hh = int(x[i]), int(y[i]), int(w[i]), int(h[i])
+        above = bw[max(0, y0 - hh // 2 - 2):max(0, y0 - 1), max(0, x0 - 2):x0 + ww + 2]
+        below = bw[min(rows, y0 + hh + 1):min(rows, y0 + hh + hh // 2 + 2), max(0, x0 - 2):x0 + ww + 2]
+        clear += (above.sum() + below.sum()) < 0.08 * max(1, above.size + below.size)
+    return int(clear)
+
+
+def lettered(gray: np.ndarray) -> bool:
+    """True when a grey picture carries lettering (see text_marks and TEXT_RULES)."""
+    return any(text_marks(gray, c) >= n for c, n in TEXT_RULES)
+
+
+def has_text(film, seconds: float) -> bool:
+    """True when the picture at this time carries lettering (credits over the picture, the film's own title):
+    a trailer shows the film, and puts its own words on its own cards."""
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{max(0.0, float(seconds)):.3f}", "-i", str(film),
+           "-map", "0:V:0", "-an", "-sn", "-frames:v", "1", "-vf", f"scale={TEXT_WIDTH}:-2:flags=area",
+           "-pix_fmt", "gray", "-f", "rawvideo", "-"]
+    try:
+        out = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=60, **_no_window())
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    if out.returncode != 0 or len(out.stdout) < TEXT_WIDTH * 2:
+        return False
+    rows = len(out.stdout) // TEXT_WIDTH
+    gray = np.frombuffer(out.stdout[:rows * TEXT_WIDTH], np.uint8).reshape(rows, TEXT_WIDTH)
+    return lettered(gray)

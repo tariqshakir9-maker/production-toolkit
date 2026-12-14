@@ -109,6 +109,42 @@ def _ai_picks(cands: dict, title: str, picks: dict, taste: Taste, log: list) -> 
     return merged
 
 
+def _no_lettering(film: str, cands: dict, taste: Taste, picks: dict, say=None, rounds: int = 3) -> dict:
+    """Shots with words on the picture (credits laid over the film, its own title) are swapped for others:
+    the trailer puts its own words on its own cards. Each chosen shot is looked at a third and two thirds in.
+    Lettering found late in the film is taken as the start of credits over the picture: from a few seconds
+    before it (credits fade in) to the end, no shot is used."""
+    from concurrent.futures import ThreadPoolExecutor
+    dur = float(cands["duration"])
+    seen: dict[int, list[float]] = {}           # shot -> the times lettering was found in it
+    avoid: set[int] = set()
+    for _ in range(rounds):
+        shots = [s for k in ("big", "rush", "spare_big", "spare_rush") for s in picks.get(k, [])]
+        fresh = list({s["index"]: s for s in shots if s["index"] not in seen}.values())
+        if say and fresh:
+            say("choose", 0.3, "Looking for words on the picture")
+        looks = [(s, s["start_s"] + f * s["seconds"]) for s in fresh for f in (0.33, 0.67)]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            found = list(pool.map(lambda x: study.has_text(film, x[1]), looks))
+        for s in fresh:
+            seen[s["index"]] = []
+        for (s, t), hit in zip(looks, found):
+            if hit:
+                seen[s["index"]].append(t)
+        late = [t for ts in seen.values() for t in ts if t >= 0.6 * dur]
+        new = {i for i, ts in seen.items() if ts}
+        if late:
+            start = min(late) - 3.0
+            new |= {s["index"] for s in cands["shots"] if s["end_s"] > start}
+        new -= avoid
+        if not new:
+            break
+        avoid |= new
+        picks = brain.choose(cands, taste, avoid_shots=avoid)
+    picks["lettered"] = sorted(avoid)
+    return picks
+
+
 def _runner_ups(cands: dict, picks: dict, taste: Taste) -> dict:
     """For learning later: what was used for each job, and the best of what was passed over."""
     used = {p["id"] for k in ("cold", "bites", "shouts") for p in picks[k]}
@@ -133,7 +169,7 @@ def _runner_ups(cands: dict, picks: dict, taste: Taste) -> dict:
 
 def run(film: str, out_dir: str, *, title: str | None = None, music: str | None = None,
         cuts: tuple = ORDER, progress=None, stop=None, credit: str | None = None, language: str | None = None,
-        keep_work: bool = False) -> dict:
+        keep_work: bool = False, cards: str | None = None) -> dict:
     """Make the cuts; returns {"folder", "title", "cuts": [...], "checks": {...}, "report"}."""
     t_start = time.time()
     film = str(Path(film).resolve())
@@ -193,8 +229,12 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
     say("choose", 0.1, "Weighing every line and shot")
     cands = brain.candidates(st)
     picks = brain.choose(cands, taste)
+    picks = _no_lettering(film, cands, taste, picks, say)
     say("choose", 0.4, f"Weighed {len(cands['pieces'])} lines and {len(cands['shots'])} shots")
     picks = _ai_picks(cands, title, picks, taste, log)
+    if cards and brain.user_cards(cards):          # the user's own words for the cards come first
+        picks["cards"] = brain.user_cards(cards)
+        log.append("The title cards use your own words.")
     thumbs = cache / "moments"
     thumbs.mkdir(parents=True, exist_ok=True)
     moments = [("cold", p["start"]) for p in picks["cold"]] + [("big", s["start_s"] + s["seconds"] / 2) for s in picks["big"]]
@@ -249,12 +289,17 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
                 break
             avoid |= failed
             log.append(f"{label}: swapped {len(failed)} line(s) that did not come through whole when listened to.")
-            picks = brain.choose(cands, taste, avoid=avoid)
+            lettered, mine = picks.get("lettered", []), picks["cards"]
+            picks = brain.choose(cands, taste, avoid=avoid, avoid_shots=set(lettered))
+            picks["lettered"] = lettered
+            if cards and brain.user_cards(cards):      # the user's words stay on the cards
+                picks["cards"] = mine
             plans = {k: (brain.plan(k, picks, st, m, taste, title, credit if k == "trailer" else None)
                          if k not in listened else plans[k]) for k in cuts}
         listened[kind] = items
         poster = cut.poster(video, plan, folder / f"{title} - {label}.jpg", posters)
-        xml = cut.editor_timeline(plan, film, st, m, clips, folder / f"{label} timeline", design=stems.get("design"))
+        xml = cut.editor_timeline(plan, film, st, m, clips, folder / f"{label} timeline", design=stems.get("design"),
+                                  score=stems.get("score"))
         say("cut", base + 1.0 / len(cuts), f"{label} made", str(poster))
         results.append({"kind": kind, "label": label, "video": str(video), "poster": str(poster),
                         "seconds": round(plan["total"] / plan["fps"], 2), "width": plan["size"][0],

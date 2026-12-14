@@ -38,6 +38,68 @@ def test_card_text_from_lines():
     assert brain.card_text("I'm...") is None
     assert brain.card_text("Go!") is None                          # one word is not a card
     assert brain.card_text("We have to follow our passions and be awesome in space.") is None
+    assert brain.card_text("It's not my fault, you know.") == "It's not my fault"   # the tag comes off
+
+
+def test_one_line_told_across_two_cards():
+    assert brain.card_pair("You are closer than you know.") == ("You are closer", "than you know")
+    assert brain.card_pair("This blade has a dark past.") == ("This blade", "has a dark past")
+    assert brain.card_pair("Remind her what love is.") == ("Remind her", "what love is")
+    assert brain.card_pair("Look, Celia, there's a lesson to be learned from this.") == (
+        "there's a lesson", "to be learned from this")
+    assert brain.card_pair("Nothing to worry about.") is None          # no half stands on its own
+    assert brain.card_pair("Shouldn't you be down there?") is None     # a question does not build
+    assert brain.card_pair("We're out of time, we're out of time!") is None   # the same words twice
+    assert brain.card_pair("I've been alone for as long as I can remember") is None   # too long
+    for line in ("It has shed much innocent blood.", "We have to follow our passions."):
+        a, b = brain.card_pair(line)
+        assert a.split()[-1].lower() not in brain.STIFF_END and 2 <= len(b.split()) <= 5
+
+
+def test_your_own_card_words():
+    assert [c["text"] for c in brain.user_cards("One village / one llama")] == ["One village", "one llama"]
+    assert [c.get("pair") for c in brain.user_cards("One village / one llama")] == [1, 2]
+    assert [c["text"] for c in brain.user_cards("The world has changed and so must we")] == [
+        "The world has changed", "and so must we"]
+    assert [c["text"] for c in brain.user_cards("Coming soon")] == ["Coming soon"]
+    assert brain.user_cards("") == [] and brain.user_cards(None) == []
+    assert len(brain.user_cards("a / b / c")) == 2
+
+
+def test_flat_everyday_words_count_against_a_card():
+    def feats(text):
+        return brain.line_feats({"text": text, "start": 10, "end": 12, "clean_db": 12, "level_db": -20,
+                                 "prob": 0.95}, 600)
+    t = Taste()
+    flat, strong = feats("We're almost done."), feats("The world's changed.")
+    assert flat["plain"] > 0 and strong["plain"] == 0
+    assert t.score("card", strong) > t.score("card", flat)
+
+
+def test_saved_taste_gains_new_rules(tmp_path):
+    old = {"version": 1, "weights": {"card": {"short": 2.0}}, "knobs": {}}
+    (tmp_path / "taste.json").write_text(json.dumps(old))
+    t = Taste.load(tmp_path / "taste.json")
+    assert t.weights["card"]["short"] == 2.0                      # what it learned is kept
+    assert t.weights["card"]["plain"] < 0 and "pair" in t.weights["card"]
+
+
+def test_a_strong_line_becomes_two_cards_in_every_cut():
+    st = {"fps": 24.0, "duration": 600.0, "frames": 14400, "cuts": [], "soft": [], "shots": []}
+    pieces = []
+    for i, (t0, text) in enumerate([(300.0, "You are closer than you know."), (420.0, "Sit still.")]):
+        f = brain.line_feats({"text": text, "start": t0, "end": t0 + 2, "clean_db": 15, "level_db": -20,
+                              "prob": 0.97}, 600)
+        pieces.append({"id": f"p{i}", "text": text, "start": t0, "end": t0 + 2, "first": i, "last": i,
+                       "prob": 0.97, "clean_db": 15, "level_db": -20, "n_words": len(text.split()),
+                       "scene": i, "feats": f, "timing_ok": True, "ends_scene": True})
+    cands = {"duration": 600.0, "shots": [], "pieces": pieces, "lines": []}
+    picks = brain.choose(cands, Taste())
+    assert [c["text"] for c in picks["cards"]] == ["You are closer", "than you know"]
+    assert [c.get("pair") for c in picks["cards"]] == [1, 2]
+    for kind in ("trailer", "teaser", "phone"):
+        lay = brain.FORMATS[kind]["act1_pair"]
+        assert lay.count("card") == 2 and lay[lay.index("card") + 1] == "big"   # a shot between the halves
 
 
 def test_feats_basics():
@@ -86,6 +148,10 @@ def test_sound_window_keeps_whole_words():
     assert a0 <= 9.50 and a1 >= 10.42                             # own words whole
     assert a1 <= 10.45                                            # not into "Run!"
     assert brain._timing_ok(words, 9.52, 10.4)
+    # the next line starts the instant this one ends ("Emo, why?" "Why?"): the sound stops there too
+    touching = words[:4] + [{"text": " Why?", "start": 10.4, "end": 10.8}]
+    a0, a1 = brain.sound_window({"words": touching, "duration": 60.0}, piece, Taste())
+    assert a1 <= 10.43
     squashed = words[:1] + [{"text": " You", "start": 9.5, "end": 9.5}] + words[2:]
     assert not brain._timing_ok(squashed, 9.5, 10.4)
 

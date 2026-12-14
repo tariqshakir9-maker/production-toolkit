@@ -1,6 +1,7 @@
 """`python -m toolkit.trailer` opens the Cutline window.
 
-`python -m toolkit.trailer make <film> -o <folder> [--title T] [--music file] [--cuts teaser,trailer,phone]`
+`python -m toolkit.trailer make <film> -o <folder> [--title T] [--music file] [--cuts teaser,trailer,phone]
+[--cards "One village / one llama"] [--credit "In cinemas this spring"]`
 runs the engine without the window and prints a line for each step (Ctrl+C stops it cleanly).
 """
 from __future__ import annotations
@@ -23,6 +24,9 @@ def make_command(argv: list[str]) -> int:
     p.add_argument("--title", help="the title on the cards (guessed from the file name if left out)")
     p.add_argument("--music", help="a music file to cut to (the film's own score if left out)")
     p.add_argument("--cuts", default=",".join(KNOWN_CUTS), help="which cuts, comma separated (default: all three)")
+    p.add_argument("--cards", help='your own words for the title cards, e.g. "One village / one llama" '
+                                   "(taken from the film's lines if left out)")
+    p.add_argument("--credit", help="a last card after the title in the trailer, e.g. \"In cinemas this spring\"")
     a = p.parse_args(argv)
     cuts = tuple(c.strip().lower() for c in a.cuts.split(",") if c.strip())
     wrong = [c for c in cuts if c not in KNOWN_CUTS]
@@ -46,7 +50,8 @@ def make_command(argv: list[str]) -> int:
 
     def work():
         try:
-            box["result"] = eng.run(a.film, a.out, title=a.title, music=a.music, cuts=cuts, progress=progress, stop=stop)
+            box["result"] = eng.run(a.film, a.out, title=a.title, music=a.music, cuts=cuts, progress=progress, stop=stop,
+                                    credit=a.credit, cards=a.cards)
         except BaseException as e:  # shown below
             box["error"] = e
     t0 = time.time()

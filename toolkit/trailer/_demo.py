@@ -399,7 +399,8 @@ def make_sample_film(path: str, seconds: float = 40.0, size: tuple[int, int] = (
 # ------------------------------------------------------------------ the pretend run
 
 def run(film: str, out_dir: str, *, title: str | None = None, music: str | None = None,
-        cuts: tuple = ("teaser", "trailer", "phone"), progress=None, stop=None, credit: str | None = None) -> dict:
+        cuts: tuple = ("teaser", "trailer", "phone"), progress=None, stop=None, credit: str | None = None,
+        cards: str | None = None) -> dict:
     """Pretends to make the trailers (same arguments and result as make.run)."""
     from PIL import Image
 
