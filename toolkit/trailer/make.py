@@ -323,8 +323,9 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
         log.append(f"The music could not be read ({e}).")
     if not m:
         m = _music.none(st["fps"])
-        log.append("No steady music was found: add your own track for the best result.")
-        say("music", 1.0, "No steady music found; cutting to a steady pulse")
+        log.append("No steady music was found in the film, so Cutline wrote an orchestral score for each cut "
+                   "(you can add your own track instead).")
+        say("music", 1.0, "No steady music in the film; Cutline will write the score")
     else:
         where = "your track" if music else f"the film's own score at {int(m['start'] // 60)}:{int(m['start'] % 60):02d}"
         say("music", 1.0, f"Music from {where}, {m['bpm']:.0f} beats a minute")

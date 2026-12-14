@@ -72,6 +72,7 @@ jobs:
           --collect-all tkinterdnd2 --collect-all keyring --collect-all win32ctypes
           --add-data "toolkit/trailer/fonts;toolkit/trailer/fonts"
           --add-data "toolkit/trailer/lessons;toolkit/trailer/lessons"
+          --add-data "toolkit/trailer/orchestra;toolkit/trailer/orchestra"
           --add-data "toolkit/lessons;toolkit/lessons"
           --paths . --collect-submodules toolkit
       - name: Self-test the built app on a generated film

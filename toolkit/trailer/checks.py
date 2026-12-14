@@ -79,8 +79,8 @@ def plan_checks(plan: dict, st: dict) -> list[dict]:
                            f"{len(hits)} hits land on picture changes; {len(rises)} risers, swells and whooshes end exactly on them."
                            if not off else "Off the picture: " + "; ".join(off[:3]) + "."))
     if plan.get("music_kind") == "none" and plan.get("score"):
-        items.append(_item("Music", True, "No steady music in the film, so Cutline wrote a trailer pulse for this cut "
-                                          "(your own track will make it stronger)."))
+        items.append(_item("Music", True, "No steady music in the film, so Cutline wrote and played an orchestral "
+                                          "trailer score for this cut (or add your own track)."))
     elif plan.get("music_kind") == "none":
         items.append(_item("Music", False, "No steady music was found in the film: add your own track for a stronger cut."))
     return items

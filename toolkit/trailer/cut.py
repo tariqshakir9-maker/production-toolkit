@@ -434,7 +434,7 @@ def _sidechain(n: int, hits: list[float], depth_db: float = -4.0) -> np.ndarray:
 
 
 COLD_DB = -2.0           # the opening scene sits a little under the rest, so the trailer has somewhere to go
-SCORE_DB = -2.0          # Cutline's own pulse sits a little under where a film's score would
+SCORE_DB = -1.0          # Cutline's own score (its loud half) against where a film's score would sit
 ARC_START_DB = -4.0      # the music under the first act, against where it is in the climb's last moment
 ARC_FAST_DB = 1.5        # the fast part
 ARC_TITLE_DB = 1.0       # the music back under the title
@@ -504,16 +504,16 @@ def mix(plan: dict, film: str, music: dict, bed_db: float = -18.0, stop=None, de
         root = 49.0
         placed = _sfx.design(plan) if design else []
         x = _score.render(plan, len(out)) if design and music.get("kind") == "none" else None
-        if x is not None:      # no music in the film: Cutline's own pulse, shaped and ducked like a film's score
+        if x is not None:      # no music in the film: Cutline's own score, ducked like a film's (it builds by itself)
             root = _score.ROOT
             body = [e for e in plan["events"] if e.get("beat") is not None]
             a = int(body[0]["rec"] / fps * SR) if body else 0
-            ref = speech_level(x[a:a + 20 * SR])
-            shape = _arc(plan, len(out)) * _sidechain(len(out), [s["at"] for s in placed if s["sound"] in
-                                                                  ("impact", "braam") and s["db"] >= -7.0])
+            b = int((body[-1]["rec"] + body[-1]["frames"]) / fps * SR) if body else len(x)
+            ref = speech_level(x[a:max(a + SR, b)])
+            shape = _sidechain(len(out), [s["at"] for s in placed if s["sound"] in ("impact", "braam") and s["db"] >= -7.0])
             x = x * np.float32(10 ** ((bed_db + SCORE_DB - ref) / 20)) * (duck * shape)[:, None]
             out += x
-            plan["score"] = "Cutline pulse in " + _sfx.note_name(root)
+            plan["score"] = f"Cutline orchestra in {_score.KEY}"
             if stems is not None:
                 stems["score"] = x[:total]
     if design and placed:
@@ -743,7 +743,7 @@ def editor_timeline(plan: dict, film: str, st: dict, music: dict, clips: list[Pa
         else:
             sound_tracks.append([ev_])
     design_track = []
-    for x, label in ((score, "Music (Cutline pulse)"), (design, "Sound design")):
+    for x, label in ((score, "Music (Cutline orchestra)"), (design, "Sound design")):
         if x is None or not len(x):
             continue
         wav = write_wav(x, folder / f"{'Music' if x is score else 'Sound design'}.wav")
