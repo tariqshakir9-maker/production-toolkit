@@ -234,6 +234,12 @@ def self_test(argv: list[str]) -> int:
                     f"{A.fmt_length(finfo.get('seconds'))} measured)")
                 if not f.is_file() or not f.stat().st_size:
                     problems.append(f"the {kind} {k} (ProRes) is missing")
+        if kind == "phone" and not why:
+            f = Path(cut.get("feed") or "")
+            finfo = A.probe(str(f)) if f.is_file() else {}
+            log(f"   feed copy: {f.name or 'MISSING'} ({finfo.get('width')}x{finfo.get('height')})")
+            if not f.is_file() or (finfo.get("width") and (finfo["width"], finfo["height"]) != (1080, 1350)):
+                problems.append("the 4:5 feed copy of the phone cut is missing or the wrong size")
         if cut.get("captioned"):
             cap = Path(cut["captioned"])
             cinfo = A.probe(str(cap)) if cap.is_file() else {}

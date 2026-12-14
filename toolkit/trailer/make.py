@@ -332,7 +332,7 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
         except Exception as e:          # the cut stands without it
             srt = None
             log.append(f"The subtitle file for the {label.lower()} could not be written ({e}).")
-        captioned = None
+        captioned = post = None
         if kind == "phone":          # phone video is mostly watched muted: a copy with the lines on the picture
             try:
                 captioned = captions.burn(video, plan, st, folder / f"{title} - {label} (captions).mp4", stop=stop)
@@ -340,6 +340,13 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
                 raise
             except Exception as e:      # the clean cut stands without it
                 log.append(f"The captioned phone cut could not be made ({e}).")
+            try:                        # and a 4:5 post for the feeds, captioned where there are lines
+                post = cut.feed(Path(captioned or video), folder / f"{title} - {label} 4x5 feed.mp4", plan["fps"], stop)
+            except cut.Stopped:
+                raise
+            except Exception as e:
+                post = None
+                log.append(f"The 4:5 feed copy could not be made ({e}).")
         delivery = {}
         if masters and kind in MASTERED:     # files for distributors: ProRes masters, with and without the cards
             try:
@@ -355,7 +362,8 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
                         "seconds": round(plan["total"] / plan["fps"], 2), "width": plan["size"][0],
                         "height": plan["size"][1], "timeline": str(xml),
                         **({"captioned": str(captioned)} if captioned else {}),
-                        **({"subtitles": str(srt)} if srt else {}), **delivery})
+                        **({"subtitles": str(srt)} if srt else {}), **({"feed": str(post)} if post else {}),
+                        **delivery})
         memory["cuts"][kind] = {"plan": plan, "sound": sound_report, "timeline": str(xml.parent / "timeline.json")}
 
     # ---- checking

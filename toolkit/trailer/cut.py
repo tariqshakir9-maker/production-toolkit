@@ -577,6 +577,19 @@ def textless(plan: dict) -> dict:
     return out
 
 
+def feed(video: Path, out: Path, fps: float, stop=None) -> Path:
+    """The tall cut as a 4:5 post for Instagram and Facebook feeds (1080 x 1350): the middle of the 9:16
+    frame, where the picture, the cards and the captions sit; the soft fill above and below is left out."""
+    tmp = out.with_name(out.stem + ".part.mp4")
+    _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(video), "-vf",
+          "crop=iw:trunc(iw*5/8)*2:0:(ih-trunc(iw*5/8)*2)/2,scale=1080:1350:flags=lanczos,setsar=1",
+          "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", rate(fps),
+          "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-c:a", "copy",
+          "-movflags", "+faststart", str(tmp)], stop)
+    os.replace(tmp, out)
+    return out
+
+
 def master_mov(clips: list[Path], sound: Path, out: Path, fps: float, stop=None) -> Path:
     """A delivery master: Apple ProRes 422 HQ, 10-bit 4:2:2, with the mix as 24-bit 48 kHz stereo PCM in a
     QuickTime file (what Apple TV and most distributors ask a trailer to be delivered as)."""

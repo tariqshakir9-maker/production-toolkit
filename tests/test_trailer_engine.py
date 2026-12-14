@@ -257,6 +257,9 @@ def test_run_makes_every_cut(made):
     assert {s for s, *_ in made["seen"]} >= {"listen", "watch", "music", "choose", "cut", "check"}
     phone = next(c for c in r["cuts"] if c["kind"] == "phone")      # and a copy with the lines on the picture
     assert Path(phone["captioned"]).is_file() and "(captions)" in Path(phone["captioned"]).name
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                          "-of", "csv=p=0", phone["feed"]], capture_output=True, text=True)
+    assert out.stdout.strip() == "1080,1350"                       # and a 4:5 post for the feeds
     for c in r["cuts"]:                        # every cut with words in it comes with its subtitle file
         if c.get("subtitles"):
             assert Path(c["subtitles"]).read_text(encoding="utf-8").startswith("1\n")
