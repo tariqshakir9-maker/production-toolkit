@@ -1,4 +1,4 @@
-"""Trailer cards: the approved look, kept inside title-safe, with the right frames in the file."""
+"""Trailer cards: a film look (metal capitals, a flare on the title), title-safe, exact frames."""
 from __future__ import annotations
 
 import shutil
@@ -104,7 +104,7 @@ def test_a_long_line_card_wraps_onto_balanced_lines():
 def test_a_short_line_card_keeps_one_line_and_full_size():
     lay = cards.layout("line", "The world is ending", (1920, 1080))
     assert lay["lines"] == ["THE WORLD IS ENDING"]
-    assert lay["font_px"] == 74
+    assert lay["font_px"] == int(cards.STYLES["line"].px)
 
 
 def test_words_are_capitals_but_the_credit_keeps_its_case():
@@ -131,27 +131,51 @@ def test_the_card_fades_in_from_black():
     assert frames[0].mean() < frames[2].mean() < frames[12].mean()
 
 
-def test_the_words_glow_blue():
+def test_the_title_is_lit_like_metal():
+    """Film-title letters: bright at the top of the capitals, dark at their foot, in a silver glow."""
     img = cards.still("title", "Tears of Steel")
+    a = np.asarray(img).astype(float)
     x0, y0, x1, y1 = _ink_box(img)
-    band = np.asarray(img).astype(float)[y0 - 30:y0 - 6, x0:x1].reshape(-1, 3).mean(axis=0)
+    letters = a[y0:y1, x0:x1].mean(axis=2)
+    lit = letters > 60
+    rows = [letters[r][lit[r]].mean() for r in range(letters.shape[0]) if lit[r].sum() > 20]
+    k = max(1, len(rows) // 6)
+    assert np.mean(rows[:k]) > np.mean(rows[-k:]) + 40          # light from above
+    band = a[y0 - 30:y0 - 6, x0:x1].reshape(-1, 3).mean(axis=0)
     r, g, b = band
-    assert b > g > r and b > 12                  # a blue glow above the letters, not plain black
+    assert b >= r and 3 < b < 60                                 # a soft silver-blue glow, not a coloured one
 
 
-def test_the_title_has_its_pink_to_blue_rule():
-    img = np.asarray(cards.still("title", "Tears of Steel")).astype(int)
-    pinkish = (img[..., 0] > 150) & (img[..., 1] < 110) & (img[..., 2] > 100)
-    blueish = (img[..., 2] > 150) & (img[..., 0] < 130) & (img[..., 1] > 120)
-    assert pinkish.sum() > 50 and blueish.sum() > 50
+def test_the_title_and_words_use_the_film_face():
+    assert cards.STYLES["title"].face == cards.TITLE_FACE and cards.STYLES["line"].face == cards.LINE_FACE
+    for name in (cards.TITLE_FACE, cards.LINE_FACE):
+        assert ImageFont.truetype(str(cards.font_path(name)), 40).getname()[0] == "Cinzel"
+    assert cards.layout("credit", CREDIT)["font_px"] > 0          # the credit keeps Inter
 
 
-def test_matches_the_approved_sample_geometry():
-    """The sample trailer's frames (cards drawn by a browser) put the ink exactly here."""
+def test_a_script_the_film_face_lacks_falls_back_to_inter():
+    img = cards.card_frame("title", "Война и мир", 0.5, (1280, 720))
+    assert np.asarray(img).max() > 100
+
+
+def test_the_title_lands_with_a_flare():
+    """A thin streak of light runs far past the words as the title lands on its hit, then dies away."""
+    size = (1920, 1080)
+    early = np.asarray(cards.card_frame("title", "Tears of Steel", 0.07, size, frames=96)).astype(float)
+    late = np.asarray(cards.card_frame("title", "Tears of Steel", 0.6, size, frames=96)).astype(float)
+    x0, y0, x1, y1 = _ink_box(cards.still("title", "Tears of Steel"))
+    left = slice(max(0, x0 - 260), x0 - 60)
+    streak_early = early[y0:y1, left].max(axis=1).max()
+    streak_late = late[y0:y1, left].max(axis=1).max()
+    assert streak_early > 40 and streak_late < 12
+
+
+def test_the_title_is_centred_and_larger_than_the_words():
     line = _ink_box(cards.card_frame("line", "The world is ending", 24 / 47, frames=48))
     title = _ink_box(cards.card_frame("title", "Tears of Steel", 60 / 98, frames=99))
-    for got, want in ((line, (228, 511, 1691, 568)), (title, (250, 478, 1670, 628))):
-        assert all(abs(g - w) <= 3 for g, w in zip(got, want)), (got, want)
+    for x0, y0, x1, y1 in (line, title):
+        assert abs((x0 + x1) / 2 - 960) <= 4 and abs((y0 + y1) / 2 - 540) <= 40
+    assert (title[3] - title[1]) > 1.5 * (line[3] - line[1])
 
 
 def test_bad_input_is_refused_clearly():

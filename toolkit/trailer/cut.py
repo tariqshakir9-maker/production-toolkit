@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from . import cards as _cards
+from . import sfx as _sfx
 from . import timeline as _tl
 
 SR = 48000
@@ -94,11 +95,23 @@ def _focus(film: str, src: int, n: int, fps: float) -> float:
     return 0.5 + 0.7 * (x - 0.5)                                 # lean towards the middle
 
 
-def _film_filter(size: tuple[int, int], src_size: tuple[int, int], focus: float = 0.5, tag: str = "") -> str:
+def _push(push: tuple[float, int, int] | None) -> str:
+    """A slow push in, smooth to a fraction of a pixel: `push` = (how much closer by the piece's last frame,
+    the first frame read counted from the piece's own first frame, the piece's length with its handles)."""
+    if not push or push[0] <= 0:
+        return ""
+    z, k0, n = push
+    d = f"(1-1/(1+{z:.5f}*(in+{int(k0)})/{max(1, int(n) - 1)}))/2"
+    return (f"perspective=x0='W*{d}':y0='H*{d}':x1='W-W*{d}':y1='H*{d}':x2='W*{d}':y2='H-H*{d}':"
+            f"x3='W-W*{d}':y3='H-H*{d}':interpolation=cubic:eval=frame,")
+
+
+def _film_filter(size: tuple[int, int], src_size: tuple[int, int], focus: float = 0.5, tag: str = "",
+                 push: tuple[float, int, int] | None = None) -> str:
     W, H = size
     sw, sh = src_size
     if W >= H:   # landscape: the whole picture, letterboxed
-        return (f"scale=w={W}:h={H}:force_original_aspect_ratio=decrease:flags=lanczos,"
+        return (f"scale=w={W}:h={H}:force_original_aspect_ratio=decrease:flags=lanczos,{_push(push)}"
                 f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black,setsar=1")
     # tall: a 3:4 window that follows the action over a soft darkened copy of the shot
     fg_h = int(round(W * 4 / 3 / 2)) * 2
@@ -110,7 +123,8 @@ def _film_filter(size: tuple[int, int], src_size: tuple[int, int], focus: float 
     t = tag
     return (f"split=2[{t}a][{t}b];[{t}a]crop={min(sw, bw)}:{sh}:{bx}:0,scale={W}:{H}:flags=bilinear,"
             f"gblur=sigma=28,eq=brightness=-0.16:saturation=0.8[{t}bg];"
-            f"[{t}b]crop={cw}:{sh}:{cx}:0,scale={W}:{fg_h}:flags=lanczos[{t}fg];[{t}bg][{t}fg]overlay=0:{y},setsar=1")
+            f"[{t}b]crop={cw}:{sh}:{cx}:0,scale={W}:{fg_h}:flags=lanczos[{t}fg];[{t}bg][{t}fg]overlay=0:{y},"
+            f"{_push(push)}setsar=1")
 
 
 def _hash(*parts) -> str:
@@ -149,9 +163,10 @@ def _source(e: dict, k0: int, k1: int, plan: dict, film: str, src_size: tuple[in
     if e["type"] == "card":
         return (["-i", str(cards[id(e)])],
                 f"[{label}]trim=start_frame={k0}:end_frame={k1},setpts=PTS-STARTPTS,format=yuv420p[{tag}]")
-    xi, _ = _handles(e)
+    xi, xo = _handles(e)
     start = (e["src"] - xi + k0) / fps
-    vf = _film_filter((W, H), src_size, e.get("focus", 0.5), tag=tag + "_")
+    push = (float(e["push"]), k0, e["frames"] + xi + xo) if e.get("push") else None
+    vf = _film_filter((W, H), src_size, e.get("focus", 0.5), tag=tag + "_", push=push)
     return (["-ss", f"{start:.6f}", "-i", film],
             f"[{label}]{vf},trim=end_frame={n},setpts=PTS-STARTPTS,format=yuv420p[{tag}]")
 
@@ -322,8 +337,96 @@ def duck_db(clean_db: float) -> float:
     return -13.0 - 1.5 * max(0.0, min(8.0, 8.0 - clean_db))
 
 
-def mix(plan: dict, film: str, music: dict, bed_db: float = -18.0, stop=None) -> tuple[np.ndarray, list[dict]]:
-    """The cut's sound before mastering, and a note of each line's level and gain."""
+_ROOTS: dict = {}
+
+
+def _music_root(music: dict) -> float:
+    """The key of the music under the cuts (the same for every cut of a film), for tuning the braams."""
+    key = (music.get("source"), round(float(music.get("start", 0.0)), 2))
+    if key not in _ROOTS:
+        start = float(music.get("start", 0.0))
+        seconds = max(4.0, min(60.0, float(music.get("end", start + 30.0)) - start))
+        _ROOTS[key] = _sfx.key_root(audio(music["source"], start, seconds))[0]
+    return _ROOTS[key]
+
+
+def _speech_spans(plan: dict) -> list[tuple[float, float]]:
+    """Where words are heard in the cut, in seconds of the cut."""
+    fps = plan["fps"]
+    out = []
+    for e in plan["events"]:
+        if e["type"] == "film" and e.get("sound") and e.get("speech"):
+            off = e["rec"] / fps - e["src"] / fps
+            out.append((e["speech"][0] + off, e["speech"][1] + off))
+    return out
+
+
+def _gate(n: int, spans, level: float, pad: float = 0.08, ramp: float = 0.06) -> np.ndarray:
+    """A gain line that sits at `level` inside the spans (padded) and 1 outside, with short ramps."""
+    g = np.ones(n, dtype=np.float32)
+    r = max(1, int(ramp * SR))
+    for a, b in spans:
+        i, j = max(0, int((a - pad) * SR)), min(n, int((b + pad) * SR))
+        if j <= i:
+            continue
+        g[i:j] = np.minimum(g[i:j], level)
+        lo = max(0, i - r)
+        g[lo:i] = np.minimum(g[lo:i], np.linspace(1, level, i - lo, dtype=np.float32))
+        hi = min(n, j + r)
+        g[j:hi] = np.minimum(g[j:hi], np.linspace(level, 1, hi - j, dtype=np.float32))
+    return g
+
+
+def _arc(plan: dict, n: int) -> np.ndarray:
+    """The music's shape over the cut, as trailers build: quieter under the first act, climbing to the fast
+    part, fullest in it; the title a little up again. Linear gains, one per sample."""
+    fps = plan["fps"]
+    g = np.ones(n, dtype=np.float32)
+    body = [e for e in plan["events"] if e.get("beat") is not None]
+    if not body:
+        return g
+    t0 = body[0]["rec"] / fps
+    t_end = (body[-1]["rec"] + body[-1]["frames"]) / fps
+    fast = next((e for e in body if e.get("role") in ("rush", "shout")), None)
+    if fast is None:
+        return g
+    t_fast = fast["rec"] / fps
+    a, b, c = int(t0 * SR), int(t_fast * SR), min(n, int(t_end * SR))
+    if b > a:
+        g[a:b] = 10 ** (np.linspace(ARC_START_DB, 0.0, b - a, dtype=np.float32) / 20)
+    g[b:c] = 10 ** (ARC_FAST_DB / 20)
+    g[c:] = 10 ** (ARC_TITLE_DB / 20)
+    return g
+
+
+def _sidechain(n: int, hits: list[float], depth_db: float = -4.0) -> np.ndarray:
+    """The music makes room for each big hit: down fast, back up over a third of a second."""
+    g = np.ones(n, dtype=np.float32)
+    d = 10 ** (depth_db / 20)
+    att, hold, rel = int(0.008 * SR), int(0.08 * SR), int(0.35 * SR)
+    shape = np.concatenate([np.linspace(1, d, att), np.full(hold, d), d + (1 - d) * (1 - np.exp(-np.linspace(0, 4, rel)))])
+    for t in hits:
+        i = int(t * SR) - att
+        if i >= n:
+            continue
+        lo = max(0, i)
+        seg = shape[lo - i: lo - i + (n - lo)]
+        g[lo:lo + len(seg)] = np.minimum(g[lo:lo + len(seg)], seg.astype(np.float32))
+    return g
+
+
+COLD_DB = -2.0           # the opening scene sits a little under the rest, so the trailer has somewhere to go
+ARC_START_DB = -4.0      # the music under the first act, against where it is in the climb's last moment
+ARC_FAST_DB = 1.5        # the fast part
+ARC_TITLE_DB = 1.0       # the music back under the title
+DESIGN_UNDER_WORDS = 10 ** (-11.0 / 20)    # the sound design tucks this far under every word
+
+
+def mix(plan: dict, film: str, music: dict, bed_db: float = -18.0, stop=None, design: bool = True,
+        stems: dict | None = None) -> tuple[np.ndarray, list[dict]]:
+    """The cut's sound before mastering, and a note of each line's level and gain. With `design`, the trailer
+    sound design (sfx.py) is laid in, the music takes the trailer's shape and makes room for the big hits;
+    `stems`, when given, gets the design track itself ("design") for the editor's timeline."""
     fps = plan["fps"]
     total = int(round(plan["total"] / fps * SR))
     out = np.zeros((total + SR, 2), dtype=np.float32)
@@ -338,7 +441,7 @@ def mix(plan: dict, film: str, music: dict, bed_db: float = -18.0, stop=None) ->
         secs = e.get("a1", (e["src"] + e.get("audio_out", e["frames"])) / fps) - t_src
         x = audio(film, t_src, secs)
         lvl = speech_level(x)
-        gain = max(-12.0, min(10.0, SPEECH_DB - lvl))
+        gain = max(-12.0, min(10.0, SPEECH_DB - lvl + (COLD_DB if design and e["role"] == "cold" else 0.0)))
         e["gain_db"] = round(gain, 1)
         # the sound eases in and out with the picture's dissolves and fades (never into a word, see below)
         fi = max(0.05, 2 * e.get("x_in", 0) / fps, e.get("fade_in", 0) / fps, e.get("dip_in", 0) / fps)
@@ -367,12 +470,28 @@ def mix(plan: dict, film: str, music: dict, bed_db: float = -18.0, stop=None) ->
         if ref is None and segs:
             ref = speech_level(segs[0][1])
         gain = 10 ** ((bed_db - (ref if ref is not None else bed_db)) / 20)
+        root = _music_root(music)
+        placed = _sfx.design(plan) if design else []
+        shape = _arc(plan, len(out)) if design else np.ones(len(out), dtype=np.float32)
+        big = [s["at"] for s in placed if s["sound"] in ("impact", "braam") and s["db"] >= -7.0]
+        shape *= _sidechain(len(out), big)
         for m, x in segs:
             x = _ramp(x * np.float32(gain), m.get("fade_in", 0.004), m.get("fade_out", 0.07),
                       1.6 if m["role"] == "tail" else 2.0)
             at = int(round(m["at"] / fps * SR))
             seg = out[at:at + len(x)]
-            seg += x[: len(seg)] * duck[at:at + len(seg), None]
+            seg += x[: len(seg)] * (duck[at:at + len(seg)] * shape[at:at + len(seg)])[:, None]
+    else:
+        root = 49.0
+        placed = _sfx.design(plan) if design else []
+    if design and placed:
+        fx, placed = _sfx.bus(plan, root, len(out))
+        fx *= _gate(len(out), _speech_spans(plan), DESIGN_UNDER_WORDS)[:, None]
+        out += fx
+        plan["design"] = placed
+        plan["design_root"] = _sfx.note_name(root)
+        if stems is not None:
+            stems["design"] = fx[:total]
     return out[:total], report
 
 
@@ -485,8 +604,18 @@ def poster(video: Path, plan: dict, out: Path, avoid: set | None = None) -> Path
     return out
 
 
-def editor_timeline(plan: dict, film: str, st: dict, music: dict, clips: list[Path], folder: Path) -> Path:
-    """Final Cut XML, EDL and OTIO of the cut, with its title cards beside them, for Premiere or Resolve."""
+def write_wav(x: np.ndarray, path: Path) -> Path:
+    """Stereo float samples to a 24-bit 48 kHz WAV."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-",
+          "-c:a", "pcm_s24le", str(path)], input=np.ascontiguousarray(x, dtype=np.float32).tobytes())
+    return path
+
+
+def editor_timeline(plan: dict, film: str, st: dict, music: dict, clips: list[Path], folder: Path,
+                    design: np.ndarray | None = None) -> Path:
+    """Final Cut XML, EDL and OTIO of the cut, with its title cards beside them, for Premiere or Resolve.
+    `design`, the cut's sound design, goes on its own track as a WAV beside the timeline."""
     folder.mkdir(parents=True, exist_ok=True)
     cards_dir = folder / "cards"
     cards_dir.mkdir(exist_ok=True)
@@ -545,8 +674,15 @@ def editor_timeline(plan: dict, film: str, st: dict, music: dict, clips: list[Pa
                 break
         else:
             sound_tracks.append([ev_])
+    design_track = []
+    if design is not None and len(design):
+        wav = write_wav(design, folder / "Sound design.wav")
+        n = min(plan["total"], int(len(design) / SR * fps))
+        if n > 0:
+            design_track.append({"name": "Sound design", "kind": "film", "file": str(wav.resolve()), "src_in": 0,
+                                 "src_out": n, "rec_in": 0, "media_frames": n, "gain_db": 0.0})
     tl = {"name": name, "fps": tb, "ntsc": ntsc, "width": W, "height": H, "duration": plan["total"],
-          "video": video, "audio": [t for t in sound_tracks + [music_track] if t],
+          "video": video, "audio": [t for t in sound_tracks + [music_track, design_track] if t],
           "markers": [{"frame": m["at"], "name": "Music in" if m["role"] == "bed" else "Title"} for m in plan.get("music", [])]}
     base = folder / plan["label"]
     xml = _tl.write_fcp7_xml(tl, base.with_suffix(".xml"))
@@ -558,6 +694,8 @@ def editor_timeline(plan: dict, film: str, st: dict, music: dict, clips: list[Pa
         f"Import {plan['label']}.xml into Premiere Pro (File > Import) or DaVinci Resolve (File > Import > Timeline).\n"
         f"{plan['label']}.otio is the same cut for Resolve 18.5 or newer; {plan['label']}.edl is a plain fallback\n"
         "(the EDL has straight cuts; the XML and OTIO carry the same cross dissolves as the finished video).\n"
+        "The hits, risers and braams are on their own track (Sound design.wav), made by Cutline, free to use.\n"
+        "The slow push-ins on held shots are in the finished video only; add them back with Scale if you want them.\n"
         "The film is linked where it was when the cut was made; the title cards are in the cards folder.\n"
         "Drop your polished timeline back into Cutline (Teach it) and it learns from your changes.\n",
         encoding="utf-8")

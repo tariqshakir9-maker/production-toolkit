@@ -216,7 +216,8 @@ def test_bundled_fonts_are_used():
     from PIL import ImageFont
 
     from toolkit.trailer import look
-    assert sorted(p.name for p in Path(look.FONTS).glob("*.ttf")) == ["InterDisplay-Medium.ttf",
+    assert sorted(p.name for p in Path(look.FONTS).glob("*.ttf")) == ["Cinzel-Medium.ttf", "Cinzel-SemiBold.ttf",
+                                                                      "InterDisplay-Medium.ttf",
                                                                       "InterDisplay-Regular.ttf"]
     assert isinstance(look.font(20), ImageFont.FreeTypeFont)
 

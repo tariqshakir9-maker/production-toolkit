@@ -28,7 +28,7 @@ import threading
 import unicodedata
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import lru_cache
 from pathlib import Path
@@ -38,7 +38,9 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 FONTS = Path(__file__).resolve().parent / "fonts"
-FACE_FILE = "InterDisplay-Medium.ttf"      # the face the approved sample used (font-weight 500)
+FACE_FILE = "InterDisplay-Medium.ttf"      # the face the approved sample used (font-weight 500): the credit
+TITLE_FACE = "Cinzel-SemiBold.ttf"         # the film's title: the inscriptional capitals of a film poster
+LINE_FACE = "Cinzel-Medium.ttf"            # the words between the shots
 
 KINDS = ("line", "title", "credit")
 REF_SHORT_SIDE = 1080.0     # every size below is for a frame whose short side is 1080 px
@@ -61,6 +63,16 @@ HAZE_RADII = (900.0, 300.0)                  # its ellipse ...
 HAZE_STOP = 0.7                              # ... fades to nothing at 70% of that
 HAZE_DROP = 16.0                             # its centre sits this far below the frame's centre
 RULE_PINK, RULE_BLUE, RULE_ALPHA = (255, 70, 170), (90, 200, 255), 0.9
+# "metal": letters lit like brushed steel (bright top, a darker waist, a bright band, a dark foot), a
+# neutral silver glow and a dim haze, as film titles are lit, instead of the sample's blue tech glow
+METAL_STOPS = ((0.0, (252, 250, 246)), (0.40, (198, 197, 196)), (0.52, (236, 234, 230)), (1.0, (132, 131, 130)))
+METAL_SOFT = 0.45            # the words between shots: this much of the way from flat ink to metal
+METAL_NEAR = ((228, 236, 248), 0.22, 14.0)
+METAL_FAR = ((120, 156, 214), 0.065, 34.0)
+METAL_HAZE = ((46, 70, 108), 0.10)
+SWEEP = (0.10, 0.70, 0.11, 78.0)    # the light crosses between these points of the card's life, this wide
+                                    # (a share of the words' width), adding this much brightness at its heart
+FLARE = ((150, 200, 255), 1.0, 0.07, 0.16)   # colour, strength, peak (share of the card's life), decay
 RULE_HEIGHT = 2.0
 GAP = 34.0                                   # space above the rule and above the sub line
 SUB_PX, SUB_TRACK = 28.0, 0.34
@@ -85,12 +97,17 @@ class Style:
     out_len: float      # ... and lasts this many frames
     seconds: float      # the usual length, used when no length is given
     leading: float      # baseline to baseline when the words wrap, in em
+    face: str = FACE_FILE   # the font file (a card falls back to Inter if this face lacks a letter)
+    look: str = "glow"      # "glow": flat ink in a blue glow; "metal": brushed metal letters, silver glow
+    sweep: bool = False     # a light that sweeps across the letters
+    flare: bool = False     # an anamorphic streak through the words as the card lands on its hit
 
 
 STYLES = {
-    "line": Style(74.0, 0.46, True, 0.0, 5.0, 4.0, 4.0, 2.0, 1.45),
-    "title": Style(112.0, 0.32, True, 700.0 / 112.0, 10.0, 4.0, 4.0, 4.0, 1.32),
-    "credit": Style(46.0, 0.12, False, 0.0, 5.0, 30.0, 26.0, 4.0, 1.4),
+    "line": Style(70.0, 0.28, True, 0.0, 5.0, 4.0, 4.0, 2.0, 1.4, face=LINE_FACE, look="metal"),
+    "title": Style(132.0, 0.14, True, 0.0, 6.0, 4.0, 4.0, 4.0, 1.22, face=TITLE_FACE, look="metal", sweep=True,
+                   flare=True),
+    "credit": Style(46.0, 0.12, False, 0.0, 5.0, 30.0, 26.0, 4.0, 1.4, look="metal"),
 }
 
 
@@ -202,26 +219,26 @@ class _Face:
             return g
 
 
-_FACE: _Face | None = None
+_FACES: dict[str, _Face] = {}
 _FACE_LOCK = threading.Lock()
 
 
-def font_path() -> Path:
-    """The bundled card font (Inter Display Medium, SIL Open Font Licence, see fonts/OFL.txt)."""
-    return FONTS / FACE_FILE
+def font_path(name: str = FACE_FILE) -> Path:
+    """A bundled card font (Inter Display, Cinzel: SIL Open Font Licence, see fonts/OFL.txt)."""
+    return FONTS / name
 
 
-def _face() -> _Face:
-    global _FACE
+def _face(name: str = FACE_FILE) -> _Face:
     with _FACE_LOCK:
-        if _FACE is None:
-            path = font_path()
+        face = _FACES.get(name)
+        if face is None:
+            path = font_path(name)
             if not path.is_file():
                 raise FileNotFoundError(
-                    f"The card font is missing ({path}). Cutline ships Inter Display in "
+                    f"The card font is missing ({path}). Cutline ships its fonts in "
                     f"toolkit/trailer/fonts; reinstall the app or restore that folder.")
-            _FACE = _Face(path)
-        return _FACE
+            face = _FACES[name] = _Face(path)
+        return face
 
 
 def _atlas_px(px: float) -> int:
@@ -274,9 +291,9 @@ def _line(face: _Face, text: str) -> _Line:
                  float(base[last] + mets[last].right), float(top), float(bottom))
 
 
-def _clean(text: str, capitals: bool) -> list[str]:
+def _clean(text: str, capitals: bool, face: "_Face | None" = None) -> list[str]:
     """The words of each forced line (a newline in the text keeps its break), tidied for the face."""
-    face = _face()
+    face = face or _face()
     text = unicodedata.normalize("NFC", text or "")
     if capitals:
         text = text.upper()
@@ -393,7 +410,7 @@ def _safe(size: tuple[int, int]) -> tuple[float, float, float, float]:
 def _stack(kind: str, size: tuple[int, int], style: Style, lines: list[_Line], px: float, normal: float,
            sub_lines: list[_Line], sub_px: float) -> _Layout:
     """Stacks the words, the rule and the sub line like the page's centred column did."""
-    face = _face()
+    face = _face(style.face)
     s = min(size) / REF_SHORT_SIDE
     content = face.ascent + face.descent          # CSS "line-height: normal" for this face
     shrink = min(1.0, max(0.5, px / normal))      # gaps follow the type when it had to shrink
@@ -445,8 +462,16 @@ def _layout(kind: str, text: str, size: tuple[int, int], sub: str | None) -> _La
     """Fits the words (and sub line) into the title-safe area: shrink, or wrap onto balanced lines."""
     size = _check(kind, size)
     style = STYLES[kind]
-    face = _face()
-    forced = _clean(text, style.capitals)
+    try:
+        forced = _clean(text, style.capitals, _face(style.face))
+        if sub:
+            _clean(sub, True, _face(style.face))
+    except ValueError:
+        if style.face == FACE_FILE:
+            raise
+        style = replace(style, face=FACE_FILE)        # a script the film face lacks: Inter draws it
+        forced = _clean(text, style.capitals, _face(style.face))
+    face = _face(style.face)
     if not forced:
         raise ValueError("A card needs some words.")
     w, h = size
@@ -460,7 +485,7 @@ def _layout(kind: str, text: str, size: tuple[int, int], sub: str | None) -> _La
     # the sub line: as large as it may be on one line, else on two balanced lines
     sub_lines: list[_Line] = []
     sub_px = 0.0
-    sub_words = _clean(sub, True) if sub else []
+    sub_words = _clean(sub, True, face) if sub else []
     if sub_words:
         words = " ".join(sub_words).split()
         sub_normal = SUB_PX * s * boost
@@ -648,13 +673,18 @@ class _Card:
                  fps: float) -> None:
         self.lay = _layout(kind, text, size, sub)
         self.size = size
-        self.style = STYLES[kind]
+        self.style = self.lay.style
         self.timing = _timing(self.style, max(1, int(frames)), float(fps))
         w, h = size
         s = self.lay.scale
         self.cx, self.cy = w / 2.0, h / 2.0
-        face = _face()
+        face = _face(self.style.face)
         zmax = 1.0 + GROW
+        metal = self.style.look == "metal"
+        self.near_glow = METAL_NEAR if metal else NEAR_GLOW
+        self.far_glow = METAL_FAR if metal else FAR_GLOW
+        self.haze_rgb, self.haze_alpha = METAL_HAZE if metal else (HAZE_RGB, HAZE_ALPHA)
+        self.cap = face.metrics("H").top        # cap height in em (negative: above the baseline)
         self.atlas = _atlas_px(self.lay.px * zmax)
         self.sub_atlas = _atlas_px(self.lay.sub_px * zmax) if self.lay.sub_lines else 0
         self.glyphs = [[face.glyph(c, self.atlas) for c in ln.chars] for ln in self.lay.lines]
@@ -662,8 +692,8 @@ class _Card:
         self.haze_rx = HAZE_RADII[0] * s
         self.haze_ry = max(HAZE_RADII[1] * s, 1.43 * self.lay.block_h)
         self.haze_drop = HAZE_DROP * s
-        self.near = NEAR_GLOW[2] * s
-        self.far = FAR_GLOW[2] * s
+        self.near = self.near_glow[2] * s
+        self.far = self.far_glow[2] * s
         # the part of the frame anything is ever drawn in; the rest stays black
         bx0, by0, bx1, by1 = self.lay.box(1.0)
         reach = 3.5 * self.far * zmax
@@ -672,6 +702,8 @@ class _Card:
         hcy = self.cy + self.haze_drop * zmax
         x0 = max(0, math.floor(min(bx0 - reach, self.cx - hx)))
         x1 = min(w, math.ceil(max(bx1 + reach, self.cx + hx)))
+        if self.style.flare:                       # the streak runs out to the frame's edges
+            x0, x1 = 0, w
         y0 = max(0, math.floor(min(by0 - reach, hcy - hy, self.cy - hy)))
         y1 = min(h, math.ceil(max(by1 + reach, hcy + hy)))
         if w % 2 == 0 and h % 2 == 0:              # whole 2x2 blocks, for video's half-size colour
@@ -712,6 +744,67 @@ class _Card:
             for g, pen in zip(gs, pens):
                 _place(mask, g, self.cx + z * px * pen - x0, yb, px * z)
         return mask
+
+    def _ink(self, t: float, z: float, window: tuple[int, int, int, int]):
+        """The colour of the letters over a window of the region: flat, or lit like metal (per line, from the
+        top of the capitals to the baseline), with the sweeping light where the card has one."""
+        if self.style.look != "metal":
+            return INK
+        wx0, wy0, wx1, wy1 = window
+        ys = self.ys[wy0:wy1]
+        xs = self.xs[wx0:wx1]
+        lay = self.lay
+        u = np.full(len(ys), 0.5, dtype=np.float32)
+        for base in lay.baselines:
+            yb = self.cy + z * base
+            top = yb + z * lay.px * self.cap
+            inside = (ys >= top - 0.25 * lay.px * z) & (ys <= yb + 0.25 * lay.px * z)
+            u[inside] = ((ys[inside] - top) / max(1.0, yb - top))
+        u = np.clip(u, 0.0, 1.0)
+        stops = np.array([p for p, _ in METAL_STOPS], dtype=np.float32)
+        soft = 1.0 if self.style.flare or self.lay.kind == "title" else METAL_SOFT
+        cols = []
+        for c in range(3):
+            metal = np.interp(u, stops, np.array([col[c] for _, col in METAL_STOPS], dtype=np.float32))
+            cols.append((INK[c] + soft * (metal - INK[c]))[:, None] * np.ones((1, len(xs)), dtype=np.float32))
+        if self.style.sweep:
+            a, b, width, gain = SWEEP
+            k = (t - a) / (b - a)
+            if 0.0 < k < 1.0:
+                x0, _, x1, _ = lay.box(t)
+                tw = max(1.0, x1 - x0)
+                slant = 0.35 * (ys[:, None] - self.cy) / max(1.0, lay.block_h * z)
+                pos = (xs[None, :] - x0) / tw + slant
+                centre = -0.3 + 1.6 * k
+                band = np.exp(-(((pos - centre) / width) ** 2)) * math.sin(math.pi * k)
+                for c in range(3):
+                    cols[c] = cols[c] + gain * band
+        return [np.minimum(col, 255.0) for col in cols]
+
+    def _flare(self, canvas: np.ndarray, t: float, z: float, opacity: float) -> None:
+        """A thin anamorphic streak of light through the middle of the words, brightest as the card lands."""
+        colour, strength, peak, decay = FLARE
+        if t < peak:
+            k = t / peak
+        else:
+            k = math.exp(-(t - peak) / decay)
+        k *= strength
+        if k < 0.004:
+            return
+        x0, y0, x1, y1 = self.region
+        lay = self.lay
+        s = lay.scale
+        yc = self.cy + z * (lay.baselines[0] + lay.px * self.cap / 2.0) if lay.baselines else self.cy
+        dy = self.ys - yc
+        vert = np.exp(-(dy / (1.3 * s)) ** 2) + 0.28 * np.exp(-(dy / (10.0 * s)) ** 2)
+        rows = vert > 0.002
+        if not rows.any():
+            return
+        w = self.size[0]
+        horiz = np.exp(-((self.xs - self.cx) / (0.30 * w)) ** 2)
+        light = (vert[rows][:, None] * horiz[None, :]) * k
+        for c in range(3):
+            canvas[c][rows] += light * colour[c]
 
     def _rule(self, canvas: np.ndarray, z: float, grown: float, opacity: float) -> None:
         """The thin pink-to-blue rule under a title, over the planar (3, h, w) canvas (already faded
@@ -760,14 +853,14 @@ class _Card:
         haze *= -1.0 / HAZE_STOP
         haze += 1.0
         np.clip(haze, 0.0, 1.0, out=haze)
-        haze *= HAZE_ALPHA * opacity
+        haze *= self.haze_alpha * opacity
         # the words and their two glows, worked out in the window around the words
         gx0, gy0, gx1, gy1 = self.glow_window
         mask = self._mask(lay.lines, self.glyphs, lay.baselines, lay.px, lay.track + DRIFT_EM * t, z,
                           self.glow_window)
         small = _shrink(mask, self.glow_d) if self.glow_d > 1 else mask
-        a_far = _blur(mask, self.far * z, self.glow_d, small) * FAR_GLOW[1]
-        a_near = _blur(mask, self.near * z, self.glow_d, small) * NEAR_GLOW[1]
+        a_far = _blur(mask, self.far * z, self.glow_d, small) * self.far_glow[1]
+        a_near = _blur(mask, self.near * z, self.glow_d, small) * self.near_glow[1]
         # each layer goes over the ones below it ("over" with premultiplied colour), so every pixel is
         # a mix of four colours: haze, far glow, near glow and the words
         keep = 1.0 - mask
@@ -777,12 +870,15 @@ class _Card:
         mask *= opacity
         w_near *= opacity
         w_far *= opacity
+        ink = self._ink(t, z, self.glow_window)
         canvas = np.empty((3, rh, rw), dtype=np.float32)
         for c in range(3):
             plane = canvas[c]
-            np.multiply(haze, HAZE_RGB[c], out=plane)
-            plane[gy0:gy1, gx0:gx1] = (w_haze * HAZE_RGB[c] + w_far * FAR_GLOW[0][c] + w_near * NEAR_GLOW[0][c]
-                                       + mask * INK[c])
+            np.multiply(haze, self.haze_rgb[c], out=plane)
+            plane[gy0:gy1, gx0:gx1] = (w_haze * self.haze_rgb[c] + w_far * self.far_glow[0][c]
+                                       + w_near * self.near_glow[0][c] + mask * ink[c])
+        if self.style.flare:
+            self._flare(canvas, t, z, opacity)
         self._rule(canvas, z, grown, opacity)
         if lay.sub_lines:
             sx0, sy0, sx1, sy1 = self.sub_window

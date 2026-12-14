@@ -33,6 +33,12 @@ LEAD = 8             # frames a line's sound may start before its picture (a J-c
 LAG = 6              # frames a line's sound may run on after its picture ends (an L-cut)
 SCENE_GAP = 3.0      # seconds of silence that end a spoken scene
 JOIN_GAP = 1.2       # lines closer than this can be heard as one piece
+ACCENT_BEATS = 2     # the quick shot laid between two lines under the music
+PUSH_ROLES = ("big", "cold", "bite", "button")   # held pieces get a slow push in, as trailers do
+PUSH_PER_SECOND = 0.018                          # how much closer the frame gets each second ...
+PUSH_MAX = 0.06                                  # ... and the most it ever gets (6%)
+TITLE_GAP = 0.33                                 # seconds of black between the button and the title
+BUTTON_SECONDS = (1.2, 4.2)                      # a button is a short line that lands, played dry
 
 FORMATS: dict[str, dict] = {
     "trailer": {"label": "Trailer", "size": (1920, 1080), "cold": 3, "cold_max": 15.0, "piece_max": 6.5,
@@ -55,6 +61,8 @@ betray left leaving""".split())
 ORDER = set("""remind be look listen go move come tell stop let get run don't do take give help wait hold leave
 find show keep follow trust think remember forget say abort shoot fire hurry""".split())
 SWEAR = set("dick damn hell shit fuck fucking ass asses bastard crap bitch bloody".split())
+DANGLING = set("""a an the to and or but so if than that these those my your his her our their its""".split())
+NEEDS_OBJECT = set("""see know do get be have go find say tell make take""".split())
 LEAD_INS = set("well oh look listen so now okay ok yeah hey man and but um uh shh shhh sh psst hmm ah ahh".split())
 NOT_NAME = {"I", "I'm", "I'll", "I've", "I'd", "OK", "Okay", "God", "Oh", "No", "Yes"}
 WORD = re.compile(r"[A-Za-z][A-Za-z'’]*")
@@ -256,6 +264,9 @@ def card_text(line: str) -> str | None:
     ws = _words(t)
     if not 2 <= len(ws) <= 5:
         return None
+    last = ws[-1].lower()
+    if last in DANGLING or (len(ws) >= 3 and ws[-2].lower() == "to" and last in NEEDS_OBJECT):
+        return None                       # "You've only failed to see": the thought is cut off
     return t
 
 
@@ -356,8 +367,13 @@ def choose(cands: dict, taste: Taste, counts: dict | None = None, avoid: set | N
     picks["bites"] = _greedy(pool, lambda p: taste.score("bite", p["feats"]), c["bites"], 10.0, taken)
 
     # the button: played dry after the music stops
-    pool = [p for p in pieces if 2.0 <= p["end"] - p["start"] <= 9.5 and p["prob"] >= 0.8 and p["clean_db"] >= 4.0
-            and p["n_words"] >= 5 and p["end"] <= latest * dur and unread(p) and not _said(p, said())]
+    lo, hi = BUTTON_SECONDS
+    pool = [p for p in pieces if lo <= p["end"] - p["start"] <= hi and p["prob"] >= 0.8 and p["clean_db"] >= 4.0
+            and p["n_words"] >= 3 and p["end"] <= latest * dur and unread(p) and not _said(p, said())]
+    if not pool:        # nothing short enough: the old, longer kind
+        pool = [p for p in pieces if 2.0 <= p["end"] - p["start"] <= 9.5 and p["prob"] >= 0.8
+                and p["clean_db"] >= 4.0 and p["n_words"] >= 5 and p["end"] <= latest * dur and unread(p)
+                and not _said(p, said())]
     got = _greedy(pool, lambda p: taste.score("button", p["feats"]), 1, 2.0, taken)
     picks["button"] = got[0] if got else None
 
@@ -626,7 +642,11 @@ def plan(kind: str, picks: dict, st: dict, music: dict, taste: Taste, title: str
     nb = f["bites"] if kind != "trailer" else int(round(taste.knob("bites")))
     heard = [(p["start"], p["end"]) for p in keep]      # a line already heard in the opening is not heard again
     fresh = [p for p in picks["bites"] if all(p["end"] <= a or p["start"] >= b for a, b in heard)]
-    for p in fresh[:nb]:
+    taken_idx = {x[2].get("index") for x in body if x[0] == "big"}
+    accents = [s for s in picks.get("spare_big", []) if s.get("index") not in taken_idx]
+    for i, p in enumerate(fresh[:nb]):
+        if i and accents:      # never two lines back to back: a quick shot between them lets each one land
+            body.append(("big", ACCENT_BEATS, accents.pop(0)))
         body.append(("bite", None, p))
     rush = list(picks["rush"])
     rush_used = 0
@@ -725,6 +745,7 @@ def plan(kind: str, picks: dict, st: dict, music: dict, taste: Taste, title: str
     add({"type": "black", "frames": int(round(0.5 * fps))})
     if f["button"] and picks.get("button"):
         add(spoken(picks["button"], "button"))
+        add({"type": "black", "frames": int(round(TITLE_GAP * fps))})    # a breath, then the title slams in
     tail_frames = int(round(grid.time(8) * fps)) if music.get("kind") != "none" else int(round(4 * fps))
     tail_at = frame
     add({"type": "card", "kind": "title", "text": title, "frames": tail_frames})
@@ -734,6 +755,9 @@ def plan(kind: str, picks: dict, st: dict, music: dict, taste: Taste, title: str
         music_events.append({"at": tail_at, "src": grid.t0, "frames": frame - tail_at, "fade_in": 0.004,
                              "fade_out": min(3.2, (frame - tail_at) / fps * 0.8), "role": "tail"})
     add({"type": "black", "frames": 8})
+    for e in ev:
+        if e["type"] == "film" and e.get("role") in PUSH_ROLES and e["frames"] >= 1.2 * fps:
+            e["push"] = round(min(PUSH_MAX, PUSH_PER_SECOND * e["frames"] / fps + 0.01), 4)
     smooth(ev, st, fps, taste.knob("flow"))
     return {"kind": kind, "label": f["label"], "fps": fps, "size": [W, H], "events": ev, "music": music_events,
             "total": frame, "title": title, "notes": notes, "body_beats": body_beats,
@@ -755,7 +779,7 @@ def _fill(body: list, f: dict, picks: dict, st: dict, grid: "Grid", taste: Taste
     def length(items) -> float:
         tail = 0.5 + 8 / fps + grid.time(8) * (2 if credit else 1)
         if f["button"] and picks.get("button"):
-            tail += picks["button"]["end"] - picks["button"]["start"] + 0.4
+            tail += picks["button"]["end"] - picks["button"]["start"] + 0.4 + TITLE_GAP
         return head / fps + grid.time(sum(beats(x) for x in items)) + tail
 
     need = f.get("least", 0.0)
@@ -791,6 +815,8 @@ def dissolve(a: dict, b: dict, fps: float, flow: float = 1.0) -> int:
     slow = {"big", "line", "title", "credit"}
     if a["type"] == "black" or b["type"] == "black":
         d = 12 if (ra in ("title", "credit") or rb in ("title", "credit") or rb == "cold") else 8
+        if a["type"] == "black" and rb == "title":       # the title lands on its hit, out of black
+            d = 4
         if ra in fast or ra in ("bite", "big"):          # into the black when the music stops: quick
             d = 4
     elif ra in fast or rb in fast:
@@ -803,6 +829,9 @@ def dissolve(a: dict, b: dict, fps: float, flow: float = 1.0) -> int:
         d = 6
     else:
         d = 10
+    short = min(a.get("frames", 10 ** 6), b.get("frames", 10 ** 6)) * 24.0 / fps
+    if a["type"] != "black" and b["type"] != "black" and short <= 30:
+        d = min(d, max(4, int(short // 4)))      # a quick shot keeps most of its frames in the clear
     return int(round(d * flow * fps / 24.0 / 2)) * 2
 
 

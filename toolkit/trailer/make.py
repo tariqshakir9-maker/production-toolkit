@@ -236,7 +236,8 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
             pieces, clips = cut.picture(plan, film, src_size, work / kind, progress=lambda x: part(0.55 * x),
                                         stop=stop)
             say("cut", base + 0.6 / len(cuts), f"{label}: mixing the sound")
-            raw, sound_report = cut.mix(plan, film, m, bed_db=taste.knob("bed_db"), stop=stop)
+            stems: dict = {}
+            raw, sound_report = cut.mix(plan, film, m, bed_db=taste.knob("bed_db"), stop=stop, stems=stems)
             wav = cut.master(raw, work / kind, stop=stop)
             say("cut", base + 0.7 / len(cuts), f"{label}: putting it together")
             video = cut.join(pieces, wav, folder / f"{title} - {label}.mp4", plan["fps"], stop=stop)
@@ -253,7 +254,7 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
                          if k not in listened else plans[k]) for k in cuts}
         listened[kind] = items
         poster = cut.poster(video, plan, folder / f"{title} - {label}.jpg", posters)
-        xml = cut.editor_timeline(plan, film, st, m, clips, folder / f"{label} timeline")
+        xml = cut.editor_timeline(plan, film, st, m, clips, folder / f"{label} timeline", design=stems.get("design"))
         say("cut", base + 1.0 / len(cuts), f"{label} made", str(poster))
         results.append({"kind": kind, "label": label, "video": str(video), "poster": str(poster),
                         "seconds": round(plan["total"] / plan["fps"], 2), "width": plan["size"][0],
@@ -265,7 +266,7 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
         _check_stop(stop)
         plan = plans[kind]
         say("check", n / len(cuts), f"Checking the {plan['label'].lower()} frame by frame")
-        items = (checks.plan_checks(plan, st) + checks.video_checks(plan, st, Path(results[n]["video"]))
+        items = (checks.plan_checks(plan, st) + checks.video_checks(plan, st, Path(results[n]["video"]), film)
                  + listened.get(kind, []))
         for it in items:
             it["name"] = f"{plan['label']}: {it['name']}"

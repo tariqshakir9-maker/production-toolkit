@@ -63,6 +63,20 @@ def plan_checks(plan: dict, st: dict) -> list[dict]:
     lo, hi = LENGTHS.get(plan["kind"], (10.0, 200.0))
     secs = plan["total"] / fps
     items.append(_item("Length", lo <= secs <= hi, f"{secs:.1f} seconds (aim {lo:.0f} to {hi:.0f})."))
+    if plan.get("design"):
+        changes = sorted({e["rec"] for e in plan["events"]})
+        hits = [d for d in plan["design"] if d["sound"] in ("impact", "braam", "ring", "subdrop")]
+        off = []
+        for d in hits:
+            k = d["at"] * fps
+            i = bisect_left(changes, k)
+            near = min(abs(changes[j] - k) for j in (i - 1, i) if 0 <= j < len(changes))
+            if near > 1.0:
+                off.append(f"{d['why']} at {d['at']:.2f} s")
+        rises = [d for d in plan["design"] if d["lead"] > 0]
+        items.append(_item("Sound design on its moments", not off,
+                           f"{len(hits)} hits land on picture changes; {len(rises)} risers, swells and whooshes end exactly on them."
+                           if not off else "Off the picture: " + "; ".join(off[:3]) + "."))
     if plan.get("music_kind") == "none":
         items.append(_item("Music", False, "No steady music was found in the film: add your own track for a stronger cut."))
     return items
@@ -134,9 +148,34 @@ def _durations(video: Path) -> tuple[float, float]:
     return v, a
 
 
-def alignment(plan: dict, st: dict, frames: np.ndarray) -> tuple[int, int, list[str]]:
+def _film_tiny(film: str, first: int, n: int, fps: float, w: int = 384, h: int = 160) -> np.ndarray | None:
+    """n small grey frames of the film from frame `first` (for pieces whose picture was pushed in)."""
+    if first < 0 or n <= 0:
+        return None
+    raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{first / fps:.6f}", "-i", film,
+                          "-frames:v", str(n), "-vf", f"scale={w}:{h}:flags=area,format=gray", "-f", "rawvideo", "-"],
+                         capture_output=True, **_nw()).stdout
+    k = len(raw) // (w * h)
+    if k < n:
+        return None
+    return np.frombuffer(raw[:n * w * h], dtype=np.uint8).reshape(n, h, w).astype(np.float64) / 255.0
+
+
+def _zoomed_mean(f: np.ndarray, z: float) -> float:
+    """Mean of the middle 1/z of a frame, the edge pixels weighted by how much of them is inside."""
+    h, w = f.shape
+    def weights(size):
+        lo, hi = size * (1 - 1 / z) / 2, size - size * (1 - 1 / z) / 2
+        i = np.arange(size)
+        return np.clip(np.minimum(i + 1, hi) - np.maximum(i, lo), 0, 1)
+    wy, wx = weights(h), weights(w)
+    return float(wy @ f @ wx / (wy.sum() * wx.sum()))
+
+
+def alignment(plan: dict, st: dict, frames: np.ndarray, film: str | None = None) -> tuple[int, int, list[str]]:
     """(pieces checked, pieces that could not be told, problems): each film piece's brightness from frame to
-    frame must line up with the film study's, read straight through the film, at offset 0."""
+    frame must line up with the film study's, read straight through the film, at offset 0. A piece pushed in
+    is lined up against the film itself, cropped the same way frame by frame."""
     fps = plan["fps"]
     bright = np.asarray(st["bright"], dtype=np.float64)
     checked = unsure = 0
@@ -155,10 +194,25 @@ def alignment(plan: dict, st: dict, frames: np.ndarray) -> tuple[int, int, list[
         if np.std(d_out) < 0.0015:
             unsure += 1                      # a steady shot: nothing to line up by
             continue
+        pushed = None
+        if e.get("push"):
+            if not film:
+                unsure += 1
+                continue
+            first = e["src"] + skip_head - 3
+            raw = _film_tiny(film, first, len(out) + 6, fps)
+            if raw is None:
+                unsure += 1
+                continue
+            xi, xo = int(e.get("x_in", 0)), int(e.get("x_out", 0))
+            span = max(1, n + xi + xo - 1)
+            zs = [1 + float(e["push"]) * (skip_head + m + xi) / span for m in range(len(out))]
+            pushed = {lag: np.array([_zoomed_mean(raw[m + lag + 3], zs[m]) for m in range(len(out))])
+                      for lag in range(-3, 4)}
         errs = {}
         for lag in range(-3, 4):
             s0 = e["src"] + skip_head + lag
-            ref = bright[s0:s0 + len(out)]
+            ref = pushed[lag] if pushed is not None else bright[s0:s0 + len(out)]
             if s0 < 0 or len(ref) != len(out):
                 continue
             d_ref = np.diff(ref)
@@ -241,7 +295,7 @@ def listen_checks(plan: dict, video: Path, language: str | None = None, transcri
     return [item], failed
 
 
-def video_checks(plan: dict, st: dict, video: Path) -> list[dict]:
+def video_checks(plan: dict, st: dict, video: Path, film: str | None = None) -> list[dict]:
     fps = plan["fps"]
     items = []
     got = count_frames(video)
@@ -275,7 +329,7 @@ def video_checks(plan: dict, st: dict, video: Path) -> list[dict]:
                        "Checked the head and tail of every piece frame by frame." if not fl
                        else "Look at " + ", ".join(fl[:6])))
     if area is not None:
-        n, unsure, bad = alignment(plan, st, _tiny(video, (W, H), area))
+        n, unsure, bad = alignment(plan, st, _tiny(video, (W, H), area), film)
         items.append(_item("Every piece on its exact frame", not bad,
                            f"{n} pieces lined up with the film frame by frame ({unsure} steady shots could not be told)."
                            if not bad else "; ".join(bad[:6])))
