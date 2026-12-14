@@ -138,13 +138,14 @@ def drop_hallucinations(words: list[Word]) -> tuple[list[Word], list[str]]:
 
 
 def transcribe(audio: np.ndarray, language: str | None = None, model: str | None = None,
-               threads: int = 0, vad: bool = False) -> tuple[list[Word], str, list[str]]:
+               threads: int = 0, vad: bool = False, heard=None) -> tuple[list[Word], str, list[str]]:
     """Speech to text with a start and end time for every word.
 
     By default every part of the soundtrack is listened to (no voice-activity
     filter): on a real film the filter dropped about a quarter of the lines that
     were shouted over action or music. Text Whisper invents in music and credits
     is then removed. Returns the words, the language heard and what was removed.
+    `heard`, when given, is told how far into the sound (seconds) Whisper has got, as it goes.
     """
     from faster_whisper import WhisperModel
 
@@ -154,8 +155,15 @@ def transcribe(audio: np.ndarray, language: str | None = None, model: str | None
         language = language.split("-")[0].split("_")[0].lower()  # Whisper wants 'pt', not 'pt-br'
     segments, info = m.transcribe(audio, language=language, word_timestamps=True, vad_filter=vad,
                                   condition_on_previous_text=False, beam_size=5)
-    words = [Word(w.word, round(w.start, 3), round(w.end, 3), round(w.probability, 3))
-             for seg in segments for w in (seg.words or [])]
+    words = []
+    for seg in segments:                  # a generator: Whisper works through the sound as it is read
+        words += [Word(w.word, round(w.start, 3), round(w.end, 3), round(w.probability, 3))
+                  for w in (seg.words or [])]
+        if heard is not None:
+            try:
+                heard(float(seg.end))
+            except Exception:
+                pass
     words, dropped = drop_hallucinations(words)
     return words, info.language, dropped
 

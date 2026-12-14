@@ -815,11 +815,14 @@ def _listen(film: Path, info: dict | None, progress: ProgressFn | None, stop, la
         raise Stopped("stopped")
     level = _levels(audio)
     seconds = len(audio) / media.SAMPLE_RATE
-    box: dict[str, Any] = {}
+    box: dict[str, Any] = {"heard": 0.0}
+
+    def got_to(t: float) -> None:
+        box["heard"] = max(box["heard"], t)
 
     def work() -> None:
         try:
-            box["out"] = media.transcribe(audio, language=language, model=model)
+            box["out"] = media.transcribe(audio, language=language, model=model, heard=got_to)
         except BaseException as e:   # handed back below
             box["error"] = e
 
@@ -832,9 +835,15 @@ def _listen(film: Path, info: dict | None, progress: ProgressFn | None, stop, la
         if _stopped(stop):
             # Whisper cannot be interrupted half way: it finishes in the background and is thrown away
             raise Stopped("stopped")
-        part = (time.monotonic() - began) / expect     # Whisper says nothing until it is done: estimate
-        part = part if part < 0.9 else 0.9 + 0.09 * (1 - math.exp(-(part - 0.9) / 0.3))
-        prog(0.05 + 0.9 * part, "Listening to the dialogue")
+        if box["heard"] > 0:                          # how far Whisper has got through the sound
+            part = min(0.99, box["heard"] / max(1.0, seconds))
+            note = (f"Listening to the dialogue ({int(box['heard'] // 60)} of {max(1, round(seconds / 60))} "
+                    "minutes)")
+        else:                                         # nothing said yet (a long opening): estimate
+            part = (time.monotonic() - began) / expect
+            part = part if part < 0.9 else 0.9 + 0.09 * (1 - math.exp(-(part - 0.9) / 0.3))
+            note = "Listening to the dialogue"
+        prog(0.05 + 0.9 * part, note)
     if "error" in box:
         raise box["error"]
     raw_words, lang, _dropped = box["out"]

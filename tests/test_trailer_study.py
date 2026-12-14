@@ -259,7 +259,7 @@ def sound(tmp_path) -> Path:
 def fake_whisper(monkeypatch):
     calls = []
 
-    def transcribe(audio, language=None, model=None, threads=0, vad=False):
+    def transcribe(audio, language=None, model=None, threads=0, vad=False, heard=None):
         calls.append({"seconds": len(audio) / SR, "language": language, "model": model})
         return list(WORDS), language or "en", []
 
@@ -301,7 +301,7 @@ def test_listen_without_sound(film, fake_whisper):
 def test_listen_stop(sound, monkeypatch):
     gate = threading.Event()
 
-    def slow(audio, language=None, model=None, threads=0, vad=False):
+    def slow(audio, language=None, model=None, threads=0, vad=False, heard=None):
         gate.wait(10)
         return [], "en", []
 
@@ -508,7 +508,7 @@ def test_a_broken_picture_stops_the_listening(tmp_path, sound, monkeypatch):
     """No point listening for minutes when the picture cannot be read: the error comes at once."""
     gate = threading.Event()
 
-    def slow(audio, language=None, model=None, threads=0, vad=False):
+    def slow(audio, language=None, model=None, threads=0, vad=False, heard=None):
         gate.wait(20)
         return [], "en", []
 
@@ -614,3 +614,24 @@ def test_lettering_over_the_picture_is_seen_and_textures_are_not():
     assert not study.lettered(_credits_picture(lines=0))
     assert not study.lettered(_texture("grass"))
     assert not study.lettered(_texture("cobbles"))
+
+
+def test_listening_shows_how_far_it_has_got(sound, monkeypatch):
+    """The bar follows Whisper through the sound (minutes heard of the film's), not a guess."""
+    gate = threading.Event()
+
+    def stepwise(audio, language=None, model=None, threads=0, vad=False, heard=None):
+        heard(4.0)
+        gate.wait(5)
+        return list(WORDS), "en", []
+
+    monkeypatch.setattr(media, "transcribe", stepwise)
+    seen = []
+
+    def progress(stage, frac, note):
+        seen.append((frac, note))
+        if frac > 0.3:
+            gate.set()
+
+    study.listen(sound, progress=progress)
+    assert any("(0 of 1 minutes)" in n and 0.3 < f < 0.5 for f, n in seen), seen
