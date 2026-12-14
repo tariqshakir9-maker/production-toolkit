@@ -276,10 +276,49 @@ def self_test(argv: list[str]) -> int:
                 log(traceback.format_exc())
                 problems.append("learning from a timeline failed")
 
+    try:                                          # the orchestra Cutline scores a film with no music with
+        problems += _score_selftest(log)
+    except Exception:
+        log(traceback.format_exc())
+        problems.append("Cutline's own orchestral score could not be made")
+
     if problems:
         return fail("; ".join(problems))
     log("SELFTEST OK")
     return 0
+
+
+def _score_selftest(log) -> list[str]:
+    """Every instrument of the orchestra read inside the built app, and a short cut scored with it."""
+    import json
+
+    import numpy as np
+
+    from toolkit.trailer import score
+
+    index = json.loads((score.ORCHESTRA / "orchestra.json").read_text(encoding="utf-8"))
+    notes = [{"inst": name, "key": info["notes"][0][0], "vel": info["notes"][0][1], "at": 0.0, "dur": None,
+              "gain": 1.0, "swell": None} for name, info in index["instruments"].items()]
+    bank = score._bank(notes)
+    silent = [name for name, got in bank.items() if not any(float(np.abs(x).max()) > 0.01 for x, _ in got.values())]
+    events, rec, beat = [{"type": "black", "frames": 12, "rec": 0}], 12, 0
+    for role, beats in [("big", 4)] * 4 + [("rush", 1)] * 8:
+        events.append({"type": "film", "role": role, "src": 0, "frames": 12 * beats, "beat": beat, "beats": beats,
+                       "rec": rec})
+        rec, beat = rec + 12 * beats, beat + beats
+    events += [{"type": "black", "frames": 12, "rec": rec}, {"type": "card", "kind": "title", "text": "Selftest",
+                                                               "frames": 72, "rec": rec + 12}]
+    plan = {"fps": 24.0, "events": events, "total": rec + 84, "body_beats": beat, "bpm": 120.0}
+    x = score.render(plan, int(round(plan["total"] / 24.0 * score.SR)))
+    loud = float(20 * np.log10(np.sqrt(np.mean(np.asarray(x, dtype=np.float64) ** 2)) + 1e-12)) if x is not None else -99.0
+    log(f"own score: {len(bank)} instruments read ({', '.join(silent) or 'none'} silent), "
+        f"a {plan['total'] / 24:.0f} s cut scored at {loud:.1f} dB")
+    problems = []
+    if silent or len(bank) != len(index["instruments"]):
+        problems.append("some instruments of Cutline's orchestra could not be read: " + ", ".join(silent))
+    if x is None or not np.isfinite(x).all() or loud < -40:
+        problems.append("Cutline's own orchestral score came out silent or broken")
+    return problems
 
 
 def main() -> int:
