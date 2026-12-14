@@ -93,15 +93,56 @@ def test_shot_issue_flagged():
     assert any(i.rule == "In-time just before a shot change" for i in issues)
 
 
-def test_sdh_cues_one_per_stretch_and_not_over_dialogue():
+def test_free_spans_are_the_pauses_between_subtitles():
+    subs = subs_of(ev(2_000, 4_000), ev(4_500, 6_000), ev(30_000, 32_000))
+    spans = autosub.free_spans(subs, 40.0, FPS)
+    assert spans[0] == (0.0, 1.917)                       # before the first line, less 2 frames
+    assert all(1.0 <= b - a <= 10.0 for a, b in spans)
+    assert not any(a < 6.0 and b > 4.0 for a, b in spans[1:])  # the half-second pause holds no cue
+    assert spans[-1][1] == 40.0 and sum(b - a for a, b in spans) > 30
+
+
+def test_sdh_cues_describe_sounds_and_music_without_repeating():
+    S = lambda label, t, p, peak=None: SoundEvent(label, t, t + 10.0, p, peak)
+    sounds = [S("Music", 0.0, 0.8), S("Scary music", 0.0, 0.4),       # tense music starts
+              S("Music", 10.0, 0.8), S("Scary music", 10.0, 0.4),     # ...and carries on: no new cue
+              S("Music", 20.0, 0.7), S("Gunshot, gunfire", 20.0, 0.5, 26.0),   # a shot over the music
+              S("Music", 30.0, 0.7), S("Fusillade", 30.0, 0.6, 31.0),          # more gunfire: same thing, no cue
+              S("Fusillade", 60.0, 0.6, 61.0),                         # still going half a minute on: said again
+              S("Whale vocalization", 50.0, 0.9), S("Vehicle", 50.0, 0.2),  # not trusted / not sure enough
+              S("Music", 100.0, 0.9), S("Sad music", 100.0, 0.5)]      # the mood changed a minute on
+    cues = autosub.sdh_cues(sounds, None, FPS)
+    assert [c["cue"] for c in cues] == ["tense music playing", "gunshot", "gunfire", "sad music playing"]
+    assert cues[1]["start"] == 25.75 and cues[1]["end"] == 27.25      # at the loudest moment of the pause
+    assert all(c["end"] - c["start"] >= 1.0 for c in cues)
+
+
+def test_music_is_described_again_after_it_stopped():
+    S = lambda label, t, p: SoundEvent(label, t, t + 8.0, p, t)
+    sounds = [S("Music", 0.0, 0.8), S("Music", 10.0, 0.1), S("Music", 20.0, 0.8), S("Piano", 20.0, 0.5)]
+    assert [c["cue"] for c in autosub.sdh_cues(sounds, None, FPS)] == ["music playing", "piano music playing"]
+
+
+def test_sound_cues_never_sit_over_dialogue():
     subs = subs_of(ev(0, 4_000), ev(20_000, 22_000))
-    sounds = [SoundEvent("Music", t, t + 10.24, 0.8) for t in (0.0, 5.0, 10.0, 15.0)]
-    sounds.append(SoundEvent("Explosion", 21.0, 24.0, 0.6))
+    spans = autosub.free_spans(subs, 30.0, FPS)
+    sounds = [SoundEvent("Explosion", a, b, 0.6, a + 0.1) for a, b in spans]
     cues = autosub.sdh_cues(sounds, subs, FPS)
-    assert [c["cue"] for c in cues] == ["music playing", "explosion"]
-    for c in cues:
-        for e in subs:
-            assert c["end"] * 1000 <= e.start or c["start"] * 1000 >= e.end
+    assert [c["cue"] for c in cues] == ["explosion"]                   # said once, not in every pause
+    autosub.add_cues(subs, cues, FPS)
+    events = sorted(subs, key=lambda e: e.start)
+    assert all(a.end < b.start for a, b in zip(events, events[1:]))
+
+
+def test_sound_features_are_at_the_level_the_model_learned():
+    import numpy as np
+    from toolkit import media
+    tone = (0.1 * np.sin(2 * np.pi * 440 * np.arange(16000) / 16000)).astype(np.float32)
+    f = media._kaldi_fbank(tone)
+    assert f.shape == (98, 128)
+    # with samples between -1 and 1 the log energies sit around the model's stored mean (-4.27);
+    # fed at 16-bit size they were about 20 higher and the model went deaf to everything but speech
+    assert -16 < float(f.mean()) < 2
 
 
 def test_write_imsc(tmp_path):

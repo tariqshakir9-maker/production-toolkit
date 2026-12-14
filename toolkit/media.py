@@ -36,9 +36,10 @@ class Word:
 @dataclass
 class SoundEvent:
     label: str     # AudioSet label, e.g. "Gunshot, gunfire"
-    start: float
+    start: float   # the stretch without dialogue that was listened to
     end: float
     prob: float
+    peak: float | None = None   # when that stretch is loudest (where a short sound most likely is)
 
 
 def load_audio(video: str | Path) -> np.ndarray:
@@ -184,13 +185,14 @@ def drop_hallucinations(words: list[Word]) -> tuple[list[Word], list[str]]:
 
 
 def transcribe(audio: np.ndarray, language: str | None = None, model: str | None = None,
-               threads: int = 0, vad: bool = False) -> tuple[list[Word], str, list[str]]:
+               threads: int = 0, vad: bool = False, heard=None) -> tuple[list[Word], str, list[str]]:
     """Speech to text with a start and end time for every word.
 
     By default every part of the soundtrack is listened to (no voice-activity
     filter): on a real film the filter dropped about a quarter of the lines that
     were shouted over action or music. Text Whisper invents in music and credits
     is then removed. Returns the words, the language heard and what was removed.
+    `heard(seconds_done, seconds_in_all)` is called as the film is worked through.
     """
     from faster_whisper import WhisperModel
 
@@ -200,8 +202,11 @@ def transcribe(audio: np.ndarray, language: str | None = None, model: str | None
         language = language.split("-")[0].split("_")[0].lower()  # Whisper wants 'pt', not 'pt-br'
     segments, info = m.transcribe(audio, language=language, word_timestamps=True, vad_filter=vad,
                                   condition_on_previous_text=False, beam_size=5)
-    words = [Word(w.word, round(w.start, 3), round(w.end, 3), round(w.probability, 3))
-             for seg in segments for w in (seg.words or [])]
+    words, total = [], len(audio) / SAMPLE_RATE
+    for seg in segments:
+        words += [Word(w.word, round(w.start, 3), round(w.end, 3), round(w.probability, 3)) for w in (seg.words or [])]
+        if heard:
+            heard(min(seg.end, total), total)
     words, dropped = drop_hallucinations(words)
     return words, info.language, dropped
 
@@ -232,8 +237,13 @@ def detect_shots(video: str | Path, clock: dict | None = None) -> list[float]:
 
 # --------------------------------------------------------------- sound events
 def _kaldi_fbank(x: np.ndarray, n_mels: int = 128, frame_len: int = 400, shift: int = 160) -> np.ndarray:
-    """Log mel filterbank matching Kaldi's defaults (what the sound model was trained on)."""
-    x = x.astype(np.float64) * 32768.0
+    """Log mel filterbank matching Kaldi's defaults (what the sound model was trained on).
+
+    The samples stay between -1 and 1, as the model's own feature step leaves them. Until
+    December 2026 they were multiplied up to 16-bit size here; that made every sound look far
+    louder than anything the model had learned from, and it then heard only speech and music."""
+    x = x.astype(np.float64)
+    x = x - x.mean()
     if len(x) < frame_len:
         x = np.pad(x, (0, frame_len - len(x)))
     n = 1 + (len(x) - frame_len) // shift
@@ -254,9 +264,18 @@ def _kaldi_fbank(x: np.ndarray, n_mels: int = 128, frame_len: int = 400, shift: 
     return np.log(np.maximum(energy, np.finfo(np.float32).eps)).astype(np.float32)
 
 
-def detect_sounds(audio: np.ndarray, window: float = 10.24, hop: float = 5.0,
-                  threshold: float = 0.3) -> list[SoundEvent]:
-    """Non-speech sounds (AudioSet labels) above `threshold`, in overlapping windows."""
+SOUND_WINDOW = 10.24     # seconds of sound the model takes at a time
+QUIET = 0.08             # a stretch this far below the film's usual level is treated as silence
+
+
+def detect_sounds(audio: np.ndarray, spans: list[tuple[float, float]], floor: float = 0.1,
+                  heard=None) -> list[SoundEvent]:
+    """What can be heard in each stretch without dialogue (AudioSet labels at `floor` or above).
+
+    `spans` are (start, end) times of at most ten seconds each, normally the pauses between
+    subtitles: that is where a sound cue can go, and with no speech over it the model names the
+    sound far more surely. A short stretch is repeated to fill the model's window. Stretches that
+    are as good as silent are skipped. `heard(done, total)` is called as the work goes on."""
     import onnxruntime as ort
     from huggingface_hub import hf_hub_download
 
@@ -264,19 +283,28 @@ def detect_sounds(audio: np.ndarray, window: float = 10.24, hop: float = 5.0,
                                  providers=["CPUExecutionProvider"])
     labels = json.loads(Path(hf_hub_download(SOUND_MODEL, "config.json")).read_text())["id2label"]
     name = model.get_inputs()[0].name
+    usual = float(np.sqrt(np.mean(audio ** 2))) if len(audio) else 0.0
+    want = int(SOUND_WINDOW * SAMPLE_RATE)
     events: list[SoundEvent] = []
-    total = len(audio) / SAMPLE_RATE
-    t = 0.0
-    while t < total:
-        chunk = audio[int(t * SAMPLE_RATE): int((t + window) * SAMPLE_RATE)]
-        feats = _kaldi_fbank(chunk)
+    for i, (t0, t1) in enumerate(spans):
+        if heard:
+            heard(i, len(spans))
+        chunk = audio[int(t0 * SAMPLE_RATE): int(t1 * SAMPLE_RATE)]
+        if len(chunk) < SAMPLE_RATE // 4 or float(np.sqrt(np.mean(chunk ** 2))) < max(usual * QUIET, 1e-4):
+            continue
+        half = SAMPLE_RATE // 2                      # loudest half second: where a short sound sits
+        if len(chunk) > half:
+            level = np.convolve(chunk ** 2, np.ones(half), "valid")[::SAMPLE_RATE // 20]
+            peak = t0 + int(np.argmax(level)) / 20
+        else:
+            peak = t0
+        feats = _kaldi_fbank(np.tile(chunk, -(-want // len(chunk)))[:want])
         feats = np.pad(feats, ((0, max(0, 1024 - len(feats))), (0, 0)))[:1024]
         feats = ((feats + 4.2677393) / (4.5689974 * 2))[None].astype(np.float32)
         probs = 1 / (1 + np.exp(-model.run(None, {name: feats})[0][0]))
-        for k in np.where(probs >= threshold)[0]:
-            events.append(SoundEvent(labels[str(k)], round(t, 2), round(min(t + window, total), 2),
-                                     round(float(probs[k]), 2)))
-        t += hop
+        for k in np.where(probs >= floor)[0]:
+            events.append(SoundEvent(labels[str(k)], round(t0, 3), round(t1, 3), round(float(probs[k]), 2),
+                                     round(peak, 2)))
     return events
 
 

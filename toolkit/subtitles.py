@@ -177,7 +177,10 @@ def _starts_sentence(events: list, i: int) -> bool:
 
 
 def _small_first_letter(text: str) -> int:
-    """Index of the first letter of the text (outside {tags}) if it is lower case, else -1."""
+    """Index of the first letter of the text (outside {tags}) if it is lower case, else -1.
+    A sound description such as [music playing] or (whispering) is meant to start small."""
+    if TAG_RE.sub("", text).lstrip("- ").startswith(("[", "(")):
+        return -1
     depth = 0
     for k, ch in enumerate(text):
         if ch == "{":
@@ -361,7 +364,8 @@ def autofix(subs: pysubs2.SSAFile, lang: str = "en", fps: float = 24.0, kids: bo
 
 # ------------------------------------------------------------------ reports
 def write_report(issues: list[Issue], src: str, rules: dict, out_dir: Path, changes: list[str] | None = None,
-                 remaining: list[Issue] | None = None, fps: float = 24.0) -> dict[str, Path]:
+                 remaining: list[Issue] | None = None, fps: float = 24.0, count: int | None = None,
+                 shots_checked: bool = False) -> dict[str, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     csv_path, md_path = out_dir / "qc_report.csv", out_dir / "qc_report.md"
     with csv_path.open("w", newline="", encoding="utf-8") as f:
@@ -405,7 +409,113 @@ def write_report(issues: list[Issue], src: str, rules: dict, out_dir: Path, chan
         md += [f"- #{i.number} {i.start} {i.rule}{' (note)' if i.severity != 'error' else ''}: {i.detail}"
                for i in remaining] or ["- Nothing. Ready to deliver."]
     md_path.write_text("\n".join(md) + "\n", encoding="utf-8")
-    return {"csv": csv_path, "markdown": md_path}
+    html_path = write_html_report(issues, src, rules, out_dir / "qc_report.html", changes, remaining, fps,
+                                  count, shots_checked)
+    return {"csv": csv_path, "markdown": md_path, "html": html_path}
+
+
+# What a QC covers, in the order a client reads it: (heading, the rule names it gathers, the limit).
+CHECKS = [
+    ("Line length", ("Line too long",), "at most {chars} characters a line"),
+    ("Lines per subtitle", ("Too many lines",), "at most {lines} lines"),
+    ("Reading speed", ("Reading speed too fast",), "at most {cps} characters a second"),
+    ("Time on screen", ("Too short", "Too long on screen", "Ends before it starts"), "5/6 of a second to {max_s:.0f} seconds"),
+    ("Gaps between subtitles", ("Gap too small", "Gap should be closed"), "exactly {gap} frames, or half a second and more"),
+    ("Overlaps and order", ("Overlap", "Out of order"), "no two subtitles on screen at once, in playing order"),
+    ("Empty subtitles and stray spaces", ("Empty subtitle", "Extra spaces / blank line"), "none"),
+    ("Two-speaker format", ("Two-speaker format",), "the hyphen style of the language"),
+    ("Timing against shot changes", ("In-time just before a shot change", "In-time just after a shot change",
+                                     "Out-time near a shot change", "Out-time just after a shot change"),
+     "in and out times placed on or clear of every cut"),
+    ("Style: line breaks", ("Unneeded line break",), "one line when the text fits on one"),
+    ("Style: capital letters", ("Small first letter",), "a sentence starts with a capital"),
+]
+
+
+def write_html_report(issues: list[Issue], src: str, rules: dict, path: Path, changes: list[str] | None = None,
+                      remaining: list[Issue] | None = None, fps: float = 24.0, count: int | None = None,
+                      shots_checked: bool = False) -> Path:
+    """The QC report as one page a client can open, read and print: the verdict, every check that
+    was run with its limit and result, each remaining problem with its time, and what was fixed."""
+    from datetime import date
+    from html import escape as e
+
+    final = issues if remaining is None else remaining
+    errors = [i for i in final if i.severity == "error"]
+    notes = [i for i in final if i.severity != "error"]
+    limits = dict(chars=rules["chars"], lines=MAX_LINES, cps=rules["cps_limit"], max_s=MAX_DURATION_S, gap=MIN_GAP_FRAMES)
+    rows = []
+    for title, names, limit in CHECKS:
+        if title.startswith("Timing against") and not shots_checked:
+            rows.append(f"<tr class='off'><td>{e(title)}</td><td>needs the video</td><td>not checked</td></tr>")
+            continue
+        n = sum(1 for i in final if i.rule in names)
+        was = sum(1 for i in issues if i.rule in names)
+        result = "<b class='ok'>pass</b>" if not n else f"<b class='{'bad' if not title.startswith('Style') else 'note'}'>{n} found</b>"
+        if remaining is not None and was > n:
+            result += f" <span class='dim'>({was - n} fixed)</span>"
+        rows.append(f"<tr><td>{e(title)}</td><td>{e(limit.format(**limits))}</td><td>{result}</td></tr>")
+    verdict = ("<div class='verdict pass'>PASS</div><p class='lead'>No rule is broken." if not errors else
+               f"<div class='verdict fail'>{len(errors)} to fix</div><p class='lead'>{len(errors)} subtitle "
+               f"problem{'s' if len(errors) != 1 else ''} still break the delivery rules.")
+    verdict += (f" {len(notes)} style note{'s' if len(notes) != 1 else ''} to look at." if notes else "") + "</p>"
+    facts = [("File", Path(src).name), ("Language", f"{rules['name']} ({rules['mode']})"), ("Frame rate", f"{fps:g}"),
+             ("Checked", date.today().strftime("%-d %B %Y") if os.name != "nt" else date.today().strftime("%d %B %Y"))]
+    if count is not None:
+        facts.insert(1, ("Subtitles", str(count)))
+    if changes is not None:
+        facts.append(("Fixed automatically", str(len(changes))))
+    table = ""
+    if final:
+        body = "".join(
+            f"<tr><td>{i.number}</td><td>{e(i.start)}</td><td>{'problem' if i.severity == 'error' else 'style note'}</td>"
+            f"<td>{e(i.rule)}</td><td>{e(i.detail)}</td><td>{e(i.text)}</td></tr>" for i in final)
+        table = ("<h2>What still needs a look</h2><table class='issues'><tr><th>#</th><th>Starts</th><th>Kind</th>"
+                 f"<th>Rule</th><th>Detail</th><th>Text</th></tr>{body}</table>")
+    fixed = ""
+    if changes:
+        fixed = (f"<details><summary>The {len(changes)} automatic fix{'es' if len(changes) != 1 else ''} "
+                 "(timing and line breaks only; no word was changed)</summary><ul>"
+                 + "".join(f"<li>{e(c)}</li>" for c in changes) + "</ul></details>")
+    guide = (f"<a href='{e(rules['guide'])}'>Netflix Timed Text Style Guide for {e(rules['name'])}</a>"
+             if rules.get("guide") else f"the Netflix Timed Text Style Guide for {e(rules['name'])}")
+    unverified = ("" if rules.get("verified", True) else
+                  f"<p class='warn'>The {e(rules['name'])} numbers could not be confirmed against the current "
+                  "guide when this tool was last updated: check them before delivery.</p>")
+    html = f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subtitle QC report: {e(Path(src).name)}</title>
+<style>
+body{{font:15px/1.5 -apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1c1b22;margin:0;background:#f4f3f7}}
+main{{max-width:960px;margin:0 auto;padding:40px 28px 56px;background:#fff;min-height:100vh}}
+h1{{font-size:26px;margin:0 0 4px}} h2{{font-size:17px;margin:34px 0 10px}}
+.sub{{color:#6b6878;margin:0 0 26px}} .lead{{font-size:17px;margin:10px 0 0}}
+.verdict{{display:inline-block;font-weight:800;font-size:22px;letter-spacing:.04em;padding:6px 18px;border-radius:8px}}
+.pass{{background:#e3f6ea;color:#0f7a3d}} .fail{{background:#fde8e6;color:#b3261e}}
+.facts{{display:flex;flex-wrap:wrap;gap:10px 34px;margin:24px 0 0;padding:16px 20px;background:#f7f6fa;border-radius:10px}}
+.facts div{{min-width:120px}} .facts small{{display:block;color:#6b6878;font-size:12px;text-transform:uppercase;letter-spacing:.06em}}
+table{{border-collapse:collapse;width:100%}} th,td{{text-align:left;padding:8px 10px;border-bottom:1px solid #e7e5ee;vertical-align:top}}
+th{{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#6b6878}}
+.ok{{color:#0f7a3d}} .bad{{color:#b3261e}} .note{{color:#9a5b00}} .dim,.off td{{color:#8d8a99}}
+.issues td:nth-child(1),.issues td:nth-child(2){{white-space:nowrap;font-variant-numeric:tabular-nums}}
+details{{margin-top:26px}} summary{{cursor:pointer;font-weight:600}} li{{margin:2px 0}}
+.warn{{background:#fff4e0;padding:10px 14px;border-radius:8px}} footer{{margin-top:38px;color:#6b6878;font-size:13px}}
+@media print{{body{{background:#fff}} main{{padding:0}} details{{display:none}}}}
+</style></head><body><main>
+<h1>Subtitle QC report</h1><p class="sub">{e(Path(src).name)}</p>
+{verdict}
+<div class="facts">{"".join(f"<div><small>{e(k)}</small>{e(v)}</div>" for k, v in facts)}</div>
+{unverified}
+<h2>What was checked</h2>
+<table><tr><th>Check</th><th>Rule</th><th>Result</th></tr>{"".join(rows)}</table>
+{table}
+{fixed}
+<footer>Rules follow {guide}. A program checks timing, length and layout; it cannot hear the film, so a
+person should still watch it once with these subtitles on. Checked with Scriptline.</footer>
+</main></body></html>
+"""
+    path.write_text(html, encoding="utf-8")
+    return path
 
 
 def run_qc(path: str, lang: str = "en", fps: float = 24.0, kids: bool = False,
@@ -419,6 +529,7 @@ def run_qc(path: str, lang: str = "en", fps: float = 24.0, kids: bool = False,
         from .autosub import settle, shot_issues
     issues = qc(subs, lang, fps, kids, sdh) + (shot_issues(subs, cuts, fps) if cuts is not None else [])
     out = Path(out_dir or Path(path).parent / "qc")
+    count = sum(1 for e in subs if not e.is_comment)
     result: dict = {"issues": issues, "rules": rules}
     if fix:
         changes = autofix(subs, lang, fps, kids, sdh)
@@ -429,9 +540,9 @@ def run_qc(path: str, lang: str = "en", fps: float = 24.0, kids: bool = False,
         out.mkdir(parents=True, exist_ok=True)
         subs.save(str(fixed), encoding="utf-8")
         result.update(changes=changes, remaining=remaining, fixed=fixed)
-        result["reports"] = write_report(issues, path, rules, out, changes, remaining, fps)
+        result["reports"] = write_report(issues, path, rules, out, changes, remaining, fps, count, cuts is not None)
     else:
-        result["reports"] = write_report(issues, path, rules, out, fps=fps)
+        result["reports"] = write_report(issues, path, rules, out, fps=fps, count=count, shots_checked=cuts is not None)
     return result
 
 

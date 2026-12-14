@@ -278,73 +278,151 @@ def shot_issues(subs: pysubs2.SSAFile, shots: list[float], fps: float) -> list[s
 
 
 # ------------------------------------------------------------------ SDH sound cues
-# AudioSet label -> SDH wording. Only distinct, story-relevant sounds; generic labels
-# ("Speech", "Sound effect", "Inside, small room") are ignored.
+# AudioSet label -> (SDH wording, how sure the model must be). Only distinct, story-relevant sounds:
+# generic labels ("Sound effect", "Inside, small room") and ones the model gets wrong on film
+# soundtracks ("Whale vocalization", "Printer") are left out. Vague labels need more certainty.
 SDH_CUES = {
-    "Music": "music playing", "Gunshot, gunfire": "gunshot", "Machine gun": "gunfire", "Explosion": "explosion",
-    "Siren": "siren wailing", "Police car (siren)": "siren wailing", "Ambulance (siren)": "siren wailing",
-    "Telephone bell ringing": "phone ringing", "Ringtone": "phone ringing", "Doorbell": "doorbell rings",
-    "Knock": "knocking", "Door": "door closes", "Slam": "door slams", "Glass": "glass shatters",
-    "Shatter": "glass shatters", "Dog": "dog barking", "Bark": "dog barking", "Laughter": "laughter",
-    "Crying, sobbing": "sobbing", "Screaming": "screaming", "Applause": "applause", "Cheering": "cheering",
-    "Thunder": "thunder rumbling", "Helicopter": "helicopter whirring", "Car alarm": "car alarm blaring",
-    "Vehicle horn, car horn, honking": "horn honks", "Footsteps": "footsteps", "Whispering": "whispering",
-    "Gasp": "gasps", "Sigh": "sighs", "Cough": "coughs", "Alarm": "alarm blaring", "Beep, bleep": "beeping",
-    "Engine starting": "engine starts", "Tire squeal": "tires screech", "Crowd": "crowd chattering",
+    "Gunshot, gunfire": ("gunshot", .25), "Machine gun": ("gunfire", .25), "Fusillade": ("gunfire", .25),
+    "Artillery fire": ("explosions", .3), "Explosion": ("explosion", .25), "Eruption": ("loud rumbling", .3),
+    "Boom": ("loud boom", .25), "Rumble": ("rumbling", .3), "Smash, crash": ("crash", .25),
+    "Thump, thud": ("thud", .3), "Whoosh, swoosh, swish": ("whoosh", .3), "Bang": ("bang", .3),
+    "Siren": ("siren wailing", .25), "Police car (siren)": ("siren wailing", .25),
+    "Ambulance (siren)": ("siren wailing", .25), "Fire engine, fire truck (siren)": ("siren wailing", .25),
+    "Alarm": ("alarm blaring", .3), "Car alarm": ("car alarm blaring", .25), "Smoke detector, smoke alarm": ("alarm beeping", .3),
+    "Beep, bleep": ("beeping", .3), "Telephone bell ringing": ("phone ringing", .25), "Ringtone": ("phone ringing", .25),
+    "Doorbell": ("doorbell rings", .25), "Knock": ("knocking", .25), "Door": ("door closes", .35),
+    "Slam": ("door slams", .3), "Glass": ("glass shatters", .35), "Shatter": ("glass shatters", .25),
+    "Dog": ("dog barking", .3), "Bark": ("dog barking", .25), "Howl": ("howling", .3), "Growling": ("growling", .3),
+    "Roar": ("roaring", .3), "Cat": ("cat meows", .35), "Meow": ("cat meows", .25), "Horse": ("horse neighs", .35),
+    "Clip-clop": ("hooves clopping", .25), "Neigh, whinny": ("horse neighs", .25), "Bird": ("birds chirping", .3),
+    "Bird vocalization, bird call, bird song": ("birds chirping", .25), "Chirp, tweet": ("birds chirping", .25),
+    "Pigeon, dove": ("pigeons cooing", .3), "Crow": ("crows cawing", .3), "Owl": ("owl hooting", .3),
+    "Insect": ("insects buzzing", .35), "Cricket": ("crickets chirping", .3),
+    "Laughter": ("laughter", .3), "Giggle": ("giggling", .3), "Chuckle, chortle": ("chuckling", .3),
+    "Crying, sobbing": ("sobbing", .3), "Baby cry, infant cry": ("baby crying", .25), "Screaming": ("screaming", .3),
+    "Shout": ("shouting", .35), "Yell": ("shouting", .35), "Groan": ("groaning", .3), "Grunt": ("grunting", .3),
+    "Gasp": ("gasps", .3), "Sigh": ("sighs", .3), "Cough": ("coughing", .3), "Sneeze": ("sneezes", .3),
+    "Breathing": ("heavy breathing", .35), "Snoring": ("snoring", .3), "Whispering": ("whispering", .35),
+    "Applause": ("applause", .3), "Clapping": ("clapping", .3), "Cheering": ("cheering", .3),
+    "Crowd": ("crowd murmuring", .35), "Chatter": ("indistinct chatter", .3),
+    "Hubbub, speech noise, speech babble": ("indistinct chatter", .3), "Children shouting": ("children shouting", .3),
+    "Thunder": ("thunder rumbling", .25), "Thunderstorm": ("thunder rumbling", .3), "Rain": ("rain falling", .3),
+    "Rain on surface": ("rain falling", .3), "Wind": ("wind blowing", .35), "Fire": ("fire crackling", .3),
+    "Crackle": ("crackling", .35), "Stream": ("water running", .3), "Waves, surf": ("waves crashing", .3),
+    "Ocean": ("waves crashing", .3), "Splash, splatter": ("splash", .3), "Water": ("water running", .4),
+    "Helicopter": ("helicopter whirring", .25), "Aircraft": ("aircraft overhead", .3),
+    "Fixed-wing aircraft, airplane": ("aircraft overhead", .3), "Jet engine": ("jet engine roaring", .3),
+    "Train": ("train passing", .3), "Train horn": ("train horn blares", .25), "Vehicle": ("vehicle rumbling", .35),
+    "Car": ("car passing", .35), "Car passing by": ("car passing", .3), "Motorcycle": ("motorcycle revving", .3),
+    "Engine": ("engine running", .35), "Engine starting": ("engine starts", .25), "Tire squeal": ("tires screech", .25),
+    "Skidding": ("tires screech", .3), "Vehicle horn, car horn, honking": ("horn honks", .25),
+    "Footsteps": ("footsteps", .3), "Walk, footsteps": ("footsteps", .3), "Run": ("running footsteps", .3),
+    "Bell": ("bell rings", .3), "Church bell": ("church bell tolling", .25), "Tick-tock": ("clock ticking", .25),
+    "Clock": ("clock ticking", .35), "Typing": ("typing", .3), "Computer keyboard": ("typing", .3),
+    "Heart sounds, heartbeat": ("heartbeat", .3), "Static": ("static", .35), "Radio": ("radio playing", .35),
+    "Television": ("TV playing", .35), "Singing": ("singing", .35), "Choir": ("choir singing", .3),
+    "Whistling": ("whistling", .3), "Humming": ("humming", .3), "Fireworks": ("fireworks", .25),
 }
+MUSIC_MIN = 0.5            # "Music" at or above this in a pause counts as music playing
+MUSIC_MOOD = {"Scary music": "tense", "Sad music": "sad", "Happy music": "upbeat", "Tender music": "gentle",
+              "Exciting music": "rousing", "Angry music": "intense", "Funny music": "playful"}
+MUSIC_KIND = {"Piano": "piano", "Orchestra": "orchestral", "Classical music": "classical", "Jazz": "jazz",
+              "Rock music": "rock", "Electronic music": "electronic", "Choir": "choral", "Opera": "opera",
+              "Violin, fiddle": "violin", "Acoustic guitar": "guitar", "Hip hop music": "hip-hop",
+              "Organ": "organ", "Lullaby": "lullaby"}
+SAME_CUE_GAP = 30.0        # seconds before the same sound is described again
+# Sounds a viewer takes as one thing going on: "explosion" then "loud boom" 7 seconds later is noise.
+ALIKE = [{"gunshot", "gunfire"}, {"explosion", "explosions", "loud boom", "loud rumbling", "rumbling", "bang",
+                                   "fireworks", "crash", "thud"},
+         {"laughter", "giggling", "chuckling"}, {"shouting", "screaming", "children shouting", "cheering"},
+         {"thunder rumbling", "rain falling"}, {"vehicle rumbling", "car passing", "engine running"},
+         {"indistinct chatter", "crowd murmuring"}, {"applause", "clapping"}]
 
 
-def sdh_cues(sounds: list[SoundEvent], subs: pysubs2.SSAFile, fps: float, min_prob: float = 0.35) -> list[dict]:
-    """Suggested SDH sound cues in the free time between subtitles.
+def _alike(a: str, b: str) -> bool:
+    return a == b or any(a in group and b in group for group in ALIKE)
 
-    Each suggestion has its time, wording and confidence; nothing is inserted into
-    dialogue. A person (or Claude in the session) keeps, rewords or drops each one:
-    the model hears "music" but cannot say "tense music" or who is laughing.
-    """
-    events = sorted([e for e in subs if not e.is_comment], key=lambda e: e.start)
-    busy = [(e.start / 1000, e.end / 1000) for e in events]
-    pad = 2 / fps
+MUSIC_AGAIN = 60.0         # seconds before music that changes mood is described again
 
-    # 1. join overlapping detection windows of the same sound into one stretch
-    stretches: list[dict] = []
-    for snd in sorted(sounds, key=lambda x: (x.label, x.start)):
-        cue = SDH_CUES.get(snd.label)
-        if not cue or snd.prob < (0.5 if cue == "music playing" else min_prob):
-            continue
-        last = stretches[-1] if stretches else None
-        if last and last["label"] == snd.label and snd.start <= last["end"] + 0.5:
-            last["end"] = max(last["end"], snd.end)
-            last["confidence"] = max(last["confidence"], snd.prob)
-        else:
-            stretches.append({"label": snd.label, "cue": cue, "start": snd.start, "end": snd.end,
-                              "confidence": snd.prob})
 
-    # 2. one cue per stretch, in the first free second inside it
-    def free_slot(t0: float, t1: float) -> tuple[float, float] | None:
-        t = t0
-        for a, b in busy:
-            if b + pad <= t:
-                continue
-            if a - pad >= t + 1.0:
-                break
-            t = b + pad
-        if t + 1.0 > t1:
-            return None
-        nxt = min([a for a, _ in busy if a >= t] + [t1 + 2.0])
-        return t, min(nxt - pad, t + 2.0)
+def free_spans(subs: pysubs2.SSAFile, total: float, fps: float, shortest: float = 1.0,
+               longest: float = 10.0) -> list[tuple[float, float]]:
+    """Stretches with no subtitle on screen, where a sound cue can go: at least `shortest` seconds,
+    cut into pieces of at most `longest`."""
+    pad = st.MIN_GAP_FRAMES / fps
+    events = sorted((e for e in subs if not e.is_comment), key=lambda e: e.start)
+    edges = [0.0] + [t for e in events for t in (e.start / 1000 - pad, e.end / 1000 + pad)] + [total]
+    spans = []
+    for a, b in zip(edges[::2], edges[1::2]):
+        a = max(a, 0.0)
+        while b - a >= shortest:
+            # never leave a last piece too short to hold a cue
+            cut = b if b - a <= longest else a + longest if b - a - longest >= shortest else a + (b - a) / 2
+            spans.append((round(a, 3), round(cut, 3)))
+            a = cut
+    return spans
 
+
+def music_wording(heard: dict[str, float]) -> str:
+    """'tense music playing' when a mood stands out, 'piano music playing' when an instrument or
+    style does, else 'music playing'."""
+    mood = max(MUSIC_MOOD, key=lambda k: heard.get(k, 0))
+    if heard.get(mood, 0) >= 0.25:
+        return f"{MUSIC_MOOD[mood]} music playing"
+    kind = max(MUSIC_KIND, key=lambda k: heard.get(k, 0))
+    if heard.get(kind, 0) >= 0.3:
+        return "lullaby playing" if kind == "Lullaby" else f"{MUSIC_KIND[kind]} music playing"
+    return "music playing"
+
+
+def sdh_cues(sounds: list[SoundEvent], subs: pysubs2.SSAFile | None = None, fps: float = 24.0) -> list[dict]:
+    """Suggested SDH sound cues from what was heard in the pauses between subtitles.
+
+    A pause gets at most one cue: a distinct sound if the model is sure enough of one (timed to
+    the loudest moment of the pause), otherwise music, described by its mood when one stands out.
+    Music is described when it starts, and again only after it stopped or its mood changed. The
+    same sound is not described twice within half a minute. Nothing is ever put over dialogue.
+    Each suggestion carries its confidence: a person (or Claude in the session) keeps, rewords or
+    drops it, because the model can say "gunfire" but not who is shooting."""
+    pad = st.MIN_GAP_FRAMES / fps
+    spans: dict[tuple[float, float], dict] = {}
+    for snd in sounds:
+        span = spans.setdefault((snd.start, snd.end), {"heard": {}, "peak": snd.peak})
+        span["heard"][snd.label] = max(snd.prob, span["heard"].get(snd.label, 0))
+        span["peak"] = snd.peak if span["peak"] is None else span["peak"]
     out: list[dict] = []
-    for st_ in sorted(stretches, key=lambda x: (x["start"], -x["confidence"])):
-        slot = free_slot(st_["start"], st_["end"])
-        if not slot:
-            continue
-        if any(c["cue"] == st_["cue"] and slot[0] - c["end"] < 20 for c in out):
-            continue  # the same sound was just described
-        if any(slot[0] < c["end"] + pad and c["start"] < slot[1] + pad for c in out):
-            continue  # another cue already uses this space
-        out.append({"start": round(slot[0], 3), "end": round(slot[1], 3), "cue": st_["cue"],
-                    "label": st_["label"], "confidence": st_["confidence"]})
-    return sorted(out, key=lambda c: c["start"])
+    music_on, music_words, music_at, last_end = False, "", -1e9, -1e9
+    for (t0, t1), span in sorted(spans.items()):
+        heard = span["heard"]
+        if t0 - last_end > 20:                   # a long stretch of dialogue or silence: music may have stopped
+            music_on = False
+        last_end = t1
+        effect = max(((p - SDH_CUES[k][1], k) for k, p in heard.items() if k in SDH_CUES and p >= SDH_CUES[k][1]),
+                     default=None)
+        has_music = heard.get("Music", 0) >= MUSIC_MIN
+        cue = None
+        if effect:
+            label = effect[1]
+            words = SDH_CUES[label][0]
+            if not any(_alike(c["cue"], words) and t0 - c["end"] < SAME_CUE_GAP for c in out):
+                start = min(max(t0, (span["peak"] or t0) - 0.25), t1 - 1.0)
+                cue = {"start": start, "end": min(t1, start + 1.5), "cue": words, "label": label,
+                       "confidence": heard[label]}
+        if cue is None and has_music:
+            words = music_wording(heard)
+            changed = words != music_words and words != "music playing" and t0 - music_at >= MUSIC_AGAIN
+            if not music_on or changed:
+                cue = {"start": t0, "end": min(t1, t0 + 2.0), "cue": words, "label": "Music",
+                       "confidence": heard["Music"]}
+                music_words, music_at = words, t0
+        if has_music:
+            music_on = True
+        elif heard.get("Music", 0) < 0.2 and t1 - t0 >= 3:
+            music_on = False                     # a real pause with no music in it
+        if cue:
+            cue["start"], cue["end"] = round(cue["start"] + (pad if cue["start"] == t0 else 0), 3), round(cue["end"], 3)
+            out.append(cue)
+    return out
 
 
 def add_cues(subs: pysubs2.SSAFile, cues: list[dict], fps: float) -> None:
@@ -448,8 +526,10 @@ def review_list(words: list[Word], subs: pysubs2.SSAFile) -> list[dict]:
 
 def make_subtitles(video: str, lang: str | None = None, out_dir: str = "output/subs", fps: float | None = None,
                    sdh: bool = False, kids: bool = False, model: str | None = None,
-                   words_json: str | None = None) -> dict:
-    """The full job for one video. Returns paths and counts for the report."""
+                   words_json: str | None = None, progress=None) -> dict:
+    """The full job for one video. Returns paths and counts for the report.
+    `progress("speech" or "sounds", done, total)` is called through the two slow steps: hearing the
+    words (seconds of film) and listening to the pauses for sounds (pauses, SDH only)."""
     from . import media
 
     out = Path(out_dir)
@@ -462,7 +542,8 @@ def make_subtitles(video: str, lang: str | None = None, out_dir: str = "output/s
         data = json.loads(Path(words_json).read_text(encoding="utf-8"))
         words, heard = [Word(**w) for w in data["words"]], data["language"]
     else:
-        words, heard, dropped = media.transcribe(audio, lang, model)
+        words, heard, dropped = media.transcribe(audio, lang, model,
+                                                 heard=(lambda d, t: progress("speech", d, t)) if progress else None)
         (out / "transcript.json").write_text(json.dumps(
             {"language": heard, "words": [w.__dict__ for w in words], "removed_as_invented": dropped},
             ensure_ascii=False, indent=1), encoding="utf-8")
@@ -483,7 +564,8 @@ def make_subtitles(video: str, lang: str | None = None, out_dir: str = "output/s
     log += settle(subs, shots, fps, rules)
     cues: list[dict] = []
     if sdh:
-        sounds = media.detect_sounds(audio)
+        spans = free_spans(subs, len(audio) / media.SAMPLE_RATE, fps)
+        sounds = media.detect_sounds(audio, spans, heard=(lambda d, t: progress("sounds", d, t)) if progress else None)
         media.save_json(sounds, out / "sound_events.json")
         cues = sdh_cues(sounds, subs, fps)
         add_cues(subs, cues, fps)
@@ -495,7 +577,7 @@ def make_subtitles(video: str, lang: str | None = None, out_dir: str = "output/s
     review = review_list(words, subs)
     (out / "review.json").write_text(json.dumps({"unsure_words": review, "sound_cues": cues}, ensure_ascii=False,
                                                 indent=1), encoding="utf-8")
-    reports = st.write_report(issues, str(files["srt"]), rules, out, log, issues, fps)
+    reports = st.write_report(issues, str(files["srt"]), rules, out, log, issues, fps, len(subs), bool(shots))
     return {"files": files, "reports": reports, "issues": issues, "events": len(subs), "words": len(words),
             "unsure": len(review), "cues": len(cues), "shots": len(shots), "language": lang, "fps": fps,
             "variable_rate": clock["variable"], "picture_start": clock["start"]}

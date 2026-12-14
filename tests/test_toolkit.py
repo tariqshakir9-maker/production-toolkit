@@ -318,3 +318,38 @@ def test_capital_letter_at_sentence_start():
     st.autofix(subs)
     texts = [e.text for e in subs.events]
     assert texts[1] == "Where are you from?" and texts[3] == "we should go." and texts[4] == "{\\i1}Run!{\\i0}"
+
+
+def test_sound_descriptions_keep_their_small_first_letter(tmp_path):
+    import pysubs2
+    from toolkit import subtitles as st
+    subs = pysubs2.SSAFile()
+    subs.append(pysubs2.SSAEvent(start=1000, end=3000, text="[music playing]"))
+    subs.append(pysubs2.SSAEvent(start=4000, end=6000, text="(whispering) come here."))
+    subs.append(pysubs2.SSAEvent(start=7000, end=9000, text="come here."))
+    rules = [i.rule for i in st.qc(subs, "en", 24.0, sdh=True)]
+    assert rules == ["Small first letter"]
+    st.autofix(subs, "en", 24.0, sdh=True)
+    assert [e.text for e in subs] == ["[music playing]", "(whispering) come here.", "Come here."]
+
+
+def test_qc_report_page_for_a_client(tmp_path):
+    import pysubs2
+    from toolkit import subtitles as st
+    subs = pysubs2.SSAFile()
+    subs.append(pysubs2.SSAEvent(start=1000, end=1300, text="Far too quick to read & much too long <b>for</b> one line of text."))
+    subs.append(pysubs2.SSAEvent(start=1400, end=4000, text="fine."))
+    src = tmp_path / "film.en.srt"
+    subs.save(str(src))
+    r = st.run_qc(str(src), "en", 24.0, out_dir=str(tmp_path / "qc"), fix=True)
+    page = r["reports"]["html"].read_text(encoding="utf-8")
+    assert "Subtitle QC report" in page and "film.en.srt" in page and "to fix" in page
+    assert "Timing against shot changes</td><td>needs the video</td><td>not checked" in page
+    assert "Reading speed</td><td>at most 20 characters a second" in page
+    assert "read &amp; much" in page and "<b>for" not in page                  # text is shown, never run
+    assert "fixed)" in page and "automatic fix" in page
+    clean = pysubs2.SSAFile()
+    clean.append(pysubs2.SSAEvent(start=1000, end=3000, text="All good here."))
+    clean.save(str(tmp_path / "ok.srt"))
+    ok = st.run_qc(str(tmp_path / "ok.srt"), "en", 24.0, out_dir=str(tmp_path / "qc2"), fix=True)
+    assert "verdict pass" in ok["reports"]["html"].read_text(encoding="utf-8")

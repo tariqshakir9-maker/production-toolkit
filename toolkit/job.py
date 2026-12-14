@@ -54,8 +54,21 @@ def run_job(video: str, out_root: str, source_lang: str | None = None, targets: 
     summary: dict = {"video": video, "folder": str(out), "languages": {}, "reviewed": use_claude, "problems": 0,
                      "engine": eng}
 
+    said: dict[str, int] = {}
+
+    def progress(kind: str, done: float, total: float) -> None:
+        """On a long film, say how far along the two slow steps are (every tenth of the way)."""
+        if total <= 0 or (kind == "speech" and total < 20 * 60) or (kind == "sounds" and total < 150):
+            return
+        tenth = int(done / total * 10)
+        if 0 < tenth < 10 and tenth > said.get(kind, 0):
+            said[kind] = tenth
+            log(f"  Heard {round(done / 60)} of {round(total / 60)} minutes..." if kind == "speech" else
+                f"  Listened to {tenth * 10}% of the pauses for sounds...")
+
     log("Listening to the soundtrack and finding shot changes (this is the slow part)...")
-    r = autosub.make_subtitles(video, source_lang, str(work / "draft"), sdh=False, kids=kids, model=model)
+    r = autosub.make_subtitles(video, source_lang, str(work / "draft"), sdh=False, kids=kids, model=model,
+                               progress=progress)
     lang, fps = r["language"], r["fps"]
     rules = st.rules_for(lang, kids)
     log(f"Heard {r['words']} words in {rules['name']}; made {r['events']} subtitles; "
@@ -115,7 +128,7 @@ def run_job(video: str, out_root: str, source_lang: str | None = None, targets: 
     if sdh:
         log("Making the deaf and hard of hearing (SDH) version and listening for music and sounds...")
         rs = autosub.make_subtitles(video, lang, str(work / "sdh"), fps=fps, sdh=True, kids=kids,
-                                    words_json=str(transcript))
+                                    words_json=str(transcript), progress=progress)
         sdh_src = Path(rs["files"]["srt"])
         if use_claude:
             from .review import review_with_claude
@@ -152,10 +165,11 @@ def run_job(video: str, out_root: str, source_lang: str | None = None, targets: 
         log(f"{name_t}: " + ("PASS" if not t_left else f"{t_left} line(s) still need a person"))
 
     # --- reports next to the files
-    for qc_dir in sorted(work.glob("qc_*")):
-        md = qc_dir / "qc_report.md"
-        if md.is_file():
-            shutil.copy(md, out / f"QC report ({qc_dir.name[3:]}).md")
+    for qc_dir in sorted(work.glob("qc_*")):   # the page a client can be handed; the .md and .csv stay in working files
+        page = qc_dir / "qc_report.html"
+        if page.is_file():
+            shutil.copy(page, out / f"QC report ({qc_dir.name[3:]}).html")
+            (out / f"QC report ({qc_dir.name[3:]}).md").unlink(missing_ok=True)   # from a run before version 1.5
     _write_readme(out, summary, rules["name"], r["unsure"])
     log("Done.")
     return summary
