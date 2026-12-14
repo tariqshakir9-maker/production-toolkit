@@ -50,7 +50,8 @@ def _split(phrase: list[dict], words_per: int = WORDS_PER, chars_per: int = CHAR
             chars = sum(len(t) for t in texts[i:j]) + (j - i - 1)
             if chars > chars_per and j - i > 1:
                 continue
-            cost = 1.0 + 0.004 * (chars - ideal) ** 2 * (14 / ideal) ** 2         # each caption costs; very short or very full ones more
+            # each caption costs; very short or very full ones more
+            cost = 1.0 + 0.004 * (chars - ideal) ** 2 * (14 / ideal) ** 2
             if j < n:
                 last = re.sub(r"[^a-z']", "", texts[j - 1].lower())
                 nxt = re.sub(r"[^a-z']", "", texts[j].lower())

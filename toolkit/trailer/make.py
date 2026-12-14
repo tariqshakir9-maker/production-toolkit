@@ -341,7 +341,8 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
             except Exception as e:      # the clean cut stands without it
                 log.append(f"The captioned phone cut could not be made ({e}).")
             try:                        # and a 4:5 post for the feeds, captioned where there are lines
-                post = cut.feed(Path(captioned or video), folder / f"{title} - {label} 4x5 feed.mp4", plan["fps"], stop)
+                post = cut.feed(Path(captioned or video), folder / f"{title} - {label} 4x5 feed.mp4", plan["fps"],
+                                stop)
             except cut.Stopped:
                 raise
             except Exception as e:

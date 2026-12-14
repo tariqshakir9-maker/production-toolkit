@@ -142,7 +142,18 @@ def line_feats(p: dict, duration: float) -> dict:
         "trail": 1.0 if (text.rstrip().endswith(("...", "…")) or (text[:1].islower())) else 0.0,
         "single": 1.0 if n <= 1 else 0.0,
         "plain": _clip(sum(1 for w in ws if w in PLAIN) / 1.5),
+        "echo": 1.0 if _echoes(text, ws) else 0.0,
     }
+
+
+def _echoes(text: str, ws: list[str]) -> bool:
+    """A line that says the same thing twice ("Sorry. Sorry.", "You'll see. You'll see."): in a scene it
+    plays, but as a line on its own under the music it sounds like a stammer."""
+    said = [re.sub(r"[^a-z' ]", "", x.lower()).strip() for x in re.split(r"[.!?]+", text)]
+    said = [x for x in said if x]
+    if len(said) >= 2 and len(set(said)) < len(said):
+        return True
+    return len(ws) <= 6 and any(ws.count(w) >= 2 for w in set(ws) if w not in FILLER and len(w) > 2)
 
 
 def shot_feats(s: dict, duration: float) -> dict:

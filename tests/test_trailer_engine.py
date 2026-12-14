@@ -432,3 +432,12 @@ def test_pictures_alone_gather_pace_in_film_order():
     assert [t for _, t in bigs] == sorted(t for _, t in bigs)          # the film's own order
     assert bigs[0][0] > bigs[4][0] > bigs[-1][0]                       # held long, then quicker
     assert body[3][0] == "card" and body[-1][0] == "rush"              # cards and the rush stay where they were
+
+
+def test_a_line_that_repeats_itself_counts_against_a_bite():
+    p = {"text": "Oh, I'm sorry. Sorry.", "start": 10.0, "end": 12.0, "clean_db": 12.0, "prob": 0.9, "level_db": -20.0}
+    assert brain.line_feats(p, 600)["echo"] == 1.0
+    assert brain.line_feats(dict(p, text="You'll see. You'll see."), 600)["echo"] == 1.0
+    assert brain.line_feats(dict(p, text="Remind her what love is."), 600)["echo"] == 0.0
+    assert brain.line_feats(dict(p, text="I know you, and you know me."), 600)["echo"] == 0.0   # "you" is a small word
+    assert PRIOR["bite"]["echo"] < 0 and PRIOR["button"]["echo"] < 0
