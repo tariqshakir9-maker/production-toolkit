@@ -137,6 +137,22 @@ def test_stretches_that_disagree_fall_back(film, monkeypatch):
     assert any("again" in n for n in notes)
 
 
+@pytest.mark.parametrize("late", [0.021, 0.026])
+def test_a_picture_that_starts_late_keeps_its_frame_numbers(film, tmp_path, monkeypatch, late):
+    """Some files start their picture a fraction of a frame after their sound. The study still finds every
+    cut on the frame `-ss frame / fps` shows first (the frame the cut takes), in one stretch or in several."""
+    moved = tmp_path / "late.mp4"
+    _ffmpeg("-itsoffset", str(late), "-i", str(film), "-f", "lavfi", "-i", f"sine=f=300:duration={FRAMES / FPS}",
+            "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", str(moved))
+    assert study.watch(moved)["cuts"] == CUTS
+    monkeypatch.setattr(study, "MIN_SEGMENT_FRAMES", 50)
+    info = study._probe(moved)
+    many = study._decode(moved, info, None, study._Progress(None, "watch"), stretches=3)
+    one = study._decode(moved, info, None, study._Progress(None, "watch"), stretches=1)
+    for key in one:
+        assert np.array_equal(one[key], many[key]), key
+
+
 def test_stop_kills_the_decoders(film):
     stop = threading.Event()
     stop.set()

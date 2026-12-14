@@ -33,6 +33,7 @@ import numpy as np
 from toolkit import media
 
 STUDY_VERSION = 1            # bump when anything below changes what a study contains
+PICTURE_VERSION = 2          # bump when only the watching changes (the listening is kept)
 
 TINY_W, TINY_H = 64, 36      # every frame is looked at this small: plenty to see cuts and movement
 CHUNK = 240                  # frames handled at a time while the picture streams in
@@ -305,6 +306,15 @@ class _Tracker:
 
 
 # ------------------------------------------------------------------------------- decoding
+def _on_grid(fps: float) -> str:
+    """A filter that moves the picture back by the part of a frame its first frame sits after the time asked
+    for. Some files start their picture half a frame after their sound; turning such a picture into steady
+    frames then rounds every frame up or down by chance, and the study would sit a frame away from what
+    `-ss i / fps` (and so the cut) shows. Moved onto whole frames, every frame lands where `-ss` puts it."""
+    r = f"{float(fps):.9f}"
+    return f"setpts=PTS-(STARTPTS*TB*{r}-floor(STARTPTS*TB*{r}+0.0001))/({r}*TB),"
+
+
 class _Decoder:
     """One ffmpeg process streaming tiny frames of one stretch of the film."""
 
@@ -316,7 +326,7 @@ class _Decoder:
             # -ss gives the frame nearest the time asked for, so asking for its exact time is safe
             cmd += ["-ss", f"{first / v['fps']:.6f}"]
         cmd += ["-i", str(film), "-map", f"0:{v['index']}", "-an", "-sn", "-dn",
-                "-vf", f"scale={TINY_W}:{TINY_H}:flags=area", "-pix_fmt", "rgb24", "-r", v["rate"]]
+                "-vf", _on_grid(v["fps"]) + f"scale={TINY_W}:{TINY_H}:flags=area", "-pix_fmt", "rgb24", "-r", v["rate"]]
         if count is not None:
             cmd += ["-frames:v", str(int(count))]
         cmd += ["-f", "rawvideo", "-"]
@@ -904,7 +914,7 @@ def study(film, work_dir, progress=None, stop=None, language=None) -> dict:
         raise FileNotFoundError(f"cannot find {film}")
     stat = film.stat()
     base = {"size": int(stat.st_size), "mtime": int(stat.st_mtime_ns), "version": STUDY_VERSION}
-    watch_key = dict(base)
+    watch_key = dict(base, picture=PICTURE_VERSION)
     listen_key = dict(base, language=(language or "auto").lower(), model=str(media.DEFAULT_ASR_MODEL))
     cached = _load(work)
     meta: dict = {"version": STUDY_VERSION, "film": str(film), "watch_key": None, "listen_key": None,
