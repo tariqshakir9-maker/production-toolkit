@@ -33,8 +33,8 @@ from .taste import Taste
 MIN_PIECE = 10       # frames: the shortest bit of a shot that may show inside a cut (less reads as a flash)
 LEAD = 8             # frames a line's sound may start before its picture (a J-cut: it begins under the shot before)
 LAG = 6              # frames a line's sound may run on after its picture ends (an L-cut)
-LONG_SHOT = 8.0      # a take this long is offered as several parts ...
-PART_SECONDS = 4.0   # ... of about this many seconds each
+LONG_SHOT = 6.0      # a take this long is offered as several parts ...
+PART_SECONDS = 3.0   # ... of about this many seconds each
 SCENE_GAP = 3.0      # seconds of silence that end a spoken scene
 JOIN_GAP = 1.2       # lines closer than this can be heard as one piece
 ACCENT_SECONDS = 1.0     # the quick shot laid between two lines under the music (two beats at 120 a minute)

@@ -1,6 +1,6 @@
 Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
 Copyright 2020 The Cinzel Project Authors (https://github.com/NDISCOVER/Cinzel)
-(Inter Display: the credit card. Cinzel Medium and SemiBold: the title and the words between shots.)
+(Inter Display: the credit card. Inter ExtraBold: captions on the phone cut. Cinzel Medium and SemiBold: the title and the words between shots.)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

@@ -1685,7 +1685,8 @@ class HomeScreen(Screen):
         yy = py0 + p
         lab = lambda t: look.eyebrow(t, app.S, colours=("#8f94aa", "#8f94aa"), size=11)  # noqa: E731
         fh, oh, chh, bh = int(px(48) * T), int(px(62) * T), int(px(68) * T), int(px(80) * T)
-        get = "Each cut comes as a video, a poster frame and a timeline for Premiere or Resolve."
+        get = ("Each cut comes as a video, a poster frame and a timeline for Premiere or Resolve. "
+               "The phone cut also comes with its lines captioned.")
         gh = -(-self.app.fonts["small"].measure(get) // max(1, iw)) * self.app.fonts["small"].metrics("linespace")
         lab_h = lab("Title").height + px(8)
         natural = (2 * p + 3 * lab_h + fh + int(px(22) * T) + 2 * (oh + px(8)) + int(px(14) * T) + chh

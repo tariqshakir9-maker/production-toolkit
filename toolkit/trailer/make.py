@@ -22,7 +22,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import brain, checks, cut, music as _music, study
+from . import brain, captions, checks, cut, music as _music, study
 from . import timeline as _tl
 from .taste import KNOBS, Taste, home
 
@@ -300,10 +300,19 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
         poster = cut.poster(video, plan, folder / f"{title} - {label}.jpg", posters)
         xml = cut.editor_timeline(plan, film, st, m, clips, folder / f"{label} timeline", design=stems.get("design"),
                                   score=stems.get("score"))
+        captioned = None
+        if kind == "phone":          # phone video is mostly watched muted: a copy with the lines on the picture
+            try:
+                captioned = captions.burn(video, plan, st, folder / f"{title} - {label} (captions).mp4", stop=stop)
+            except cut.Stopped:
+                raise
+            except Exception as e:      # the clean cut stands without it
+                log.append(f"The captioned phone cut could not be made ({e}).")
         say("cut", base + 1.0 / len(cuts), f"{label} made", str(poster))
         results.append({"kind": kind, "label": label, "video": str(video), "poster": str(poster),
                         "seconds": round(plan["total"] / plan["fps"], 2), "width": plan["size"][0],
-                        "height": plan["size"][1], "timeline": str(xml)})
+                        "height": plan["size"][1], "timeline": str(xml),
+                        **({"captioned": str(captioned)} if captioned else {})})
         memory["cuts"][kind] = {"plan": plan, "sound": sound_report, "timeline": str(xml.parent / "timeline.json")}
 
     # ---- checking

@@ -226,6 +226,14 @@ def self_test(argv: list[str]) -> int:
             problems.append(f"the {kind} timeline is missing")
         if vinfo.get("seconds") is not None and vinfo["seconds"] <= 0.5:
             problems.append(f"the {kind} video is too short to be a trailer ({vinfo['seconds']} s)")
+        if cut.get("captioned"):
+            cap = Path(cut["captioned"])
+            cinfo = A.probe(str(cap)) if cap.is_file() else {}
+            log(f"   captioned copy: {cap.name} ({A.fmt_length(cinfo.get('seconds'))} measured)")
+            if not cap.is_file() or not cap.stat().st_size:
+                problems.append(f"the captioned {kind} copy is missing or empty")
+            elif cinfo.get("seconds") and vinfo.get("seconds") and abs(cinfo["seconds"] - vinfo["seconds"]) > 0.2:
+                problems.append(f"the captioned {kind} copy is not the same length as the cut")
     checks = result.get("checks") or {}
     items = checks.get("items") or []
     log(f"checks: {'passed' if checks.get('passed') else 'NOT all passed'} ({len(items)} items)")

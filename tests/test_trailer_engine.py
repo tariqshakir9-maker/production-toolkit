@@ -10,6 +10,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from toolkit import media
@@ -54,6 +55,40 @@ def test_one_line_told_across_two_cards():
     for line in ("It has shed much innocent blood.", "We have to follow our passions."):
         a, b = brain.card_pair(line)
         assert a.split()[-1].lower() not in brain.STIFF_END and 2 <= len(b.split()) <= 5
+
+
+def _shots_study(lengths, fps=24.0):
+    n = int(sum(lengths) * fps)
+    starts, t = [], 0.0
+    for sec in lengths:
+        starts.append(int(t * fps))
+        t += sec
+    shots = [{"index": i, "start": a, "end": (starts[i + 1] if i + 1 < len(starts) else n),
+              "seconds": round(((starts[i + 1] if i + 1 < len(starts) else n) - a) / fps, 3), "motion_mean": 0.03,
+              "motion_peak": 0.05, "bright": 0.5, "sat": 0.4, "dark": False, "speech": 0.0, "credits": False}
+             for i, a in enumerate(starts)]
+    rng = np.random.default_rng(1)
+    return {"fps": fps, "duration": n / fps, "frames": n, "lines": [], "words": [], "shots": shots, "cuts": starts[1:],
+            "soft": [], "motion": rng.uniform(0, 0.05, n), "bright": np.full(n, 0.5), "sat": np.full(n, 0.4)}
+
+
+def test_a_long_take_is_offered_as_several_shots():
+    st = _shots_study([3.0, 12.0, 4.0])
+    shots = brain.candidates(st)["shots"]
+    parts = [s for s in shots if s.get("part_of") == 1]
+    assert len(parts) == 4 and parts[0]["start"] == st["shots"][1]["start"] and parts[-1]["end"] == st["shots"][1]["end"]
+    assert len({s["index"] for s in shots}) == len(shots)                 # every part has its own number
+    assert [s for s in shots if s.get("part_of") is None and s["index"] in (0, 2)]   # short takes stay whole
+
+
+def test_credits_over_the_picture_are_kept_out(monkeypatch):
+    st = _shots_study([5.0] * 30)                      # a 150 s film; lettering from 120 s on
+    cands = brain.candidates(st)
+    monkeypatch.setattr(make.study, "has_text", lambda film, t: t >= 122.0)
+    picks = make._no_lettering("film.mp4", cands, Taste(), brain.choose(cands, Taste()))
+    used = [s for k in ("big", "rush", "spare_big", "spare_rush") for s in picks[k]]
+    assert used and all(s["end_s"] <= 120.0 + 1e-6 for s in used)      # nothing from just before the credits on
+    assert picks["lettered"]
 
 
 def test_your_own_card_words():
@@ -220,6 +255,8 @@ def test_run_makes_every_cut(made):
         assert out.stdout.strip() == f"{w},{h}"
     assert Path(r["report"]).is_file()
     assert {s for s, *_ in made["seen"]} >= {"listen", "watch", "music", "choose", "cut", "check"}
+    phone = next(c for c in r["cuts"] if c["kind"] == "phone")      # and a copy with the lines on the picture
+    assert Path(phone["captioned"]).is_file() and "(captions)" in Path(phone["captioned"]).name
 
 
 def test_run_checks_pass(made):
