@@ -222,14 +222,16 @@ def run_script_job(script: str, out_root: str, pages_per_day: float = 5, locatio
         paths = cov.run(script, str(work / "coverage"), use_api=bool(eng), model=model,
                         script_first=eng == "local")
         if "report" in paths:
-            md = paths["report"].read_text(encoding="utf-8")
-            if "Script by the numbers" not in md:
-                md += "\n\n" + cov.stats_markdown(st) + "\n"
-            if eng == "local":
-                md = ("> Written by the free AI on this computer, not by Claude. Check it before "
-                      "sending it to a client.\n\n" + md)
-            (out / "Coverage.html").write_text(markdown_to_html(md, f"Coverage: {sp.title}"), encoding="utf-8")
-            (out / "Coverage.md").write_text(md, encoding="utf-8")
+            md, missing = cov.finish(paths["report"].read_text(encoding="utf-8"), st)
+            note = ("Written by the free AI on this computer, not by Claude. Check it before sending it "
+                    "to a client." if eng == "local" else "")
+            if missing:
+                summary["coverage_missing"] = missing
+                note = (note + " " if note else "") + "This report is missing " + "; ".join(missing) + "."
+                log("  The coverage came back without " + "; ".join(missing) +
+                    ". It is saved as it is: read it before it goes anywhere.")
+            (out / "Coverage.html").write_text(cov.report_html(md, st, note), encoding="utf-8")
+            (out / "Coverage.md").write_text((f"> {note}\n\n" if note else "") + md, encoding="utf-8")
             summary["files"]["coverage"] = str(out / "Coverage.html")
             log("Coverage written.")
         else:
@@ -335,9 +337,12 @@ def _write_readme(out: Path, s: dict, did_bd: bool, did_cov: bool) -> None:
     if did_cov:
         if "coverage" in s["files"]:
             who = "the free AI on this computer" if s["engine"] == "local" else "Claude"
-            t += ["Coverage.html - the reader's report (logline, synopsis, comments, grades and a",
-                  f"                PASS / CONSIDER / RECOMMEND verdict), written by {who} after",
-                  "                reading the whole script. Coverage.md is the same text for editing.", ""]
+            t += ["Coverage.html - the reader's report, written by " + who + " after reading the whole",
+                  "                script: a PASS / CONSIDER / RECOMMEND verdict on the script and on",
+                  "                the writer, logline, synopsis, characters, comments, grades, budget",
+                  "                level and comparable titles. Coverage.md is the same text for editing.", ""]
+            if s.get("coverage_missing"):
+                t += ["                NOT COMPLETE: it is missing " + "; ".join(s["coverage_missing"]) + ".", ""]
         else:
             t += ["Script numbers.html - length, scenes, locations and who carries the dialogue.",
                   "The written coverage needs Claude or the free AI.", ""]

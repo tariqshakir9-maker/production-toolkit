@@ -53,7 +53,9 @@ A folder named after the video with:
 - the subtitles for each language as `.srt`, `.vtt`, `.ttml` (what streamers ingest), `.itt` (Apple) and,
   for Western European languages, `.scc` (US broadcast captions);
 - with SDH ticked on an English film, a `Filmhub-ready` folder: the English SDH file in the style Filmhub
-  asks for, with a check sheet against Filmhub's own caption rules;
+  asks for, with a check sheet against Filmhub's own caption rules. For a film in another language, tick
+  SDH and also add English under the languages (this needs Claude or the free AI): the stores ask for
+  English SDH with every film;
 - **READ ME FIRST.txt**, saying whether every file passed the checks;
 - **QC report** files, one per language;
 - **Review notes** (with a key): every change Claude made, with guesses marked *listen*.
@@ -97,8 +99,10 @@ You get a folder named after the script with:
   every scene's breakdown (cast, extras, props, wardrobe, makeup, stunts, effects, vehicles,
   animals, weapons, sound), **Day out of days** (which actor works which shoot day) and the cast list;
 - **Breakdown and schedule.html**: the same as a printable page, with a sheet per scene;
-- **Coverage.html** (with a key): logline, synopsis, comments, grades and a
-  PASS / CONSIDER / RECOMMEND verdict, plus the script's numbers;
+- **Coverage.html** (with Claude or the free AI): a page for the client with the verdict on the
+  script and on the writer (PASS / CONSIDER / RECOMMEND) at the top, then the logline, a short
+  summary, synopsis, characters, comments, grades, budget level, comparable titles and the script's
+  numbers. If the AI left a part out, the page says which at the top;
 - **Breakdown notes.txt**: what Claude corrected and which learned lessons were applied;
 - **READ ME FIRST.txt**.
 

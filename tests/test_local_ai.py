@@ -190,9 +190,11 @@ def test_long_script_is_read_in_parts(engine, tmp_path, monkeypatch):
     Engine.reply = lambda body: ("REPORT" if "NOTES ON THE WHOLE SCRIPT" in body["messages"][0]["content"]
                                  else "notes on a part")
     paths = coverage.run("samples/low_tide.fountain", str(tmp_path), use_api=True)
-    assert paths["report"].read_text() == "REPORT"
+    assert paths["report"].read_text().startswith("REPORT")
     parts = [c for c in Engine.chats if "---- SCRIPT, PART" in c["messages"][0]["content"]]
-    assert len(parts) >= 2 and len(Engine.chats) == len(parts) + 1
+    # "REPORT" is not a whole coverage, so it is asked for once more; that prompt must fit as well
+    assert len(parts) >= 2 and len(Engine.chats) == len(parts) + 2
+    assert "Your last answer left out" in Engine.chats[-1]["messages"][0]["content"]
     assert all(local_ai.tokens(c["messages"][0]["content"]) + c["options"]["num_predict"] <= 2200
                for c in Engine.chats)
     said = "".join(c["messages"][0]["content"] for c in parts)

@@ -86,6 +86,11 @@ def _main(argv: list[str] | None = None) -> int:
     p.add_argument("script")
     p.add_argument("-o", "--out", default="output/coverage")
 
+    p = sub.add_parser("coverage-page", help="A written coverage.md + its script -> the client's page (coverage.html)")
+    p.add_argument("report")
+    p.add_argument("script")
+    p.add_argument("-o", "--out", default=None)
+
     p = sub.add_parser("shotlist", help="Script -> shotlist.json with an image prompt per panel")
     p.add_argument("script")
     p.add_argument("-o", "--out", default="output/storyboard/shotlist.json")
@@ -189,6 +194,9 @@ def _main(argv: list[str] | None = None) -> int:
     elif a.cmd == "coverage":
         from . import coverage
         paths = coverage.run(a.script, a.out)
+    elif a.cmd == "coverage-page":
+        from . import coverage
+        paths = coverage.render(a.report, a.script, a.out)
     elif a.cmd == "shotlist":
         from . import storyboard
         paths = {"shotlist": storyboard.make_shotlist(a.script, a.out, a.panels)}

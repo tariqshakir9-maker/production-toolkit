@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:tt="http://www.w3.org/ns/ttml"
+    xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:tts="http://www.w3.org/ns/ttml#styling"
+    xmlns:ttp="http://www.w3.org/ns/ttml#parameter" xml:lang="en" ttp:timeBase="smpte"
+    ttp:frameRate="24" ttp:frameRateMultiplier="1 1" ttp:dropMode="nonDrop">
+  <head>
+    <styling>
+      <style xml:id="normal" tts:fontStyle="normal" tts:fontFamily="sansSerif" tts:fontWeight="normal" tts:color="white" tts:fontSize="100%"/>
+      <style xml:id="italic" tts:fontStyle="italic" tts:fontFamily="sansSerif" tts:fontWeight="normal" tts:color="white" tts:fontSize="100%"/>
+    </styling>
+    <layout>
+      <region xml:id="top" tts:origin="0% 0%" tts:extent="100% 15%" tts:textAlign="center" tts:displayAlign="before"/>
+      <region xml:id="bottom" tts:origin="0% 85%" tts:extent="100% 15%" tts:textAlign="center" tts:displayAlign="after"/>
+    </layout>
+  </head>
+  <body style="normal" region="bottom">
+    <div>
+      <p begin="00:00:04:08" end="00:00:09:13" region="bottom">We have main engine start,<br/>four, three, two, one.</p>
+      <p begin="00:00:12:23" end="00:00:14:18" region="bottom">[ROCKET ENGINES ROARING]</p>
+      <p begin="00:00:22:22" end="00:00:24:10" region="bottom">You're a jerk, Thom.</p>
+      <p begin="00:00:24:12" end="00:00:27:03" region="bottom">Look, Celia, we have<br/>to follow our passions.</p>
+      <p begin="00:00:27:05" end="00:00:29:22" region="bottom">You have your robotics.<br/>I want to be awesome in space.</p>
+      <p begin="00:00:30:00" end="00:00:34:10" region="bottom">Why don't you just admit<br/>that you're freaked out by my robot hand?</p>
+      <p begin="00:00:34:12" end="00:00:35:20" region="bottom">I'm not freaked out by it.</p>
+      <p begin="00:00:36:10" end="00:00:39:10" region="bottom">It's... All right, fine. I'm freaked out.</p>
+      <p begin="00:00:39:12" end="00:00:42:14" region="bottom">I have nightmares about<br/>giant robotic claws chasing me.</p>
+      <p begin="00:00:42:16" end="00:00:43:22" region="bottom">Oh, whatever, Thom.</p>
+      <p begin="00:00:44:00" end="00:00:44:23" region="bottom">We're done.</p>
+      <p begin="00:00:45:01" end="00:00:46:23" region="bottom">[MUSIC PLAYING]</p>
+      <p begin="00:00:49:19" end="00:00:53:14" region="bottom">Robot's memory synced and locked.</p>
+      <p begin="00:01:00:01" end="00:01:02:05" region="bottom">This is pretty freaky.</p>
+      <p begin="00:01:52:09" end="00:01:54:07" region="bottom">[MUSIC PLAYING]</p>
+      <p begin="00:01:57:12" end="00:01:58:22" region="bottom">Shouldn't you be down there?</p>
+      <p begin="00:02:11:00" end="00:02:12:20" region="bottom">I heard you guys talking last night.</p>
+      <p begin="00:02:16:03" end="00:02:17:15" region="bottom">It's not my fault, you know.</p>
+      <p begin="00:02:17:17" end="00:02:19:20" region="bottom">[MUSIC PLAYING]</p>
+      <p begin="00:02:37:16" end="00:02:39:18" region="bottom">Oh, my God.</p>
+      <p begin="00:03:10:22" end="00:03:12:07" region="bottom">Are you ready?</p>
+      <p begin="00:03:12:09" end="00:03:14:13" region="bottom">Of course you're ready.<br/>You're a rock star.</p>
+      <p begin="00:03:16:18" end="00:03:20:08" region="bottom">How's it looking, Barley?<br/>We should have about 10 minutes.</p>
+      <p begin="00:03:21:04" end="00:03:22:15" region="bottom">Well, that's perfect.</p>
+      <p begin="00:03:23:10" end="00:03:24:20" region="bottom">We're only one.</p>
+      <p begin="00:03:24:22" end="00:03:27:15" region="bottom">All systems go. Yeah, you. Go.</p>
+      <p begin="00:03:27:17" end="00:03:28:14" region="bottom">Go.</p>
+      <p begin="00:03:30:00" end="00:03:32:09" region="bottom">Take your asses! Go, go, go!</p>
+      <p begin="00:03:32:11" end="00:03:35:17" region="bottom">I love it! Come on! Go!</p>
+      <p begin="00:03:42:10" end="00:03:43:23" region="bottom">That's nice.</p>
+      <p begin="00:03:44:01" end="00:03:45:21" region="bottom">Nothing to worry about. Thom!</p>
+      <p begin="00:03:50:02" end="00:03:52:18" region="bottom">Thom, there she is.</p>
+      <p begin="00:03:53:07" end="00:03:56:05" region="bottom">Now, you love her.</p>
+      <p begin="00:03:57:05" end="00:04:00:12" region="bottom">She's your passion. Be tender to her.</p>
+      <p begin="00:04:01:00" end="00:04:02:00" region="bottom">Be honest.</p>
+      <p begin="00:04:03:03" end="00:04:04:03" region="bottom">Be tender.</p>
+      <p begin="00:04:05:01" end="00:04:07:21" region="bottom">Remind her what love is.</p>
+      <p begin="00:04:51:23" end="00:04:55:01" region="bottom">And action!</p>
+      <p begin="00:04:56:00" end="00:04:58:09" region="bottom">Memory overwrite in progress.</p>
+      <p begin="00:04:58:11" end="00:05:00:19" region="bottom">You're a jerk, Thom.</p>
+      <p begin="00:05:01:17" end="00:05:03:05" region="bottom">Oh, I'm sorry.</p>
+      <p begin="00:05:03:07" end="00:05:04:03" region="bottom">Sorry.</p>
+      <p begin="00:05:04:21" end="00:05:05:17" region="bottom">Sorry.</p>
+      <p begin="00:05:14:21" end="00:05:19:21" region="bottom">Look, Celia, we have<br/>to follow our passions.</p>
+      <p begin="00:05:20:18" end="00:05:22:19" region="bottom">You have your robotics.</p>
+      <p begin="00:05:22:21" end="00:05:24:21" region="bottom">[MUSIC PLAYING]</p>
+      <p begin="00:05:24:23" end="00:05:27:15" region="bottom">And I just want to be awesome in space.</p>
+      <p begin="00:05:38:10" end="00:05:41:03" region="bottom">Get it coming. Two minutes left.</p>
+      <p begin="00:05:45:23" end="00:05:50:03" region="bottom">Why don't you just admit<br/>that you're freaked out by my robot hand?</p>
+      <p begin="00:05:56:08" end="00:06:02:21" region="bottom">Listen, Celia, I was young and a dick,<br/>but that's no reason to destroy the world.</p>
+      <p begin="00:06:04:12" end="00:06:05:20" region="bottom">Why does he do this?</p>
+      <p begin="00:06:06:20" end="00:06:08:10" region="bottom">We already tried that one!</p>
+      <p begin="00:06:11:15" end="00:06:12:12" region="bottom">Abort!</p>
+      <p begin="00:06:13:07" end="00:06:14:09" region="bottom">Fuck!</p>
+      <p begin="00:06:14:11" end="00:06:15:07" region="bottom">Whoa!</p>
+      <p begin="00:06:18:17" end="00:06:19:22" region="bottom">No!</p>
+      <p begin="00:06:20:00" end="00:06:21:07" region="bottom">No!</p>
+      <p begin="00:06:23:03" end="00:06:24:21" region="bottom">No! You broke my heart.</p>
+      <p begin="00:06:25:10" end="00:06:28:21" region="bottom">I know. You forgot me on Earth.</p>
+      <p begin="00:06:28:23" end="00:06:30:02" region="bottom">I know.</p>
+      <p begin="00:06:30:04" end="00:06:32:10" region="bottom">I should just crush you!</p>
+      <p begin="00:06:38:12" end="00:06:39:12" region="bottom">I'm...</p>
+      <p begin="00:06:47:00" end="00:06:48:02" region="bottom">I'm sorry.</p>
+      <p begin="00:06:49:19" end="00:06:50:22" region="bottom">Good ad-lib.</p>
+      <p begin="00:06:58:19" end="00:07:00:00" region="bottom">It's not my fault!</p>
+      <p begin="00:07:01:22" end="00:07:02:18" region="bottom">It was time.</p>
+      <p begin="00:07:07:19" end="00:07:09:09" region="bottom">Quiet on set.</p>
+      <p begin="00:07:10:00" end="00:07:11:23" region="bottom">We're out of time, we're out of time!</p>
+      <p begin="00:07:13:05" end="00:07:14:17" region="bottom">[GUNFIRE]</p>
+      <p begin="00:07:29:12" end="00:07:30:08" region="bottom">Let's go.</p>
+      <p begin="00:07:58:11" end="00:07:59:21" region="bottom">Let's go.</p>
+      <p begin="00:08:17:17" end="00:08:19:05" region="bottom">[LOUD BOOM]</p>
+      <p begin="00:08:23:05" end="00:08:25:19" region="bottom">Memory overwrite, 90%!</p>
+      <p begin="00:08:25:21" end="00:08:28:04" region="bottom">Captain, we have to abort!</p>
+      <p begin="00:08:38:14" end="00:08:40:09" region="bottom">The world's changed, Celia.</p>
+      <p begin="00:08:54:15" end="00:08:55:23" region="bottom">Maybe we can too.</p>
+      <p begin="00:08:57:17" end="00:08:59:03" region="bottom">Memory overwrite complete!</p>
+      <p begin="00:09:18:19" end="00:09:23:12" region="bottom">You know, there's a lesson<br/>to be learned from this.</p>
+      <p begin="00:09:25:14" end="00:09:27:18" region="bottom">It could have gone worse. No.</p>
+      <p begin="00:09:30:06" end="00:09:31:18" region="bottom">[LOUD BOOM]</p>
+      <p begin="00:09:46:23" end="00:09:48:21" region="bottom">[INTENSE MUSIC PLAYING]</p>
+      <p begin="00:10:46:23" end="00:10:48:21" region="bottom">[MUSIC PLAYING]</p>
+    </div>
+  </body>
+</tt>

@@ -45,13 +45,16 @@ files, and an SDH draft.
    shot changes the way the streaming timing guide describes.
 5. **Check and fix.** The QC described below runs automatically. What's left
    (usually a line that must be shortened) is fixed by Claude, then checked again.
-6. **SDH (deaf and hard of hearing) version.** A sound model suggests cues like
-   `[music playing]` in the gaps between dialogue, for review.
+6. **SDH (deaf and hard of hearing) version.** A sound model listens to every pause in the
+   dialogue and suggests cues such as `[gunfire]`, `[crows cawing]` or `[tense music playing]`,
+   one per pause, for review.
 7. **Translate.** Each subtitle gets a character budget so the translation fits
    the same timing; the result is checked again in the new language.
 8. **Deliver** SRT, WebVTT, TTML, iTT and (for Western European languages) SCC for every
    language. An English SDH file also comes in a `Filmhub-ready` folder: sounds in capitals,
    no italics, an ellipsis where a sentence runs on, and a check sheet against Filmhub's rules.
+   For a film in another language, tick SDH and add English as a language: the SDH version is
+   translated into English too, because the stores ask for English SDH with every film.
 
 **Honest limits (tested on *Tears of Steel*, a real film with loud action):**
 - About 1 word in 15 to 20 was misheard, nearly all shouted over music and
@@ -62,10 +65,14 @@ files, and an SDH draft.
 - Names are spelled by sound. A character list from the client fixes this.
 - Who is speaking is not detected automatically, so two speakers in one subtitle
   and SDH speaker labels are done by Claude or a person.
-- The sound model reliably hears music but rarely picks out other effects in a
-  full film mix, so most SDH sound cues are added by hand.
-- Speed: on this cloud machine (no graphics card) a 12-minute film takes about
-  3 minutes to transcribe, plus about 3 more for SDH sound cues.
+- The sound model names what it hears (on *Tears of Steel*: explosions, gunfire, crows,
+  a whoosh, tense music) but cannot say who or what made the sound or whether it matters to
+  the story, so every cue is a suggestion to keep, reword or drop. In every language the
+  cues are written in English.
+- Speed: on this cloud machine (4 processor cores, no graphics card) a 12-minute film takes about
+  3 minutes to transcribe, plus about 2 more for SDH sound cues; a feature film takes
+  about a quarter of its running time. A long film is heard ten minutes at a time, so it
+  needs about 3.5 GB of memory whatever its length.
 - The first run downloads the models from huggingface.co.
 
 ## Subtitle QC, fixing and translation
@@ -128,14 +135,20 @@ the reports.
 
 ### Script coverage
 **What it is:** The reader's report a producer or studio uses to decide whether a
-script is worth pursuing: logline, synopsis, comments, grades and a verdict of
-PASS, CONSIDER or RECOMMEND.
+script is worth pursuing: logline, a short summary for a busy reader, synopsis, the lead
+characters, comments, grades, a budget level, comparable titles and two verdicts of
+PASS, CONSIDER or RECOMMEND (one on the script, one on the writer).
 
 **What the tool does:** works out the hard numbers (length, running time, locations,
-interior vs exterior, night shoots, who carries the dialogue, budget red flags) and
-prepares a brief. Claude reads the script and writes the report.
+interior vs exterior, night shoots, who carries the dialogue, budget red flags), reads the
+title and the writer from the title page, and prepares a brief. Claude reads the script and
+writes the report. The tool then checks the report is whole (every section, a grade in every
+row, a verdict) and asks once more for anything left out.
 
-**You get:** `coverage_stats.md`, `coverage_brief.md`, and the finished `coverage.md`.
+**You get:** `coverage_stats.md`, `coverage_brief.md`, the finished `coverage.md` and
+`coverage.html`, a page for the client with the verdicts at the top and the grades as a chart.
+After writing or correcting `coverage.md` by hand, make the page again with
+`python -m toolkit coverage-page coverage.md script.fountain`.
 
 ### Storyboards, animatics, previs and trailers (fal.ai)
 **What it is:** Pictures of each shot before filming (storyboards), those pictures

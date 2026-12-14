@@ -1275,10 +1275,8 @@ def main() -> None:
             verdict = ""
             cov_md = folder / "Coverage.md"
             if cov_md.is_file():
-                import re
-                tail = cov_md.read_text(encoding="utf-8").split("## Verdict")[-1]
-                m = re.search(r"\b(RECOMMEND|CONSIDER|PASS)\b", tail)
-                verdict = m.group(1) if m else ""
+                from . import coverage
+                verdict = coverage.parse(cov_md.read_text(encoding="utf-8"))["script"]
             res_head.configure(text=verdict or s.get("title", "Done"),
                                fg={"RECOMMEND": B.GOOD, "CONSIDER": B.ACCENT_2, "PASS": "#ff6b6b"}.get(verdict, B.INK))
             bits = [f"{s.get('scenes', 0)} scenes, {s.get('pages', '?')} pages"]
@@ -1286,6 +1284,8 @@ def main() -> None:
                 bits.append(f"{s['shoot_days']} shoot days, {s.get('cast', 0)} cast")
             if s.get("lessons_applied"):
                 bits.append(f"{s['lessons_applied']} learned fixes applied")
+            if s.get("coverage_missing"):
+                bits.append("the coverage is not complete: read it first")
             res_text.configure(text=" · ".join(bits))
             file_button("Open the Excel workbook", folder / "Breakdown and schedule.xlsx", accent=True)
             file_button("Breakdown and schedule page", folder / "Breakdown and schedule.html")

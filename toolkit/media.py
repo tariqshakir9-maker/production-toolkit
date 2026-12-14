@@ -184,6 +184,28 @@ def drop_hallucinations(words: list[Word]) -> tuple[list[Word], list[str]]:
     return kept, dropped
 
 
+PIECE_S = 10 * 60    # the speech model is given this much of a film at a time
+
+
+def pieces(audio: np.ndarray, piece: int = PIECE_S) -> list[int]:
+    """Where to cut a long soundtrack so the speech model hears it a piece at a time (sample
+    positions, first 0 and last the end). Each cut sits in the quietest half second of the 30
+    seconds before the piece would have ended, so it falls between lines, not inside a word.
+
+    Why: the model's first step turns the sound it is given into a picture of the whole of it, and
+    for a two-hour film that picture took 8 GB of memory, more than many laptops have."""
+    size, look, half, step = piece * SAMPLE_RATE, 30 * SAMPLE_RATE, SAMPLE_RATE // 2, SAMPLE_RATE // 10
+    cuts = [0]
+    while len(audio) - cuts[-1] > size * 1.25:      # a short tail joins the last piece
+        end = cuts[-1] + size
+        tail = audio[end - look:end].astype(np.float32)
+        power = np.concatenate(([0.0], np.cumsum(tail * tail)))
+        starts = np.arange(0, len(tail) - half, step)
+        quietest = int(starts[np.argmin(power[starts + half] - power[starts])])
+        cuts.append(end - look + quietest + half // 2)
+    return cuts + [len(audio)]
+
+
 def transcribe(audio: np.ndarray, language: str | None = None, model: str | None = None,
                threads: int = 0, vad: bool = False, heard=None) -> tuple[list[Word], str, list[str]]:
     """Speech to text with a start and end time for every word.
@@ -193,6 +215,7 @@ def transcribe(audio: np.ndarray, language: str | None = None, model: str | None
     were shouted over action or music. Text Whisper invents in music and credits
     is then removed. Returns the words, the language heard and what was removed.
     `heard(seconds_done, seconds_in_all)` is called as the film is worked through.
+    A long film is heard in pieces (see `pieces`); the language heard in the first is used for the rest.
     """
     from faster_whisper import WhisperModel
 
@@ -200,15 +223,20 @@ def transcribe(audio: np.ndarray, language: str | None = None, model: str | None
                      cpu_threads=threads or os.cpu_count() or 4)
     if language:
         language = language.split("-")[0].split("_")[0].lower()  # Whisper wants 'pt', not 'pt-br'
-    segments, info = m.transcribe(audio, language=language, word_timestamps=True, vad_filter=vad,
-                                  condition_on_previous_text=False, beam_size=5)
     words, total = [], len(audio) / SAMPLE_RATE
-    for seg in segments:
-        words += [Word(w.word, round(w.start, 3), round(w.end, 3), round(w.probability, 3)) for w in (seg.words or [])]
-        if heard:
-            heard(min(seg.end, total), total)
+    cuts = pieces(audio)
+    for a, b in zip(cuts, cuts[1:]):
+        segments, info = m.transcribe(audio[a:b], language=language, word_timestamps=True, vad_filter=vad,
+                                      condition_on_previous_text=False, beam_size=5)
+        language = language or info.language
+        at = a / SAMPLE_RATE
+        for seg in segments:
+            words += [Word(w.word, round(w.start + at, 3), round(w.end + at, 3), round(w.probability, 3))
+                      for w in (seg.words or [])]
+            if heard:
+                heard(min(at + seg.end, total), total)
     words, dropped = drop_hallucinations(words)
-    return words, info.language, dropped
+    return words, language or "en", dropped
 
 
 def detect_shots(video: str | Path, clock: dict | None = None) -> list[float]:

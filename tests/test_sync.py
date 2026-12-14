@@ -67,3 +67,42 @@ def test_variable_frame_rate_keeps_the_real_time_of_a_cut(clips):
 def test_a_file_with_no_picture_has_a_plain_clock(clips):
     clock = media.picture_clock(clips / "a.wav")
     assert clock == {"start": 0.0, "times": None, "variable": False, "fps": None}
+
+
+def test_long_film_is_heard_in_pieces_cut_in_the_quiet(monkeypatch):
+    import sys
+    import types
+
+    import numpy as np
+
+    sr = media.SAMPLE_RATE
+    rng = np.random.default_rng(1)
+    audio = (rng.standard_normal(26 * 60 * sr) * 0.1).astype(np.float32)      # 26 minutes of steady sound
+    quiet = [(9 * 60 + 47, 9 * 60 + 49), (19 * 60 + 40, 19 * 60 + 42)]       # two short silences
+    for a, b in quiet:
+        audio[a * sr:b * sr] = 0
+    cuts = media.pieces(audio)
+    assert cuts[0] == 0 and cuts[-1] == len(audio) and len(cuts) == 4
+    assert quiet[0][0] < cuts[1] / sr < quiet[0][1]
+    assert all(b - a <= 12.5 * 60 * sr for a, b in zip(cuts, cuts[1:]))
+    assert media.pieces(audio[:12 * 60 * sr]) == [0, 12 * 60 * sr]            # a short film is heard whole
+
+    given = []
+
+    class Model:
+        def __init__(self, *a, **k):
+            pass
+
+        def transcribe(self, sound, language=None, **k):
+            given.append((len(sound), language))
+            word = types.SimpleNamespace(word=" hello", start=1.0, end=1.5, probability=0.9)
+            seg = types.SimpleNamespace(words=[word], end=len(sound) / sr)
+            return iter([seg]), types.SimpleNamespace(language="es")
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=Model))
+    seen = []
+    words, language, _ = media.transcribe(audio, heard=lambda done, total: seen.append(round(done / total, 2)))
+    assert language == "es" and [g[1] for g in given] == [None, "es", "es"]   # the first piece settles the language
+    assert sum(g[0] for g in given) == len(audio)
+    assert [w.start for w in words] == [round(c / sr + 1.0, 3) for c in cuts[:-1]]   # times are the film's own
+    assert seen[-1] == 1.0 and seen == sorted(seen)

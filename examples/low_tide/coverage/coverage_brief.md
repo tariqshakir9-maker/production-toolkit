@@ -1,4 +1,4 @@
-You are a senior story analyst writing coverage for a premium film/TV producer. Read the full script below and fill in the template. Be specific: cite scenes and moments. Judge it against produced work in its genre at streaming-premium level. Put a single X in each grade row. Keep it honest and useful: most scripts are a PASS. Use the numbers section as given.
+You are a senior story analyst writing coverage for a premium film/TV producer. Read the full script below and fill in the template. Judge it against produced work in its genre at streaming-premium level. Be specific: cite scenes and moments, and quote a line where it proves a point. Keep every heading and every row of the template. Put a single X in each grade row. Name real, produced films or series as comparable titles. Judge the budget from what is on the page (locations, cast size, night work, stunts, effects), not from the genre. The two verdicts can differ: a script that is a PASS can come from a writer worth a CONSIDER. Keep it honest and useful: most scripts are a PASS. Use the numbers section as given.
 
 ---- TEMPLATE ----
 # Coverage: LOW TIDE
@@ -6,21 +6,31 @@ You are a senior story analyst writing coverage for a premium film/TV producer. 
 | | |
 |---|---|
 | **Title** | LOW TIDE |
-| **Writer** | (fill in) |
+| **Writer** | Production Toolkit test script (original) |
 | **Format / length** | 4 3/8 pages, about 4 minutes |
 | **Genre** | |
 | **Setting / period** | |
-| **Reader's verdict** | PASS / CONSIDER / RECOMMEND |
+| **Budget** | LOW / MEDIUM / HIGH, then the two or three things that drive the cost |
+| **Comparable titles** | Two or three produced films or series it would sit beside |
+| **Verdict on the script** | PASS / CONSIDER / RECOMMEND |
+| **Verdict on the writer** | PASS / CONSIDER / RECOMMEND |
 
 ## Logline
 One sentence.
 
+## In short
+Three or four sentences a busy producer can read in place of the report: what it is, what
+works, what does not, and the verdict.
+
 ## Synopsis
 About one page, in present tense, covering the full story including the ending.
 
+## Characters
+The leads, one line each: who they are, what they want, and how they change (or fail to).
+
 ## Comments
 Strengths, weaknesses and notes for the writer: premise, structure, characters,
-dialogue, pacing, tone, market comparisons (comps), and producibility.
+dialogue, pacing, tone, the market, and producibility.
 
 ## Grades
 | Area | Excellent | Good | Fair | Poor |
@@ -35,11 +45,13 @@ dialogue, pacing, tone, market comparisons (comps), and producibility.
 | Producibility (budget fit) | | | | |
 
 ## Verdict
-PASS, CONSIDER or RECOMMEND, with two or three sentences on why.
+**Script:** PASS, CONSIDER or RECOMMEND, with two or three sentences on why.
+
+**Writer:** PASS, CONSIDER or RECOMMEND (would you read this writer's next script?), with one sentence on why.
 
 ## Script by the numbers: LOW TIDE
 
-- **Length:** 4 3/8 pages (about 4 minutes on screen)
+- **Length:** 4 3/8 pages (roughly 4 minutes on screen at the usual page a minute; dialogue-heavy or tightly cut drama often runs shorter)
 - **Scenes:** 12 across 7 location(s)
 - **Interior / exterior:** 58% / 42% · **Night scenes:** 58%
 - **Speaking roles:** 6

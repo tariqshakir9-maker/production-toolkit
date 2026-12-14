@@ -622,13 +622,19 @@ def translate_with_claude(worksheet: str, model: str | None = None, batch: int |
     for start in range(0, len(items), batch):
         chunk = items[start:start + batch]
         payload = [{k: it[k] for k in ("number", "source", "max_total_characters", "max_line_characters")}
-                   for it in chunk]
+                   for it in chunk if not str(it.get("translation") or "").strip()]   # filled in already: kept
+        if not payload:
+            continue
         prompt = (
             f"Translate these film subtitles into {lang} for a premium streaming release. Follow the "
             f"Netflix Timed Text Style Guide for {lang}. Keep each translation within max_total_characters "
             f"(condense naturally if needed, never drop meaning), at most 2 lines, each line within "
             f"max_line_characters, split with \\n where a line break belongs (only if it does not fit on one line). Keep speaker dashes. "
-            f"Use the surrounding lines for context and keep names and tone consistent. Reply with only a JSON "
+            f"Use the surrounding lines for context and keep names and tone consistent. "
+            + (f"These are subtitles for the deaf and hard of hearing: translate a sound description in square "
+               f"brackets into {lang} and keep the brackets, and keep a speaker's name in front of a line. "
+               if data.get("sdh") else "") +
+            f"Reply with only a JSON "
             f"list of objects with 'number' and 'translation'.\n\n" + json.dumps(payload, ensure_ascii=False))
         by_num: dict = {}
         for attempt in range(2):   # a small model sometimes skips lines: ask once more for those

@@ -1,0 +1,19 @@
+FILMHUB-READY ENGLISH SDH
+
+These files follow Filmhub's caption rules (help.filmhub.com, 'Captions requirements', read
+14 December 2026): at most 43 characters a line and 2 lines, at most 25 characters a second,
+0.6 to 8 seconds on screen, gaps of at least 42 milliseconds, sounds and music in capitals in
+[brackets], no italics or other formatting, a hyphen in front of each of two speakers.
+
+Upload the .srt file: it is the simplest. The .vtt, .itt and .scc files say the same thing in the
+other formats Filmhub takes. The .scc file is timed at 29.97 drop-frame with lines of up to 32
+characters, as that format demands; if Filmhub shows another timecode Format for it, choose
+29.97 drop-frame.
+
+CHECK: every caption follows the rules above.
+
+What a program cannot check: Filmhub also wants every spoken word captioned as spoken, the
+whole film covered including song lyrics in the credits, and captions within half a second of
+the sound. A person should watch the film once with these captions on before upload.
+
+10 caption(s) were put into Filmhub's style from the streaming-style SDH file.

@@ -101,6 +101,7 @@ class Scene:
 class Screenplay:
     title: str
     scenes: list[Scene]
+    writer: str = ""     # from the title page, when it names one
 
     @property
     def total_eighths(self) -> int:
@@ -207,6 +208,52 @@ def _new_scene(number: int, heading: str, label: str | None = None) -> Scene:
                  label=label or str(number), story_day=story_day)
 
 
+# ---------------------------------------------------------------- Title page
+_CREDIT_RE = re.compile(
+    r"^(?:(?:(?:original\s+)?screenplay|teleplay|script|story|written|created|adapted|a\s+film)\s+)+by\b\s*:?\s*(.*)$"
+    r"|^by\b\s*:?\s*(.*)$", re.I)
+_NOT_A_NAME = re.compile(r"\d|@|https?:|\bdraft\b|\bbased on\b|\bcopyright\b|©|\bepisode\b|\brevis", re.I)
+_NAME_WORD = r"(?:[A-ZÀ-Þ][\w.'’\-]*|&|and|de|del|della|der|van|von|da|di|la|le|bin|al|y|e)"
+_NAME_RE = re.compile(rf"{_NAME_WORD}(?:,?\s+{_NAME_WORD}){{0,11}}")
+
+
+def title_page(lines: list[str]) -> tuple[str, str]:
+    """(title, writer) from a title page: the writer is what follows "Written by" (or "Screenplay
+    by", "by"), on the same line or the next; the title is the first line above that credit.
+    Either is empty when the page does not say."""
+    lines = [re.sub(r"[*_]+", "", ln).strip() for ln in lines]
+    for i, ln in enumerate(lines):
+        m = _CREDIT_RE.match(ln)
+        if not m:
+            continue
+        same_line = (m.group(1) or m.group(2) or "").strip()
+        names = [same_line]
+        if not same_line:
+            rest = lines[i + 1:i + 8]
+            while rest and not rest[0]:
+                rest = rest[1:]
+            names = rest[:1]
+            for x in rest[1:]:  # more lines belong only when "&" or "and" joins them
+                joins = re.match(r"^(?:&|and\b)", x, re.I) or re.search(r"(?:&|\band)$", names[-1], re.I)
+                if not x or not joins:
+                    break
+                names.append(x)
+        name = re.sub(r"\s+", " ", " ".join(names)).strip(" ,;:-")
+        if name.isupper():
+            name = name.title()
+        # "by ..." at the start of a line could be a sentence, so there the rest must look like names.
+        strict = m.group(2) is not None and bool(same_line)
+        if not name or len(name) > 80 or _NOT_A_NAME.search(name) or (strict and not _NAME_RE.fullmatch(name)):
+            continue
+        title = next((x.strip("\"“”' ") for x in lines[:i] if x), "")
+        return (title if 0 < len(title) <= 80 and not _NOT_A_NAME.search(title) else ""), name
+    return "", ""
+
+
+def credit(lines: list[str]) -> str:
+    return title_page(lines)[1]
+
+
 # ---------------------------------------------------------------- Fountain
 def parse_fountain(text: str, title: str = "Untitled") -> Screenplay:
     from screenplain.parsers import fountain
@@ -216,6 +263,17 @@ def parse_fountain(text: str, title: str = "Untitled") -> Screenplay:
     tp = getattr(sp, "title_page", None) or {}
     if tp.get("Title"):
         title = " ".join(str(x) for x in tp["Title"])
+    keys = {k.lower().strip(): v for k, v in tp.items()}
+    writer = next((" ".join(str(x) for x in keys[k]).strip() for k in
+                   ("author", "authors", "writer", "writers", "written by", "screenplay by") if keys.get(k)), "")
+    writer = re.sub(r"[*_]+", "", writer).strip()
+    if not writer:   # a title page typed as plain lines: "Written by" then the name
+        head = []
+        for ln in text.splitlines()[:60]:
+            if HEADING_RE.match(ln.strip().lstrip(".")):
+                break
+            head.append(ln)
+        writer = credit(head)
     scenes: list[Scene] = []
     current: Scene | None = None
     for p in sp.paragraphs:
@@ -240,7 +298,7 @@ def parse_fountain(text: str, title: str = "Untitled") -> Screenplay:
         elif isinstance(p, t.Transition):
             current.elements.append(Element("transition", str(p.line)))
     _resolve_day_night(scenes)
-    return Screenplay(title=str(title), scenes=scenes)
+    return Screenplay(title=str(title), scenes=scenes, writer=writer)
 
 
 # ---------------------------------------------------------------- Final Draft
@@ -250,7 +308,17 @@ def parse_fdx(data: str, title: str = "Untitled") -> Screenplay:
     current: Scene | None = None
     pending_char: str | None = None
     pending_paren: str | None = None
-    for para in root.iter("Paragraph"):
+    # The script is the file's own <Content>. A Final Draft file also holds a title page and page
+    # headers made of paragraphs, which are not script (they used to land in the last scene).
+    body = root.find("Content")
+    front = root.find("TitlePage")
+    front = front.find("Content") if front is not None else None
+    page = ["".join(t.text or "" for t in para.iter("Text")).strip()
+            for para in (front.iter("Paragraph") if front is not None else [])]
+    named, writer = title_page(page)
+    named = named or next((x for x in page if x and not _CREDIT_RE.match(x) and len(x) <= 80), "")
+    title = named or title
+    for para in (body if body is not None else root).iter("Paragraph"):
         if para.find(".//Paragraph") is not None:
             continue  # wrapper (e.g. DualDialogue); its inner paragraphs are read on their own
         kind = para.get("Type", "")
@@ -275,7 +343,7 @@ def parse_fdx(data: str, title: str = "Untitled") -> Screenplay:
         else:
             current.elements.append(Element("action", text))
     _resolve_day_night(scenes)
-    return Screenplay(title=title, scenes=scenes)
+    return Screenplay(title=title, scenes=scenes, writer=writer)
 
 
 # ---------------------------------------------------------------- PDF
@@ -465,6 +533,22 @@ def _is_cue(line: str) -> bool:
     return bool(letters) and letters.isupper() and not HEADING_RE.match(line) and len(line) < 45
 
 
+def _pdf_title_page(path: Path) -> tuple[str, str]:
+    """(title, writer) from a PDF's title page: its first page, down to the first scene heading."""
+    from pypdf import PdfReader
+
+    try:
+        first = (PdfReader(str(path)).pages[0].extract_text(extraction_mode="layout") or "").splitlines()
+    except Exception:
+        return "", ""
+    head = []
+    for ln in first:
+        if HEADING_RE.match(ln.strip()) or re.match(r"^[A-Z]?\d+[A-Z]?\s{2,}(?:INT|EXT)", ln.strip()):
+            break
+        head.append(ln)
+    return title_page(head)
+
+
 def load(path: str | Path) -> Screenplay:
     path = Path(path)
     title = path.stem.replace("_", " ").title()
@@ -474,6 +558,8 @@ def load(path: str | Path) -> Screenplay:
     elif suffix == ".pdf":
         text, measured = _pdf_to_fountain(path)
         sp = parse_fountain(text, title)
+        named, writer = _pdf_title_page(path)
+        sp.title, sp.writer = named or sp.title, sp.writer or writer
         if len(measured) == len(sp.scenes):  # use real page lengths from the PDF
             for sc, pages in zip(sp.scenes, measured):
                 sc.measured_eighths = max(1, round(pages * 8))

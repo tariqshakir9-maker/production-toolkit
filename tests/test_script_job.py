@@ -63,5 +63,6 @@ def test_job_with_claude(tmp_path, monkeypatch):
     assert all(sc["synopsis"].endswith("happens.") and not sc["flags"] for sc in data["scenes"])
     assert "Scene 1: added torch" in (out / "Breakdown notes.txt").read_text()
     cov = (out / "Coverage.html").read_text()
-    assert "CONSIDER" in cov and "Script by the numbers" in cov
+    assert "CONSIDER" in cov and "The script by the numbers" in cov
+    assert "This report is missing" in cov and s["coverage_missing"]     # the stub wrote two lines: said plainly
     assert any("story analyst" in c for c in calls)

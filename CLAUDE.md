@@ -51,15 +51,28 @@ tags or create releases, so give riq the prefilled link
    every word in `review.json` (low confidence), spell names from the client's
    character list, and split subtitles where two people speak (dual-speaker format).
    You cannot hear the audio: say which corrections were guesses.
-3. SDH: keep, reword or drop each suggested cue (`review.json` → `sound_cues`), add
-   speaker labels and effects the model missed (it mostly hears only music).
+3. SDH: keep, reword or drop each suggested cue (`review.json` → `sound_cues`) and add
+   speaker labels. The sound model names effects as well as music (`autosub.SDH_CUES` maps its
+   labels to wording; one cue per pause, at the pause's loudest moment), but it guesses: a
+   person or Claude decides what stays, and nothing identifies who is speaking.
 4. Condense anything QC still lists, then
    `subs-qc <srt> -l <lang> --fix --shots output/<job>/shots.json` until PASS.
 5. Translate as below (always pass `--shots` to the target-language QC), then
    `subs-formats <final srt> -l <lang> --fps <fps> -o output/<job>/deliver/<name>.<lang>`
-   for SRT, WebVTT and TTML.
+   for SRT, WebVTT, TTML, iTT (Apple) and SCC (broadcast captions; skipped when the language has
+   letters SCC cannot show). For Filmhub and the stores it feeds, `subs-filmhub <english sdh srt>
+   --fps <fps>` writes a `Filmhub-ready` folder in Filmhub's own caption style (43 characters,
+   capitals in brackets for sounds, `NAME:` for speakers) with a `Filmhub check.txt`; the app does
+   this by itself after an English SDH job. The rules are in `toolkit/delivery.py` (`FILMHUB`), read
+   from help.filmhub.com on 2026-12-14: check the page again before relying on them.
+   Every QC run also writes `qc_report.html`, the page to send a client.
 6. Tell riq honestly what was checked by machine, what Claude corrected by context,
    and that a person should watch the final file once.
+Timing notes: `media.load_audio` pads sound that starts late and `media.picture_clock` reads the
+picture's real frame times, so files whose sound or picture starts late, or whose frame rate
+varies, stay in sync (`tests/test_sync.py` builds such clips with ffmpeg). A long film is given to
+the speech model ten minutes at a time, cut in a quiet moment (`media.pieces`): the whole of a
+two-hour film at once needed 8 GB of memory.
 
 **Breakdown**
 1. `python -m toolkit breakdown input/<script> -o output/<job>/breakdown`
@@ -87,7 +100,13 @@ tags or create releases, so give riq the prefilled link
 **Coverage**
 1. `python -m toolkit coverage input/<script> -o output/<job>/coverage`
 2. Follow `coverage_brief.md` and write `coverage.md` yourself (or it is written
-   automatically when ANTHROPIC_API_KEY is set; review it either way).
+   automatically when ANTHROPIC_API_KEY is set; review it either way). Keep every heading and
+   row of the template: budget level, comparable titles (real, produced ones), a verdict on the
+   script and one on the writer, "In short", and a line on each lead character.
+3. `python -m toolkit coverage-page output/<job>/coverage/coverage.md input/<script>` makes
+   `coverage.html`, the page for the client, and says if a part is still missing
+   (`coverage.finish` is the check; the app runs it and asks the AI once more for missing parts).
+   The title and the writer come from the script's title page (`screenplay.title_page`).
 
 **Storyboards / previs**
 1. `shotlist` then improve every prompt in `shotlist.json` (character look, lens,

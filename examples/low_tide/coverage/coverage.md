@@ -7,10 +7,16 @@
 | **Format / length** | 4 3/8 pages, about 4 minutes (cold open / short) |
 | **Genre** | Coastal crime thriller |
 | **Setting / period** | A small harbour town, present day, over one stormy night, the next day and the following dawn |
-| **Reader's verdict** | CONSIDER (as a series cold open or proof-of-concept short) |
+| **Budget** | MEDIUM for its length: a car stunt on a cliff road, rain and wind on two night exteriors, a beached boat that depends on the tide |
+| **Comparable titles** | Broadchurch, Shetland, Hinterland |
+| **Verdict on the script** | CONSIDER (as a series cold open or proof-of-concept short) |
+| **Verdict on the writer** | CONSIDER |
 
 ## Logline
 When a disliked fisherman is found drowned on the harbour wall still gripping a compass, a bruised but stubborn detective follows the money from his beached boat to the one person in town who once loved him.
+
+## In short
+A four-minute coastal crime opener built around one strong object, a dead fisherman's compass that will not settle. The detective pairing is dry and likeable and the storm-to-dawn look is specific. The plot moves faster than it earns: a cliff-road attack and a threatening phone call point to a bigger conspiracy that the ending never explains. A CONSIDER as a pilot cold open, not as a short that stands alone.
 
 ## Synopsis
 In driving rain, DETECTIVE MAYA OKAFOR examines a body at the end of the harbour wall. The dead man, Tom Hale, still grips a brass compass whose needle will not settle. In the café across the road, owner ROSIE DUARTE says everyone knew Tom and nobody liked him, but Maya spots an old photo behind the counter: a young Rosie and Tom, arm in arm on his fishing boat.
@@ -18,6 +24,12 @@ In driving rain, DETECTIVE MAYA OKAFOR examines a body at the end of the harbour
 Next morning, DS JAMES O'NEILL reports that Tom drowned alive with no marks. At low tide the two detectives board the beached boat, the "Margaret Ann", guarded by a collie, and find a padlocked case full of cash and a satellite phone. It rings; a distorted voice warns that "Tom doesn't have a phone anymore."
 
 That night a black SUV with no plates runs Maya's car through a barrier on the cliff road, leaving it hanging over the drop. O'Neill talks his way past reporters into the hospital, where an injured Maya tells him Rosie was on that boat and orders a warrant. At dawn, Rosie is emptying a floor safe into a holdall when Maya arrives. On the harbour wall, Rosie confesses her motive: forty years she waited for Tom to come back for her, and when he did, he came back for the money. She lets the wind scatter the notes over the water. Maya hands her the compass, and the needle finally settles.
+
+## Characters
+- **Detective Maya Okafor (40s).** Unhurried, stubborn, reads rooms better than reports. She wants the one true thing in a town that agrees on a lie, and she gets it by noticing a photograph. She ends bruised but unchanged: fine for a series lead, thin for a short.
+- **DS James O'Neill.** Her dry second, who brings facts and bad coffee. He wants to keep up with her. His best moment is talking his way past the reporters at the hospital.
+- **Rosie Duarte.** The café owner who says nobody liked the dead man and waited forty years for him. She wants the life he promised; when he returns only for the money, she takes both. The only character who changes, and she does it off screen.
+- **Tom Hale.** The victim, present only as a reputation and a compass.
 
 ## Comments
 **Strengths.** The compass is a clean, visual through-line: it opens the case, gives the climax its image and resolves the story without dialogue. Maya and O'Neill have an easy, dry double act ("They were out of flowers. And sympathy.") that a series could live on. The coastal setting, storm-to-dawn arc and the boat stranded at low tide give the piece a strong, specific look.
@@ -41,7 +53,9 @@ That night a black SUV with no plates runs Maya's car through a barrier on the c
 | Producibility (budget fit) | | | X | |
 
 ## Verdict
-**CONSIDER.** A confident, well-imaged crime opener with a strong central object and a likeable detective pairing. The plot raises more questions than it answers (the SUV, the voice on the phone), which suits a pilot cold open but not a self-contained short; the writer should decide which it is and either pay off or expand the conspiracy.
+**Script: CONSIDER.** A confident, well-imaged crime opener with a strong central object and a likeable detective pairing. The plot raises more questions than it answers (the SUV, the voice on the phone), which suits a pilot cold open but not a self-contained short; the writer should decide which it is and either pay off or expand the conspiracy.
+
+**Writer: CONSIDER.** Thinks in pictures and writes dialogue with an ear for dry understatement; worth reading at full length to see whether the plotting holds over sixty pages.
 
 ---
 

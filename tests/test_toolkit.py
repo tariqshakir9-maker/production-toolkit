@@ -87,6 +87,105 @@ def test_translation_roundtrip(tmp_path):
     assert len(subs) == 7 and subs[0].text == "Texto de prueba"
 
 
+LOW_TIDE_FOR_TITLE = ROOT / "samples" / "low_tide.fountain"
+
+
+def test_title_page_names_the_writer(tmp_path):
+    assert screenplay.load(LOW_TIDE_FOR_TITLE).writer == "Production Toolkit test script (original)"
+    pdf = screenplay.load(LOW_TIDE_FOR_TITLE.with_suffix(".pdf"))
+    assert (pdf.title, pdf.writer) == ("LOW TIDE", "Production Toolkit test script (original)")
+    page = screenplay.title_page
+    assert page(['"BODYGUARD"', "Episode 1", "", "by", "", "JED EXAMPLE"]) == ("BODYGUARD", "Jed Example")
+    assert page(["THE THING", "Screenplay by", "Ana de Example", "and", "Lars von Sample", "", "1 High Street"]) \
+        == ("THE THING", "Ana de Example and Lars von Sample")
+    assert page(["X", "Written by", "Ann Example", "ann@example.com"]) == ("X", "Ann Example")
+    assert page(["By the door, a man waits."]) == ("", "")           # a sentence, not a credit
+    assert page(["TITLE", "Written by", "", "12 March 2020"]) == ("", "")
+    plain = tmp_path / "plain.txt"
+    plain.write_text("THE LONG ROOM\n\nWritten by\n\nAnn Example\n\nINT. ROOM - DAY\n\nA room.\n")
+    assert screenplay.load(plain).writer == "Ann Example"
+
+
+def test_final_draft_title_page_is_not_part_of_the_script():
+    fdx = """<?xml version="1.0" encoding="UTF-8"?><FinalDraft DocumentType="Script" Version="5"><Content>
+<Paragraph Type="Scene Heading"><Text>INT. HOUSE - DAY</Text></Paragraph>
+<Paragraph Type="Action"><Text>A room.</Text></Paragraph>
+</Content>
+<HeaderAndFooter><Header><Paragraph Alignment="Right"><DynamicLabel Type="Page #"/><Text>.</Text></Paragraph></Header></HeaderAndFooter>
+<TitlePage><HeaderAndFooter><Header><Paragraph><Text>header</Text></Paragraph></Header></HeaderAndFooter><Content>
+<Paragraph Alignment="Center"><Text></Text></Paragraph>
+<Paragraph Alignment="Center"><Text Style="Underline">THE LONG ROOM</Text></Paragraph>
+<Paragraph Alignment="Center"><Text>Written by</Text></Paragraph>
+<Paragraph Alignment="Center"><Text>Ann Example</Text></Paragraph>
+<Paragraph Alignment="Left"><Text>ann@example.com</Text></Paragraph>
+</Content></TitlePage></FinalDraft>"""
+    sp = screenplay.parse_fdx(fdx, "File Name")
+    assert (sp.title, sp.writer) == ("THE LONG ROOM", "Ann Example")
+    assert [(e.kind, e.text) for e in sp.scenes[0].elements] == [("action", "A room.")]
+
+
+def test_coverage_report_is_tidied_and_checked():
+    sp = screenplay.load(LOW_TIDE_FOR_TITLE)
+    st = coverage.stats(sp)
+    assert "| **Writer** | Production Toolkit test script (original) |" in coverage.template(st)
+    good = (ROOT / "examples" / "low_tide" / "coverage" / "coverage.md").read_text(encoding="utf-8")
+    md, missing = coverage.finish("Here is the coverage:\n\n```markdown\n" + good + "\n```", st)
+    assert missing == [] and md.startswith("# Coverage: LOW TIDE")
+    got = coverage.parse(md)
+    assert (got["script"], got["writer"]) == ("CONSIDER", "CONSIDER")
+    assert got["grades"]["Pacing"] == "Fair" and len(got["grades"]) == len(coverage.GRADE_AREAS)
+    # a small model's habits: the writer left blank, a grade as a word, a grade left out, no numbers
+    rough = good.split("\n---\n")[0].replace("| **Writer** | Production Toolkit test script (original) |", "| **Writer** | (fill in) |") \
+        .replace("| Dialogue | | X | | |", "| Dialogue | | Good | | |").replace("| Pacing | | | X | |", "| Pacing | | | | |")
+    md, missing = coverage.finish(rough, st)
+    assert "| **Writer** | Production Toolkit test script (original) |" in md
+    assert "| Dialogue |  | X |  |  |" in md and "Script by the numbers" in md
+    assert missing == ["a grade for Pacing"]
+    loose = good.replace("| Premise / concept | | X | | |", "| **Premise/Concept** | | ✓ | | |") \
+        .replace("| Producibility (budget fit) | | | X | |", "| Producibility | | | Fair | |")
+    md, missing = coverage.finish(loose, st)                        # the rows spelled another way
+    assert missing == [] and coverage.parse(md)["grades"]["Premise / concept"] == "Good"
+    assert "| Producibility (budget fit) |  |  | X |  |" in md
+    md, missing = coverage.finish(coverage.template(st), st)      # the template sent back unfilled
+    assert missing == ["the logline", "the synopsis", "the comments", "the grades",
+                       "the verdict (PASS, CONSIDER or RECOMMEND)"]
+
+
+def test_coverage_page_for_a_client(tmp_path):
+    st = coverage.stats(screenplay.load(LOW_TIDE_FOR_TITLE))
+    good = (ROOT / "examples" / "low_tide" / "coverage" / "coverage.md").read_text(encoding="utf-8")
+    page = coverage.report_html(good, st, "Check <this> first.")
+    assert "<h1>LOW TIDE</h1>" in page and "Written by Production Toolkit test script (original)" in page
+    assert page.count("class='badge CONSIDER'") == 2 and "Check &lt;this&gt; first." in page
+    assert page.count("class='dot on'") == len(coverage.GRADE_AREAS)
+    for part in ("Logline", "In short", "Synopsis", "Characters", "Comments", "Grades", "Verdict",
+                 "The script by the numbers", "Broadchurch, Shetland, Hinterland"):
+        assert part in page
+    assert "<hr" not in page
+    bare = coverage.report_html("# Coverage\n\nNo headings at all.", st)     # whatever came back still makes a page
+    assert "Not given" in bare and "The script by the numbers" in bare
+    out = coverage.render(str(ROOT / "examples" / "low_tide" / "coverage" / "coverage.md"), str(LOW_TIDE_FOR_TITLE),
+                          str(tmp_path / "c.html"))
+    assert out["page"].read_text(encoding="utf-8").startswith("<!DOCTYPE html>")
+
+
+def test_coverage_asks_again_when_parts_are_missing(tmp_path, monkeypatch):
+    from toolkit import claude_api
+    good = (ROOT / "examples" / "low_tide" / "coverage" / "coverage.md").read_text(encoding="utf-8")
+    asked = []
+
+    def fake_ask(prompt, model=None, **kw):
+        asked.append(prompt)
+        return "# Coverage: LOW TIDE\n\n## Logline\nShort." if len(asked) == 1 else good
+
+    monkeypatch.setattr(claude_api, "ask", fake_ask)
+    monkeypatch.setattr(claude_api, "engine", lambda: "claude")
+    paths = coverage.run(str(LOW_TIDE_FOR_TITLE), str(tmp_path), use_api=True)
+    assert len(asked) == 2 and "left out the logline; the synopsis" in asked[1]
+    assert paths["report"].read_text(encoding="utf-8").startswith("# Coverage: LOW TIDE")
+    assert "class='badge CONSIDER'" in paths["page"].read_text(encoding="utf-8")
+
+
 def test_coverage(tmp_path):
     paths = coverage.run(str(SCRIPT), str(tmp_path), use_api=False)
     assert "NARRATOR" in paths["stats"].read_text()

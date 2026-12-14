@@ -36,6 +36,21 @@ def _qc_until_pass(srt: Path, lang: str, fps: float, shots: Path, reports: Path,
     return current, len(left)
 
 
+def english_sdh_from(sdh_srt: Path, review_json: Path, work: Path, name: str, kids: bool = False) -> Path:
+    """The SDH file of a film in another language, translated into English. The sound descriptions
+    the app wrote itself are English already and are kept as they are; anything a reviewer added
+    or reworded is translated with the dialogue."""
+    ws = st.export_for_translation(str(sdh_srt), "en", str(work / "en.sdh.worksheet.json"), kids, sdh=True)
+    sheet = json.loads(ws.read_text(encoding="utf-8"))
+    ours = {f"[{c['cue']}]" for c in json.loads(Path(review_json).read_text(encoding="utf-8")).get("sound_cues", [])}
+    for item in sheet["items"]:
+        if item["source"] in ours:
+            item["translation"] = item["source"]
+    ws.write_text(json.dumps(sheet, ensure_ascii=False, indent=2), encoding="utf-8")
+    st.translate_with_claude(str(ws))
+    return st.import_translation(str(ws), str(work / f"{name}.en.sdh.srt"))
+
+
 def run_job(video: str, out_root: str, source_lang: str | None = None, targets: list[str] | None = None,
             sdh: bool = False, kids: bool = False, cast: str = "", log: Log = print,
             model: str | None = None) -> dict:
@@ -138,9 +153,21 @@ def run_job(video: str, out_root: str, source_lang: str | None = None, targets: 
         summary["problems"] += sdh_left
         finish(sdh_final, lang, ".sdh")
         log(f"SDH: {rs['cues']} sound cue(s) suggested; " + ("PASS" if not sdh_left else f"{sdh_left} to fix"))
-        if lang == "en":   # Filmhub wants an English SDH file with every title, in its own style
+        english_sdh = sdh_final if lang == "en" else None
+        if lang != "en" and "en" in [c.lower() for c in targets or []]:
+            # Filmhub wants an English SDH file with every title, whatever language the film is in.
+            if not use_claude:
+                log("English SDH: skipped (translating needs Claude or the free AI).")
+            else:
+                log("Translating the SDH version into English (stores ask for English SDH with every film)...")
+                tr = english_sdh_from(sdh_final, work / "sdh" / "review.json", work, name, kids)
+                english_sdh, en_left = _qc_until_pass(tr, "en", fps, shots, work, kids, True, log, True, cast)
+                summary["problems"] += en_left
+                finish(english_sdh, "en", ".sdh")
+                log("English SDH: " + ("PASS" if not en_left else f"{en_left} line(s) still need a person"))
+        if english_sdh:    # in Filmhub's own caption style, with a sheet saying whether it follows their rules
             from .delivery import filmhub_pack
-            pack = filmhub_pack(sdh_final, out / "Filmhub-ready", name, fps)
+            pack = filmhub_pack(english_sdh, out / "Filmhub-ready", name, fps)
             summary["filmhub"] = {"folder": str(out / "Filmhub-ready"), "problems": len(pack["problems"]),
                                   "files": {k: str(v) for k, v in pack["files"].items()}}
             log("Filmhub-ready English SDH: " + ("follows Filmhub's caption rules" if not pack["problems"] else

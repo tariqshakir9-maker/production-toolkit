@@ -91,6 +91,7 @@ if part in ("script", "all"):
         print(f"==== {name} ====")
         print(f.read_text(encoding="utf-8") if f.is_file() else "(not written)")
     print("FILES:", json.dumps(summary["files"], indent=1))
+    print("COVERAGE MISSING:", summary.get("coverage_missing") or "nothing")
 if part in ("stop", "all"):
     local_ai.stop()
     print("FREE AI TEST DONE")

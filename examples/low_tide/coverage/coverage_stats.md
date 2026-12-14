@@ -1,6 +1,6 @@
 ## Script by the numbers: LOW TIDE
 
-- **Length:** 4 3/8 pages (about 4 minutes on screen)
+- **Length:** 4 3/8 pages (roughly 4 minutes on screen at the usual page a minute; dialogue-heavy or tightly cut drama often runs shorter)
 - **Scenes:** 12 across 7 location(s)
 - **Interior / exterior:** 58% / 42% · **Night scenes:** 58%
 - **Speaking roles:** 6
