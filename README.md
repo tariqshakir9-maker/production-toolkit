@@ -67,12 +67,12 @@ files, and an SDH draft.
   and SDH speaker labels are done by Claude or a person.
 - The sound model names what it hears (on *Tears of Steel*: explosions, gunfire, crows,
   a whoosh, tense music) but cannot say who or what made the sound or whether it matters to
-  the story, so every cue is a suggestion to keep, reword or drop. In every language the
-  cues are written in English.
+  the story, so every cue is a suggestion to keep, reword or drop. The app writes the cues
+  in English; with Claude or the free AI connected they are put into the film's language.
 - Speed: on this cloud machine (4 processor cores, no graphics card) a 12-minute film takes about
-  3 minutes to transcribe, plus about 2 more for SDH sound cues; a feature film takes
-  about a quarter of its running time. A long film is heard ten minutes at a time, so it
-  needs about 3.5 GB of memory whatever its length.
+  3 minutes to transcribe, plus about 2 more for SDH sound cues; a 114-minute test film took
+  25 minutes for the subtitles and 36 with SDH. A long film is heard ten minutes at a time,
+  so it needs about 3.5 GB of memory whatever its length.
 - The first run downloads the models from huggingface.co.
 
 ## Subtitle QC, fixing and translation

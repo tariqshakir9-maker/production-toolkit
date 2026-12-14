@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Callable
@@ -36,16 +37,50 @@ def _qc_until_pass(srt: Path, lang: str, fps: float, shots: Path, reports: Path,
     return current, len(left)
 
 
-def english_sdh_from(sdh_srt: Path, review_json: Path, work: Path, name: str, kids: bool = False) -> Path:
+def cues_into(sdh_srt: Path, rules: dict) -> dict[str, str]:
+    """Put the app's sound descriptions, which it writes in English, into the film's language
+    (one question for all of them). Changes the file in place and returns {new wording: English},
+    empty when there was nothing to change or the answer could not be used."""
+    from . import claude_api
+
+    lang_name = rules["name"]
+    subs = st.load_subs(str(sdh_srt))
+    cues = sorted({e.plaintext for e in subs if re.fullmatch(r"\[[^\]\n]+\]", e.plaintext)})
+    if not cues:
+        return {}
+    item = {"type": "object", "required": ["english", "translation"],
+            "properties": {"english": {"type": "string"}, "translation": {"type": "string"}}}
+    try:
+        found = claude_api.ask_list(
+            f"These sound descriptions come from subtitles for the deaf and hard of hearing. Put each into "
+            f"{lang_name} the way {lang_name} SDH subtitles word it: short, lower case, inside square brackets. "
+            f"Reply with only a JSON list of objects with 'english' (as given) and 'translation'.\n\n"
+            + json.dumps(cues, ensure_ascii=False), item, answer=1500)
+    except RuntimeError:
+        return {}
+    said = {str(f.get("english", "")).strip(): str(f.get("translation", "")).strip() for f in found}
+    said = {en: tr for en, tr in said.items()
+            if en in cues and re.fullmatch(r"\[[^\]\n]+\]", tr) and st.char_count(tr, rules) <= rules["chars"]}
+    for e in subs:
+        if e.plaintext in said:
+            e.text = said[e.plaintext]
+    subs.save(str(sdh_srt), encoding="utf-8")
+    return {tr: en for en, tr in said.items()}
+
+
+def english_sdh_from(sdh_srt: Path, review_json: Path, work: Path, name: str, kids: bool = False,
+                     english: dict[str, str] | None = None) -> Path:
     """The SDH file of a film in another language, translated into English. The sound descriptions
-    the app wrote itself are English already and are kept as they are; anything a reviewer added
-    or reworded is translated with the dialogue."""
+    the app wrote itself go back to its own English wording (`english`, from `cues_into`, or as
+    they are when they were never translated); anything a reviewer added or reworded is
+    translated with the dialogue."""
     ws = st.export_for_translation(str(sdh_srt), "en", str(work / "en.sdh.worksheet.json"), kids, sdh=True)
     sheet = json.loads(ws.read_text(encoding="utf-8"))
     ours = {f"[{c['cue']}]" for c in json.loads(Path(review_json).read_text(encoding="utf-8")).get("sound_cues", [])}
+    ours = {**{x: x for x in ours}, **(english or {})}
     for item in sheet["items"]:
         if item["source"] in ours:
-            item["translation"] = item["source"]
+            item["translation"] = ours[item["source"]]
     ws.write_text(json.dumps(sheet, ensure_ascii=False, indent=2), encoding="utf-8")
     st.translate_with_claude(str(ws))
     return st.import_translation(str(ws), str(work / f"{name}.en.sdh.srt"))
@@ -145,6 +180,11 @@ def run_job(video: str, out_root: str, source_lang: str | None = None, targets: 
         rs = autosub.make_subtitles(video, lang, str(work / "sdh"), fps=fps, sdh=True, kids=kids,
                                     words_json=str(transcript), progress=progress)
         sdh_src = Path(rs["files"]["srt"])
+        cue_english: dict[str, str] = {}
+        if use_claude and lang != "en" and rs["cues"]:
+            cue_english = cues_into(sdh_src, st.rules_for(lang, kids, True))     # "[gunfire]" becomes "[disparos]" in a Spanish file
+            if cue_english:
+                log(f"  Put {len(cue_english)} sound description(s) into {rules['name']}.")
         if use_claude:
             from .review import review_with_claude
             sdh_src, _ = review_with_claude(str(sdh_src), str(work / f"{name}.{lang}.sdh.reviewed.srt"), lang,
@@ -160,7 +200,7 @@ def run_job(video: str, out_root: str, source_lang: str | None = None, targets: 
                 log("English SDH: skipped (translating needs Claude or the free AI).")
             else:
                 log("Translating the SDH version into English (stores ask for English SDH with every film)...")
-                tr = english_sdh_from(sdh_final, work / "sdh" / "review.json", work, name, kids)
+                tr = english_sdh_from(sdh_final, work / "sdh" / "review.json", work, name, kids, cue_english)
                 english_sdh, en_left = _qc_until_pass(tr, "en", fps, shots, work, kids, True, log, True, cast)
                 summary["problems"] += en_left
                 finish(english_sdh, "en", ".sdh")

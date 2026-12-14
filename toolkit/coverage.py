@@ -240,10 +240,10 @@ def parse(md: str) -> dict:
         grades[_area(c[0])] = named[0] if len(named) == 1 else marks[0] if len(marks) == 1 else ""
 
     def verdict(*places: str) -> str:
-        for text in places:
-            found = {v for v in VERDICTS if re.search(rf"\b{v}\b", text)}
-            if len(found) == 1:
-                return found.pop()
+        for text in places:      # the first of the three words said, unless all three are there (not filled in)
+            found = sorted((m.start(), v) for v in VERDICTS for m in [re.search(rf"\b{v}\b", text)] if m)
+            if found and len(found) < len(VERDICTS):
+                return found[0][1]
         return ""
 
     end = sections.get("Verdict", "")
@@ -404,7 +404,7 @@ def report_html(md: str, st: dict, note: str = "") -> str:
 {f"<p class='note'>{e(note)}</p>" if note else ""}
 <p class="label">Script coverage</p>
 <h1>{e(st['title'])}</h1><p class="by">Written by {e(writer)}</p>
-<div class="badges">{badge("The script", got["script"])}{badge("The writer", got["writer"])}</div>
+<div class="badges">{badge("The script", got["script"])}{badge("The writer", got["writer"]) if got["writer"] else ""}</div>
 <div class="facts">{"".join(f"<div><small>{e(k)}</small>{e(v)}</div>" for k, v in facts)}</div>
 {"".join(parts)}
 {numbers}

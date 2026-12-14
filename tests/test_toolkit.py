@@ -146,6 +146,9 @@ def test_coverage_report_is_tidied_and_checked():
     md, missing = coverage.finish(loose, st)                        # the rows spelled another way
     assert missing == [] and coverage.parse(md)["grades"]["Premise / concept"] == "Good"
     assert "| Producibility (budget fit) |  |  | X |  |" in md
+    said = coverage.parse("## Verdict\n**Script: PASS.** Close to a CONSIDER, but the ending fails.\n\n"
+                          "**Writer: CONSIDER.** Read the next one.")
+    assert (said["script"], said["writer"]) == ("PASS", "CONSIDER")
     md, missing = coverage.finish(coverage.template(st), st)      # the template sent back unfilled
     assert missing == ["the logline", "the synopsis", "the comments", "the grades",
                        "the verdict (PASS, CONSIDER or RECOMMEND)"]
