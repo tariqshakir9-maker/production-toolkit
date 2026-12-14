@@ -375,7 +375,8 @@ def _child(film: str, out_dir: str, opts: dict, env: dict, q, stop) -> None:
     try:
         result = eng.run(film, out_dir, title=opts.get("title"), music=opts.get("music"),
                          cuts=tuple(opts.get("cuts") or ("teaser", "trailer", "phone")), progress=progress, stop=stop,
-                         credit=opts.get("credit") or None, cards=opts.get("cards") or None)
+                         credit=opts.get("credit") or None, cards=opts.get("cards") or None,
+                         **({"masters": True} if opts.get("masters") else {}))
         q.put(("stopped",) if stop.is_set() else ("done", result))
     except BaseException as e:  # reported in the window
         if stop.is_set():
@@ -877,7 +878,7 @@ class App:
         env = {"ANTHROPIC_API_KEY": self.key, "TOOLKIT_ENGINE": "claude" if self.key else ""}
         opts = {"title": title, "music": music, "cuts": list(cuts),
                 "credit": str(self.settings.get("credit") or "").strip() or None,
-                "cards": card_words(self.settings, film) or None}
+                "cards": card_words(self.settings, film) or None, "masters": bool(self.settings.get("masters"))}
         # not a daemon: the engine may start helpers of its own; the window stops it when it closes
         proc = ctx.Process(target=_child, args=(film, str(out), opts, env, q, stop), daemon=False)
         self.run = {"proc": proc, "q": q, "stop": stop, "t0": time.time(), "film": film, "title": title,
@@ -1040,8 +1041,19 @@ class App:
 
     def settings_dialog(self, note: str = "", ok: bool | None = None) -> None:
         look, px = self.look, self.px
-        d = Dialog(self, "Settings", width=px(540))
+        two = self.root.winfo_screenwidth() >= px(960)     # side by side, so it fits a laptop's screen
+        d = Dialog(self, "Settings", width=px(900) if two else px(540))
         d.space(px(8))
+
+        def about():
+            d.space(px(22))
+            d.label("About")
+            version = app_version()
+            d.text(f"{APP_NAME} {'(development copy)' if version == 'dev' else version}. Makes trailers on your "
+                   "computer and never uploads your film. With Claude connected, it sends Claude text about the film "
+                   "to get sharper picks.", fill=look.DIM, font="small")
+        if two:
+            d.columns(2)
         d.label("Thinking")
         connected = bool(self.key)
         if self.demo_reason:
@@ -1063,8 +1075,8 @@ class App:
         d.space(px(12))
         row_y = d.reserve(px(42))
         msg_y = d.reserve(px(4))
-        msg = self.text(d.pad, msg_y + px(6), note, "small", "#3ecf8e" if ok else "#ff8a8a" if ok is False else look.DIM,
-                        width=d.width - 2 * d.pad, tags=("dlg",), canvas=d.c)
+        msg = self.text(d.left, msg_y + px(6), note, "small", "#3ecf8e" if ok else "#ff8a8a" if ok is False else look.DIM,
+                        width=d.right - d.left, tags=("dlg",), canvas=d.c)
         d.space(px(30) if note or not connected else px(10))
 
         def say(text: str, good: bool | None = None):
@@ -1121,11 +1133,11 @@ class App:
         else:
             d.button("Get my key", "glass", lambda: __import__("webbrowser").open(
                 "https://platform.claude.com/keys/api-keys"), px(150), row_y)
-            d.button("Paste key and connect", "hot", paste, px(230), row_y, x=d.pad + px(162))
+            d.button("Paste key and connect", "hot", paste, px(230), row_y, x=d.left + px(162))
         d.space(px(8))
         d.label("Save trailers in")
         out_text = d.text(self.cut_text(str(self.settings.get("outdir") or default_outdir()), "body",
-                                        d.width - 2 * d.pad), fill=look.INK, font="body")
+                                        d.right - d.left), fill=look.INK, font="body")
         d.space(px(8))
         out_y = d.reserve(px(42))
 
@@ -1136,9 +1148,14 @@ class App:
             if p:
                 self.settings["outdir"] = p
                 save_settings(self.settings)
-                d.c.itemconfigure(out_text, text=self.cut_text(p, "body", d.width - 2 * d.pad))
+                d.c.itemconfigure(out_text, text=self.cut_text(p, "body", col_w))
+        col_w = d.right - d.left
         d.button("Change…", "glass", change, px(130), out_y)
-        d.space(px(22))
+        if two:                 # About closes the left column; the right one holds what shapes the trailers
+            about()
+            d.column(1)
+        else:
+            d.space(px(22))
         d.label("Last card of the trailer")
         d.text("Optional: a credit, or a line such as \u201cIn cinemas this spring\u201d. Left empty, the trailer "
                "ends on the title.", fill=look.DIM, font="small")
@@ -1150,6 +1167,25 @@ class App:
             save_settings(self.settings)
         credit.bind("<KeyRelease>", keep_credit, add="+")
         credit.bind("<FocusOut>", keep_credit, add="+")
+        d.space(px(22))
+        d.label("Delivery masters")
+        d.text("For distributors and Apple TV: the trailer and teaser also as Apple ProRes 422 HQ files, with and "
+               "without the title cards (the textless version). Large files, about 1.3 GB a minute.",
+               fill=look.DIM, font="small")
+        d.space(px(10))
+        mast_y = d.reserve(px(42))
+        mast = {"on": bool(self.settings.get("masters"))}
+        glow = px(9)
+
+        def flip():
+            mast["on"] = not mast["on"]
+            self.settings["masters"] = mast["on"]
+            save_settings(self.settings)
+            mast_btn.refresh()
+        mast_btn = Hot(self, lambda w_, h_, st: look.button(
+            w_, h_, "On: make them" if mast["on"] else "Off", self.S, st, "hot" if mast["on"] else "glass", size=14,
+            icon="check" if mast["on"] else None, pad=glow), flip, canvas=d.c, tags=("dlg",))
+        mast_btn.place(d.left - glow, mast_y - glow, px(170) + 2 * glow, px(42) + 2 * glow)
         film = self.home.film
         if film:            # words for this film's title cards (a tagline), kept with the film
             d.space(px(22))
@@ -1167,12 +1203,10 @@ class App:
                 save_settings(self.settings)
             words.bind("<KeyRelease>", keep_words, add="+")
             words.bind("<FocusOut>", keep_words, add="+")
-        d.space(px(22))
-        d.label("About")
-        version = app_version()
-        d.text(f"{APP_NAME} {'(development copy)' if version == 'dev' else version}. Makes trailers on your computer "
-               "and never uploads your film. With Claude connected, it sends Claude text about the film to get "
-               "sharper picks.", fill=look.DIM, font="small")
+        if two:
+            d.end_columns()
+        else:
+            about()
         d.space(px(14))
         d.buttons([], end=[("Done", "hot", d.close)])
         d.show(modal=False)
@@ -1277,6 +1311,7 @@ class Dialog:
         tk = app.tk
         self.app, self.width, self.tone = app, int(width), tone
         self.pad = app.px(30)
+        self.left, self.right = self.pad, self.width - self.pad     # the column being filled (all of it unless split)
         self.win = tk.Toplevel(app.root, bg="#0c0d14")
         self.win.withdraw()
         self.win.title(title)
@@ -1314,8 +1349,8 @@ class Dialog:
             return False
 
     def text(self, text: str, font: str = "body", fill: str | None = None, x: int | None = None):
-        x = self.pad if x is None else x
-        t = self.app.text(x, self.y, text, font, fill or self.app.look.SOFT, width=self.width - x - self.pad,
+        x = self.left if x is None else x
+        t = self.app.text(x, self.y, text, font, fill or self.app.look.SOFT, width=self.right - x,
                           tags=("dlg",), canvas=self.c)
         self.c.itemconfigure(t, state="normal")
         box = self.c.bbox(t)
@@ -1324,15 +1359,15 @@ class Dialog:
 
     def label(self, text: str) -> None:
         img = self.app.look.eyebrow(text, self.app.S, colours=("#8f94aa", "#8f94aa"), size=11)
-        self.app.image(self.pad, self.y, f"lab{next(_ids)}", img, tags=("dlg",), canvas=self.c)
+        self.app.image(self.left, self.y, f"lab{next(_ids)}", img, tags=("dlg",), canvas=self.c)
         self.y += img.height + self.app.px(10)
 
     def status_line(self, text: str, colour: str) -> None:
         """A line of text with a coloured dot before it."""
         px = self.app.px
         y = self.y + px(10)
-        self.c.create_oval(self.pad, y - px(4), self.pad + px(8), y + px(4), width=0, fill=colour, tags=("dlg",))
-        self.app.text(self.pad + px(18), y, text, "h3", "#f4f4f8", anchor="w", tags=("dlg",), canvas=self.c)
+        self.c.create_oval(self.left, y - px(4), self.left + px(8), y + px(4), width=0, fill=colour, tags=("dlg",))
+        self.app.text(self.left + px(18), y, text, "h3", "#f4f4f8", anchor="w", tags=("dlg",), canvas=self.c)
         self.y += px(24)
 
     def space(self, n: int) -> None:
@@ -1343,6 +1378,27 @@ class Dialog:
         self.y += h
         return y
 
+    def columns(self, n: int = 2) -> None:
+        """Fill the dialog in n columns side by side from here: column(k) moves to the next one, end_columns()
+        goes on below the longest."""
+        gap = self.app.px(44)
+        self._cols = {"top": self.y, "bottoms": [], "gap": gap, "w": (self.width - 2 * self.pad - gap * (n - 1)) // n}
+        self.column(0)
+
+    def column(self, k: int) -> None:
+        c = self._cols
+        if k:
+            c["bottoms"].append(self.y)
+        self.left = self.pad + k * (c["w"] + c["gap"])
+        self.right = self.left + c["w"]
+        self.y = c["top"]
+
+    def end_columns(self) -> None:
+        c = self._cols
+        c["bottoms"].append(self.y)
+        self.y = max(c["bottoms"])
+        self.left, self.right = self.pad, self.width - self.pad
+
     def button(self, text: str, kind: str, command, w: int, y: int, x: int | None = None, h: int | None = None) -> Hot:
         """A button whose visible face is w x h at (x, y); a glowing one gets room for its glow around that."""
         app = self.app
@@ -1350,7 +1406,7 @@ class Dialog:
         pad = app.px(9) if kind == "hot" else 0
         b = Hot(app, lambda w_, h_, st: app.look.button(w_, h_, text, app.S, st, kind, size=14, pad=pad), command,
                 canvas=self.c, tags=("dlg",))
-        xx = self.pad if x is None else x
+        xx = self.left if x is None else x
         b.place(xx - pad, y - pad, w + 2 * pad, h + 2 * pad)
         return b
 
@@ -1374,16 +1430,16 @@ class Dialog:
         app, tk = self.app, self.app.tk
         h = app.px(48)
         y = self.reserve(h)
-        w = self.width - 2 * self.pad
+        w = self.right - self.left
         holder = {}
 
         def paint(focus: bool):
             holder["pic"] = app.ImageTk.PhotoImage(app.look.field(w + app.px(8), h + app.px(8), app.S, focus))
             self.c.itemconfigure(back, image=holder["pic"])
-        back = self.c.create_image(self.pad - app.px(4), y - app.px(4), anchor="nw", tags=("dlg",))
+        back = self.c.create_image(self.left - app.px(4), y - app.px(4), anchor="nw", tags=("dlg",))
         e = tk.Entry(self.c, bg=app.look.FIELD, fg="#f4f4f8", insertbackground="#f4f4f8", relief="flat", bd=0,
                      highlightthickness=0, font=app.F["field"], disabledbackground=app.look.FIELD)
-        self.c.create_window(self.pad + app.px(14), y + h // 2, anchor="w", window=e, width=w - app.px(28),
+        self.c.create_window(self.left + app.px(14), y + h // 2, anchor="w", window=e, width=w - app.px(28),
                              tags=("dlg",))
         e.bind("<FocusIn>", lambda ev: paint(True))
         e.bind("<FocusOut>", lambda ev: paint(False))

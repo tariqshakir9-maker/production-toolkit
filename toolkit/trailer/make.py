@@ -167,9 +167,36 @@ def _runner_ups(cands: dict, picks: dict, taste: Taste) -> dict:
     return mem
 
 
+MASTERED = ("trailer", "teaser")     # the cuts distributors take as files; the phone cut goes straight online
+
+
+def _masters(plan: dict, pieces: list, wav, film: str, src_size, work: Path, folder: Path, title: str, label: str,
+             stop, part) -> dict:
+    """The cut as a ProRes 422 HQ master, and its textless version (cards left out) as a master too, each
+    checked to be the cut's exact length in frames."""
+    out = {}
+    part(0.0)
+    mov = cut.master_mov(pieces, wav, folder / f"{title} - {label} (ProRes 422 HQ).mov", plan["fps"], stop)
+    part(0.4)
+    bare = cut.textless(plan)
+    if any(e.get("was_card") for e in bare["events"]):
+        clean, _ = cut.picture(bare, film, src_size, work, stop=stop)
+        part(0.7)
+        clean_mov = cut.master_mov(clean, wav, folder / f"{title} - {label} textless (ProRes 422 HQ).mov",
+                                   plan["fps"], stop)
+        out["textless"] = str(clean_mov)
+    for f in [mov] + ([Path(out["textless"])] if "textless" in out else []):
+        got = cut.count_frames(f)
+        if got != plan["total"]:
+            raise RuntimeError(f"{f.name} came out {got} frames long instead of {plan['total']}")
+    out["master"] = str(mov)
+    part(1.0)
+    return out
+
+
 def run(film: str, out_dir: str, *, title: str | None = None, music: str | None = None,
         cuts: tuple = ORDER, progress=None, stop=None, credit: str | None = None, language: str | None = None,
-        keep_work: bool = False, cards: str | None = None) -> dict:
+        keep_work: bool = False, cards: str | None = None, masters: bool = False) -> dict:
     """Make the cuts; returns {"folder", "title", "cuts": [...], "checks": {...}, "report"}."""
     t_start = time.time()
     film = str(Path(film).resolve())
@@ -300,6 +327,11 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
         poster = cut.poster(video, plan, folder / f"{title} - {label}.jpg", posters)
         xml = cut.editor_timeline(plan, film, st, m, clips, folder / f"{label} timeline", design=stems.get("design"),
                                   score=stems.get("score"))
+        try:
+            srt = captions.write_srt(plan, st, folder / f"{title} - {label}.srt")
+        except Exception as e:          # the cut stands without it
+            srt = None
+            log.append(f"The subtitle file for the {label.lower()} could not be written ({e}).")
         captioned = None
         if kind == "phone":          # phone video is mostly watched muted: a copy with the lines on the picture
             try:
@@ -308,11 +340,22 @@ def run(film: str, out_dir: str, *, title: str | None = None, music: str | None 
                 raise
             except Exception as e:      # the clean cut stands without it
                 log.append(f"The captioned phone cut could not be made ({e}).")
+        delivery = {}
+        if masters and kind in MASTERED:     # files for distributors: ProRes masters, with and without the cards
+            try:
+                delivery = _masters(plan, pieces, wav, film, src_size, work / kind, folder, title, label, stop,
+                                    lambda x: say("cut", base + (0.9 + 0.1 * x) / len(cuts),
+                                                  f"{label}: delivery masters"))
+            except cut.Stopped:
+                raise
+            except Exception as e:      # the cut stands without them
+                log.append(f"The {label.lower()}'s delivery masters could not be made ({e}).")
         say("cut", base + 1.0 / len(cuts), f"{label} made", str(poster))
         results.append({"kind": kind, "label": label, "video": str(video), "poster": str(poster),
                         "seconds": round(plan["total"] / plan["fps"], 2), "width": plan["size"][0],
                         "height": plan["size"][1], "timeline": str(xml),
-                        **({"captioned": str(captioned)} if captioned else {})})
+                        **({"captioned": str(captioned)} if captioned else {}),
+                        **({"subtitles": str(srt)} if srt else {}), **delivery})
         memory["cuts"][kind] = {"plan": plan, "sound": sound_report, "timeline": str(xml.parent / "timeline.json")}
 
     # ---- checking

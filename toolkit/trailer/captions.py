@@ -25,14 +25,55 @@ SIZE = 0.074               # letter size, as a share of the frame's width
 GOLD = (255, 214, 92)
 WHITE = (255, 255, 255)
 HOLD = 0.3                 # seconds the last words stay up after they are said
+LINE = 42                  # subtitle file: letters per line (the streaming services' limit), two lines at most
+MIN_SUB = 0.83             # subtitle file: shortest time a subtitle stays up (20 frames)
 
 
 def _clean(word: str) -> str:
     return word.strip().strip('"').replace("…", "...")
 
 
-def chunks(plan: dict, st: dict) -> list[dict]:
-    """[{"t0", "t1", "words": [...]}] in seconds of the cut: every spoken piece's words, a few at a time."""
+SUBJECTS = {"i", "you", "we", "they", "he", "she", "it", "i'm", "you're", "we're", "they're"}
+LEAN = {"to", "for", "as", "than", "like", "so", "not", "never", "very", "too", "about", "into", "onto", "over",
+        "under", "through", "without", "against"}
+
+
+def _split(phrase: list[dict], words_per: int = WORDS_PER, chars_per: int = CHARS_PER,
+           ideal: int = 14) -> list[list[dict]]:
+    """... and is set in the fewest, most even captions that break where a reader would pause: never after
+    "the", "my" or "I", gladly before "for", "than", "when" (the least costly breaks, worked out exactly)."""
+    texts = [_clean(w["text"]) for w in phrase]
+    n = len(texts)
+    best, back = [0.0] + [float("inf")] * n, [0] * (n + 1)
+    for j in range(1, n + 1):
+        for i in range(max(0, j - words_per), j):
+            chars = sum(len(t) for t in texts[i:j]) + (j - i - 1)
+            if chars > chars_per and j - i > 1:
+                continue
+            cost = 1.0 + 0.004 * (chars - ideal) ** 2 * (14 / ideal) ** 2         # each caption costs; very short or very full ones more
+            if j < n:
+                last = re.sub(r"[^a-z']", "", texts[j - 1].lower())
+                nxt = re.sub(r"[^a-z']", "", texts[j].lower())
+                if last in _brain.STIFF_END:
+                    cost += 3.0
+                elif last in SUBJECTS or last in LEAN:
+                    cost += 2.0
+                if nxt in _brain.SPLIT_BEFORE or nxt in LEAN:
+                    cost -= 0.6
+            if j - i == 1 and n > 1:
+                cost += 1.2                                   # one word alone reads as a stutter
+            if best[i] + cost < best[j]:
+                best[j], back[j] = best[i] + cost, i
+    out, j = [], n
+    while j > 0:
+        out.insert(0, phrase[back[j]:j])
+        j = back[j]
+    return out
+
+
+def chunks(plan: dict, st: dict, sidecar: bool = False) -> list[dict]:
+    """[{"t0", "t1", "words": [...]}] in seconds of the cut: every spoken piece's words, a few at a time (or,
+    for a subtitle file beside the cut, a sentence at a time in up to two lines of 42 letters)."""
     fps = float(plan["fps"])
     words = st.get("words") or []
     out: list[dict] = []
@@ -44,26 +85,23 @@ def chunks(plan: dict, st: dict) -> list[dict]:
         shift = e["rec"] / fps - e["src"] / fps          # film time -> time in the cut
         end = (e["rec"] + e["frames"]) / fps
         mine = [w for w in words if w["start"] >= a0 - 0.02 and w["end"] <= a1 + 0.05 and _clean(w["text"])]
-        group: list[dict] = []
         groups: list[list[dict]] = []
-        for w in mine:
-            text = _clean(w["text"])
-            if group and (len(group) >= WORDS_PER or sum(len(_clean(g["text"])) + 1 for g in group) + len(text) > CHARS_PER):
-                carry = []
-                while len(group) > 1 and _clean(group[-1]["text"]).lower() in _brain.STIFF_END:
-                    carry.insert(0, group.pop())      # never end on "my" or "the": it goes with what follows
-                groups.append(group)
-                group = carry
-            group.append(w)
-            if re.search(r"[.?!,;:]$", text):
-                groups.append(group)
-                group = []
-        if group:
-            groups.append(group)
+        phrase: list[dict] = []
+        ends = r"[.?!]$" if sidecar else r"[.?!,;:]$"
+        cut_up = (lambda ph: _split(ph, 16, 2 * LINE, 60)) if sidecar else _split
+        for w in mine:                    # a phrase runs to the next comma or full stop ...
+            phrase.append(w)
+            if re.search(ends, _clean(w["text"])):
+                groups += cut_up(phrase)
+                phrase = []
+        if phrase:
+            groups += cut_up(phrase)
         for k, g in enumerate(groups):
             t0 = max(e["rec"] / fps, g[0]["start"] + shift - 0.05)
             t1 = groups[k + 1][0]["start"] + shift - 0.05 if k + 1 < len(groups) else g[-1]["end"] + shift + HOLD
             t1 = min(t1, end)
+            if sidecar and k + 1 < len(groups):         # a subtitle stays a little after its words, not to the next
+                t1 = min(t1, max(g[-1]["end"] + shift + 0.6, t0 + MIN_SUB))
             if t1 - t0 >= 0.12:
                 out.append({"t0": round(t0, 3), "t1": round(t1, 3), "words": [_clean(w["text"]) for w in g]})
     return out
@@ -72,7 +110,7 @@ def chunks(plan: dict, st: dict) -> list[dict]:
 def draw(words: list[str], size: tuple[int, int]) -> Image.Image:
     """One caption: the words in capitals, bold white on a dark edge and a soft shadow; feeling words in gold."""
     W, _ = size
-    parts = [w.upper() for w in words]
+    parts = [re.sub(r"(?<!\.)[.,;:]$", "", w.upper()) or w.upper() for w in words]
     px = max(24, int(round(W * SIZE)))
     for _ in range(2):                    # a long line is set smaller so it keeps a margin either side
         font = ImageFont.truetype(str(FONT), px)
@@ -132,3 +170,45 @@ def inside_frame(plan: dict, st: dict) -> bool:
     W, H = plan["size"]
     return all(draw(c["words"], (W, H)).width <= 0.9 * W for c in chunks(plan, st))
 
+
+def _two_lines(text: str) -> str:
+    """A subtitle over 42 letters as two lines, broken nearest the middle, after punctuation where it can."""
+    if len(text) <= LINE:
+        return text
+    words = text.split()
+    best, at = None, 1
+    for k in range(1, len(words)):
+        a, b = " ".join(words[:k]), " ".join(words[k:])
+        if len(a) > LINE or len(b) > LINE:
+            continue
+        last = re.sub(r"[^a-z']", "", words[k - 1].lower())
+        nxt = re.sub(r"[^a-z']", "", words[k].lower())
+        cost = abs(len(a) - len(b)) - (12 if re.search(r"[,;:.?!]$", a) else 0) \
+            + (12 if last in _brain.STIFF_END else 10 if last in SUBJECTS or last in LEAN else 0) \
+            - (6 if nxt in _brain.SPLIT_BEFORE or nxt in LEAN else 0)
+        if best is None or cost < best:
+            best, at = cost, k
+    return " ".join(words[:at]) + "\n" + " ".join(words[at:])
+
+
+def _stamp(t: float) -> str:
+    ms = int(round(max(0.0, t) * 1000))
+    return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+
+
+def write_srt(plan: dict, st: dict, out: str | Path) -> Path | None:
+    """The cut's lines as a subtitle file (SRT) beside it, for YouTube, the platforms and the deaf and hard of
+    hearing; None when nothing is spoken in the cut."""
+    cues = chunks(plan, st, sidecar=True)
+    if not cues:
+        return None
+    gap = 2 / float(plan["fps"])                      # two frames between subtitles, as the platforms ask
+    for a, b in zip(cues, cues[1:]):
+        a["t1"] = min(a["t1"], b["t0"] - gap)
+    out = Path(out)
+    body = []
+    for k, c in enumerate(cues, 1):
+        text = _two_lines(" ".join(c["words"]))
+        body.append(f"{k}\n{_stamp(c['t0'])} --> {_stamp(c['t1'])}\n{text}\n")
+    out.write_text("\n".join(body), encoding="utf-8")
+    return out

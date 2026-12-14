@@ -9,6 +9,7 @@ the action is, over a soft, darkened copy of the same shot.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
@@ -562,6 +563,32 @@ def join(clips: list[Path], sound: Path, out: Path, fps: float, stop=None) -> Pa
           "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
           "-r", r, "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
           "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", str(out)], stop)
+    return out
+
+
+def textless(plan: dict) -> dict:
+    """The same cut with every title card left out (black in its place, dissolves into it become fades): the
+    textless version distributors ask for, so the cards can be set again in another language."""
+    out = copy.deepcopy(plan)
+    for e in out["events"]:
+        if e["type"] == "card":
+            e["type"] = "black"
+            e["was_card"] = True
+    return out
+
+
+def master_mov(clips: list[Path], sound: Path, out: Path, fps: float, stop=None) -> Path:
+    """A delivery master: Apple ProRes 422 HQ, 10-bit 4:2:2, with the mix as 24-bit 48 kHz stereo PCM in a
+    QuickTime file (what Apple TV and most distributors ask a trailer to be delivered as)."""
+    lst = clips[0].parent / "list_master.txt"
+    lst.write_text("".join(f"file '{c.name}'\n" for c in clips), encoding="utf-8")
+    r = rate(fps)
+    tmp = out.with_name(out.stem + ".part.mov")
+    _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-i", str(sound),
+          "-map", "0:v:0", "-map", "1:a:0", "-c:v", "prores_ks", "-profile:v", "3", "-vendor", "apl0",
+          "-pix_fmt", "yuv422p10le", "-r", r, "-colorspace", "bt709", "-color_primaries", "bt709",
+          "-color_trc", "bt709", "-c:a", "pcm_s24le", "-ar", str(SR), "-ac", "2", str(tmp)], stop)
+    os.replace(tmp, out)
     return out
 
 

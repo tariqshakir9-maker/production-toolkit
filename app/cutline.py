@@ -151,7 +151,7 @@ def self_test(argv: list[str]) -> int:
     q, stop = ctx.Queue(), ctx.Event()
     env = {"ANTHROPIC_API_KEY": os.environ.get("ANTHROPIC_API_KEY", ""),
            "TOOLKIT_ENGINE": os.environ.get("TOOLKIT_ENGINE", "")}
-    opts = {"title": title, "music": None, "cuts": ["teaser", "trailer", "phone"]}
+    opts = {"title": title, "music": None, "cuts": ["teaser", "trailer", "phone"], "masters": True}
     proc = ctx.Process(target=A._child, args=(film, str(out / "trailers"), opts, env, q, stop), daemon=False)
     t0 = time.time()
     proc.start()
@@ -226,6 +226,14 @@ def self_test(argv: list[str]) -> int:
             problems.append(f"the {kind} timeline is missing")
         if vinfo.get("seconds") is not None and vinfo["seconds"] <= 0.5:
             problems.append(f"the {kind} video is too short to be a trailer ({vinfo['seconds']} s)")
+        if kind in ("trailer", "teaser") and not why:          # delivery masters were asked for
+            for k in ("master", "textless"):
+                f = Path(cut.get(k) or "")
+                finfo = A.probe(str(f)) if f.is_file() else {}
+                log(f"   {k}: {f.name or 'MISSING'} ({A.fmt_size(f.stat().st_size) if f.is_file() else '-'}, "
+                    f"{A.fmt_length(finfo.get('seconds'))} measured)")
+                if not f.is_file() or not f.stat().st_size:
+                    problems.append(f"the {kind} {k} (ProRes) is missing")
         if cut.get("captioned"):
             cap = Path(cut["captioned"])
             cinfo = A.probe(str(cap)) if cap.is_file() else {}

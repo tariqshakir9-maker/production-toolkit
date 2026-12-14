@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 from toolkit import media
-from toolkit.trailer import brain, checks, make, music, study, timeline
+from toolkit.trailer import brain, checks, cut, make, music, study, timeline
 from toolkit.trailer.taste import KNOBS, PRIOR, Taste
 
 HAVE_FFMPEG = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
@@ -257,6 +257,10 @@ def test_run_makes_every_cut(made):
     assert {s for s, *_ in made["seen"]} >= {"listen", "watch", "music", "choose", "cut", "check"}
     phone = next(c for c in r["cuts"] if c["kind"] == "phone")      # and a copy with the lines on the picture
     assert Path(phone["captioned"]).is_file() and "(captions)" in Path(phone["captioned"]).name
+    for c in r["cuts"]:                        # every cut with words in it comes with its subtitle file
+        if c.get("subtitles"):
+            assert Path(c["subtitles"]).read_text(encoding="utf-8").startswith("1\n")
+    assert any(c.get("subtitles") for c in r["cuts"])
 
 
 def test_run_checks_pass(made):
@@ -389,3 +393,26 @@ def test_a_film_with_no_talk_still_makes_full_length_cuts(tmp_path):
         assert lo <= p["total"] / p["fps"] <= hi, (kind, p["total"] / p["fps"])
         shown = [e["src"] // each for e in p["events"] if e["type"] == "film"]
         assert len(set(shown)) == len(shown)                              # no shot shown twice
+
+
+def test_delivery_masters_with_and_without_the_cards(made, tmp_path):
+    folder = Path(made["result"]["folder"])
+    mem = json.loads((folder / make.MEMORY).read_text(encoding="utf-8"))
+    plan = mem["cuts"]["teaser"]["plan"]
+    bare = cut.textless(plan)
+    assert [e["type"] for e in bare["events"]].count("card") == 0
+    assert sum(e["frames"] for e in bare["events"]) == plan["total"]
+    assert any(e.get("was_card") for e in bare["events"])
+    work = folder / ".work" / "teaser"
+    pieces, _ = cut.picture(plan, made["film"], (640, 360), work)
+    wav = work / "sound.wav"
+    got = make._masters(plan, pieces, wav, made["film"], (640, 360), work, tmp_path, "Film", "Teaser", None,
+                        lambda x: None)
+    for key in ("master", "textless"):
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,pix_fmt,profile",
+                              "-of", "json", got[key]], capture_output=True, text=True)
+        streams = json.loads(out.stdout)["streams"]
+        assert streams[0]["codec_name"] == "prores" and streams[0]["pix_fmt"] == "yuv422p10le"
+        assert "HQ" in streams[0].get("profile", "")
+        assert streams[1]["codec_name"] == "pcm_s24le"
+    assert "textless" in Path(got["textless"]).name

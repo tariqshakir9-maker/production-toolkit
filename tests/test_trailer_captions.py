@@ -40,3 +40,46 @@ def test_captions_are_drawn_bold_and_fit_the_frame():
     img = captions.draw(["Remember", "the", "lesson"], (1080, 1920))
     assert img.mode == "RGBA" and img.width < 0.9 * 1080 and img.getbbox() is not None
     assert captions.inside_frame(plan, st)
+
+
+def test_long_lines_break_where_a_reader_pauses():
+    def split(text):
+        ws = [{"text": " " + t, "start": 0.3 * i, "end": 0.3 * i + 0.25} for i, t in enumerate(text.split())]
+        return [" ".join(w["text"].strip() for w in g) for g in captions._split(ws)]
+    assert split("I've been alone for as long as I can remember") == ["I've been alone", "for as long",
+                                                                       "as I can remember"]
+    assert split("We should take the long road home tonight") == ["We should take", "the long road", "home tonight"]
+    assert all(len(c) <= captions.CHARS_PER for c in split("There's no way out of here we're trapped in my memories"))
+
+
+def test_shown_words_drop_full_stops_but_keep_questions():
+    plan, st = _plan_and_study()
+    a = captions.draw(["Run."], (1080, 1920)).width
+    b = captions.draw(["Run"], (1080, 1920)).width
+    c = captions.draw(["Run?"], (1080, 1920)).width
+    assert a == b and c > b
+
+
+def test_every_cut_gets_a_subtitle_file(tmp_path):
+    plan, st = _plan_and_study()
+    out = captions.write_srt(plan, st, tmp_path / "Film - Trailer.srt")
+    text = out.read_text(encoding="utf-8")
+    blocks = text.strip().split("\n\n")
+    assert blocks[0].splitlines()[0] == "1"
+    assert "-->" in blocks[0].splitlines()[1]
+    assert "It's not my fault, you know." in text                 # a sentence at a time, not four words
+    assert all(len(line) <= captions.LINE for b in blocks for line in b.splitlines()[2:])
+
+
+def test_a_long_subtitle_breaks_into_two_lines_where_it_reads_well():
+    top, bottom = captions._two_lines("I've been alone for as long as I can remember").split("\n")
+    assert top in ("I've been alone", "I've been alone for as long")           # never "... alone for as"
+    assert len(bottom) <= captions.LINE
+    assert captions._two_lines("Why don't you just admit that you're freaked out by my robot hand?").count("\n") == 1
+    assert captions._two_lines("Get him, Scales!") == "Get him, Scales!"
+
+
+def test_nothing_said_means_no_subtitle_file(tmp_path):
+    plan, st = _plan_and_study()
+    st["words"] = []
+    assert captions.write_srt(plan, st, tmp_path / "x.srt") is None

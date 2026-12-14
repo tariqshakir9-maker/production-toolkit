@@ -1,7 +1,7 @@
 """`python -m toolkit.trailer` opens the Cutline window.
 
 `python -m toolkit.trailer make <film> -o <folder> [--title T] [--music file] [--cuts teaser,trailer,phone]
-[--cards "One village / one llama"] [--credit "In cinemas this spring"]`
+[--cards "One village / one llama"] [--credit "In cinemas this spring"] [--masters]`
 runs the engine without the window and prints a line for each step (Ctrl+C stops it cleanly).
 """
 from __future__ import annotations
@@ -27,6 +27,8 @@ def make_command(argv: list[str]) -> int:
     p.add_argument("--cards", help='your own words for the title cards, e.g. "One village / one llama" '
                                    "(taken from the film's lines if left out)")
     p.add_argument("--credit", help="a last card after the title in the trailer, e.g. \"In cinemas this spring\"")
+    p.add_argument("--masters", action="store_true", help="also make ProRes 422 HQ delivery masters of the trailer and "
+                                                          "teaser, with and without the title cards")
     a = p.parse_args(argv)
     cuts = tuple(c.strip().lower() for c in a.cuts.split(",") if c.strip())
     wrong = [c for c in cuts if c not in KNOWN_CUTS]
@@ -51,7 +53,7 @@ def make_command(argv: list[str]) -> int:
     def work():
         try:
             box["result"] = eng.run(a.film, a.out, title=a.title, music=a.music, cuts=cuts, progress=progress, stop=stop,
-                                    credit=a.credit, cards=a.cards)
+                                    credit=a.credit, cards=a.cards, masters=a.masters)
         except BaseException as e:  # shown below
             box["error"] = e
     t0 = time.time()

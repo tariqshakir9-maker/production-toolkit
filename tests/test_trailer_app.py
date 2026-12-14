@@ -365,6 +365,9 @@ def test_the_last_card_line_reaches_the_engine(demo, tmp_path, monkeypatch):
     app._child(str(tmp_path / "f.mp4"), str(tmp_path / "out"), {"title": "Q", "cards": "One village / one llama"},
                {}, q, stop)
     assert seen["cards"] == "One village / one llama"
+    assert "masters" not in seen                     # an engine that predates masters still works
+    app._child(str(tmp_path / "f.mp4"), str(tmp_path / "out"), {"title": "Q", "masters": True}, {}, q, stop)
+    assert seen["masters"] is True
 
 
 def test_card_words_are_kept_for_their_own_film():
