@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://linehousestudio.com/sitemap.xml
+Sitemap: https://tariqshakir9-maker.github.io/production-toolkit/sitemap.xml
