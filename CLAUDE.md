@@ -39,6 +39,15 @@ tabs and attach `Scriptline-Setup.exe` and `Scriptline-Mac.dmg` to the release. 
 tags or create releases, so give riq the prefilled link
 `https://github.com/tariqshakir9-maker/production-toolkit/releases/new?tag=vX.Y.Z&target=main&title=Scriptline+vX.Y.Z`
 (one click on Publish release); the installer appears on it about 10 minutes later.
+The download links people have are the always-latest ones (`releases/latest/download/<file>`), so a
+version must not become the latest release before both files are on it. When the Mac build may be
+slow, add `&prerelease=1` to that link; afterwards the `make-live` workflow (`app/make_live.sh`)
+makes the version the latest release and checks both links. If the version still has no Mac file, it
+first copies in the Mac file of the version that is live and says so in the release notes; run it
+once more after the real Mac build lands and the note comes off. It acts only on riq's own click
+(Actions > make-live > Run workflow, with the version; or merging a change to it into main) and only
+rehearses on a pull request. Cloud sessions are not allowed to change releases: never start that job
+from a session.
 
 **Subtitles from a video** (the main job)
 1. `python -m toolkit subs-from-video input/<video> -l <lang> -o output/<job>` (add

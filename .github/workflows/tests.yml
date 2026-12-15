@@ -8,6 +8,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
+      - name: Get ffmpeg and a font
+        run: |
+          # The machine also lists download servers this job does not use (packages.microsoft.com
+          # answered 403 on 2026-12-15 and failed the whole run). Only the install below must work.
+          sudo apt-get update || echo "apt-get update reported an error; trying the install anyway"
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
       - run: pip install -r requirements.txt
       - run: python -m pytest -q

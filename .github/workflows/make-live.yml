@@ -1,0 +1,44 @@
+name: make-live
+# Makes a published pre-release the live ("latest") version, so the everyday download links give it
+# (app/make_live.sh). It changes a release only on the owner's own action: merging a change to this
+# job into main, or pressing "Run workflow". On a pull request it only rehearses: nothing changes.
+on:
+  pull_request:
+    paths: [".github/workflows/make-live.yml", "app/make_live.sh"]
+  push:
+    branches: [main]
+    paths: [".github/workflows/make-live.yml", "app/make_live.sh"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to make live, for example v1.5.0"
+        required: true
+env:
+  VERSION: v1.5.0 # the version that merging this file into main makes live
+permissions:
+  contents: read
+concurrency: make-live
+jobs:
+  rehearse:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rehearse (changes nothing)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash app/make_live.sh "$VERSION" --rehearse
+  live:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make it live
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASKED: ${{ inputs.version }}
+        run: bash app/make_live.sh "${ASKED:-$VERSION}"
